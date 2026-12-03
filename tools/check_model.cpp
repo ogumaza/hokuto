@@ -53,6 +53,7 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sound_build.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "checked_archive.h"
@@ -358,7 +359,7 @@ int RunWii(const std::filesystem::path& path, const std::vector<uint8_t>& bytes,
 
     std::vector<uint8_t> built = format::ExportArchive(model);
     const bool same_bytes = built == bytes;
-    const double taken_so_far = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double taken_so_far = xsflib::SecondsSince(began);
     if (same_bytes)
     {
         std::printf(
@@ -380,7 +381,7 @@ int RunWii(const std::filesystem::path& path, const std::vector<uint8_t>& bytes,
     std::size_t differ = 0;
     PlayWiiSequences(game, ours, build, seconds, name, played, differ, result);
 
-    const double taken = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double taken = xsflib::SecondsSince(began);
     std::printf(
         "%s: %zu sequence sounds played for %d s at most, and %zu differ. The model leaves out the choices of "
         "%zu commands, keeps %zu streams and gives other bytes. The file takes %zu bytes in the model form, %zu in "
@@ -585,7 +586,7 @@ int Run(const std::vector<std::string>& arguments)
         PlayBothArchives(*forms, game, ours, seconds, name, counts, result);
     }
 
-    const double taken = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double taken = xsflib::SecondsSince(began);
     if (ctr && same_bytes)
     {
         std::fprintf(kOut,

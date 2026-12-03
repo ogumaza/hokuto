@@ -2,7 +2,7 @@
 
 // The parts of the conversions of edit/other_console.h that their files share: the song that a conversion builds, the
 // commands, the memory of the 3DS, the banks of one bank a sound, and the steps that the paths call. Only those files
-// include it.
+// and their tests include it.
 
 #pragma once
 
@@ -33,9 +33,11 @@
 #include "ntdlib/sar/bank_file.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
+#include "ntdlib/sequence_export/convert.h"
 #include "ntdlib/sound_build.h"
 
 #include "edit/files.h"
+#include "edit/midi_songs.h"
 #include "edit/other_console.h"
 #include "edit/waves.h"
 #include "edit/wii_programs.h"
@@ -329,6 +331,36 @@ void Settle(Song& song, uint32_t added, const std::optional<sar::SoundModel>& so
 // `new_sequence`, when it holds it among its sequences.
 void CopyParts(Song& song, const format::File& file, uint32_t sound, uint32_t added, std::optional<uint32_t> sequence,
                std::optional<uint32_t> new_sequence);
+
+// The new file of the Wii U that a converter's MIDI file and SoundFont make (FileOfConversion): `song`'s file, with the
+// new sound as sound `added` and its sequence as sequence `new_sequence`. `midi` is the song of the MIDI file, and
+// `sequence` the song laid out with its subroutines. `bank_warnings` contains the warnings of the bank's import.
+struct ConversionFile
+{
+    Song song;
+    MidiSong midi;
+    ntdlib::commands::Sequence sequence;
+    std::vector<std::string> bank_warnings;
+    uint32_t added = 0;
+    uint32_t new_sequence = 0;
+};
+
+// The MIDI file and the SoundFont of `conversion` as a new file of the Wii U, before the file takes the parts of the
+// source sound (FromConversion in edit/from_converters.cpp). The MIDI file is imported as a song of NintendoWare's MIDI
+// converter, with its subroutines (SongOfMidi). Control change 120 stops the track's channels at once
+// (MidiOptions::stops_sounds). The warning about whole tempos names the DS with `to_ds`. The SoundFont is imported as a
+// bank after a wave archive of its samples (BankOfSoundFont). Its MIDI banks 0 to 127 go in, and every region plays
+// `gain` centibels louder than its zone. Where the pitch wheel leaves a zone at its pitch, such as a converter's zone
+// of a sample of fixed pitch, the song holds the bend for its notes (MidiOptions::unbent). The sound, the bank and the
+// wave archive take `name` after SEQ_, BANK_ and WARC_. The sound takes the sine and cosine pan curve. With
+// `linear_pans`, it keeps the default pan curve. The notes that `cuts` names stop at their cuts (MidiOptions::cuts).
+// With `second`, the loud tracks play on two channels (MidiOptions::second_channels). Each copy opens at its priority
+// and a jump to the first command of the track that it copies. It plays that track's commands, and the DS reads it as
+// a copy (song::DsTrackCopies).
+ConversionFile FileOfConversion(const ntdlib::sequence_export::Conversion& conversion, const std::string& name,
+                                double gain, bool to_ds, bool linear_pans,
+                                const std::map<MidiNote, uint64_t>* cuts = nullptr,
+                                const SecondChannels* second = nullptr);
 
 // The most notes of a sound that sound at once before their releases, and the most channels of their waves at once:
 // with the waves as they are, and with the stereo waves as mono. `stereo` says whether a note plays a stereo wave.

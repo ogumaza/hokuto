@@ -28,6 +28,7 @@
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_support.h"
@@ -47,6 +48,7 @@
 #include "notes_apart.h"
 #include "song/archive.h"
 #include "song/driver.h"
+#include "song/ds.h"
 #include "song/gba.h"
 #include "song/sequence.h"
 

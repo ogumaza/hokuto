@@ -20,7 +20,7 @@ std::optional<double> GbaNotesOff(const song::Sequence& gba, const song::Sequenc
 {
     const auto timed = [](const song::Sequence& sequence, bool nearest_square)
     {
-        std::vector<std::array<double, 3>> notes;
+        std::vector<std::array<double, 4>> notes;
         for (const song::Track& track : sequence.tracks)
         {
             for (const song::Note& note : track.notes)
@@ -31,8 +31,8 @@ std::optional<double> GbaNotesOff(const song::Sequence& gba, const song::Sequenc
                 // of the driver.
                 notes.push_back(
                     {song::MsOfTick(sequence, note.start),
-                     static_cast<double>(song::KonamiRevisionOf(sequence.driver) ? note.midi_key : note.key),
-                     velocity});
+                     static_cast<double>(song::KonamiRevisionOf(sequence.driver) ? note.midi_key : note.key), velocity,
+                     note.psg != 0 ? 1.0 : 0.0});
             }
         }
         std::ranges::sort(notes);
@@ -43,9 +43,9 @@ std::optional<double> GbaNotesOff(const song::Sequence& gba, const song::Sequenc
     // The MIDI file of Konami's driver keeps the levels of a song in its controllers, and each note has the highest
     // velocity.
     const bool levels = !song::KonamiRevisionOf(gba.driver);
-    std::vector<std::array<double, 3>> before = timed(gba, squared);
-    std::vector<std::array<double, 3>> after = timed(sent, false);
-    std::erase_if(before, [seconds](const std::array<double, 3>& note) { return note[0] >= seconds * 1000.0; });
+    std::vector<std::array<double, 4>> before = timed(gba, squared);
+    std::vector<std::array<double, 4>> after = timed(sent, false);
+    std::erase_if(before, [seconds](const std::array<double, 4>& note) { return note[0] >= seconds * 1000.0; });
     if (after.size() < before.size())
     {
         return std::nullopt;
@@ -54,7 +54,8 @@ std::optional<double> GbaNotesOff(const song::Sequence& gba, const song::Sequenc
     double off = 0.0;
     for (std::size_t i = 0; i < before.size(); i++)
     {
-        if (before[i][1] != after[i][1] || (levels && before[i][2] != after[i][2]))
+        const bool psg = squared && before[i][3] != 0.0;
+        if (before[i][1] != after[i][1] || (levels && !psg && before[i][2] != after[i][2]))
         {
             return std::nullopt;
         }

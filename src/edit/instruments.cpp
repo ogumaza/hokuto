@@ -192,9 +192,9 @@ std::optional<uint32_t> DseOpeningProgram(const format::File& file, uint32_t seq
     return program;
 }
 
-DseOpeningBank DseBankOfOpening(const format::File& file, uint32_t sequence, const song::Track& track)
+DseOpeningBank DseBankOfOpening(const format::File& file, uint32_t sequence, const song::Track& track,
+                                std::span<const uint16_t> banks)
 {
-    const std::vector<uint16_t> banks = DseBankIds(file, sequence);
     uint16_t id = banks.empty() ? 0 : banks.front();
     DseOpeningBank found;
     for (const Command& select : DseOpeningSelects(file, sequence, track))
@@ -1150,6 +1150,13 @@ Edited EditInstrument(const format::File& file, uint32_t sequence, int track, st
 
 std::optional<Program> OpeningInstrument(const format::File& file, uint32_t sequence, const song::Track& track)
 {
+    const bool dse = ConsoleOf(file).engine == format::Engine::kDse;
+    return OpeningInstrument(file, sequence, track, dse ? DseBankIds(file, sequence) : std::vector<uint16_t>());
+}
+
+std::optional<Program> OpeningInstrument(const format::File& file, uint32_t sequence, const song::Track& track,
+                                         std::span<const uint16_t> dse_banks)
+{
     const song::Console console = ConsoleOf(file);
     std::optional<int64_t> slot;
     std::optional<int64_t> program;
@@ -1174,7 +1181,7 @@ std::optional<Program> OpeningInstrument(const format::File& file, uint32_t sequ
 
     if (ConsoleOf(file).engine == format::Engine::kDse)
     {
-        const DseOpeningBank bank = DseBankOfOpening(file, sequence, track);
+        const DseOpeningBank bank = DseBankOfOpening(file, sequence, track, dse_banks);
         if (bank.selected)
         {
             slot = bank.slot;
@@ -1204,7 +1211,7 @@ Edited EditOpeningInstrument(const format::File& file, uint32_t sequence, const 
 
     const bool dse = console.engine == format::Engine::kDse;
     const std::vector<uint16_t> dse_banks = dse ? DseBankIds(file, sequence) : std::vector<uint16_t>();
-    const DseOpeningBank dse_bank = dse ? DseBankOfOpening(file, sequence, track) : DseOpeningBank();
+    const DseOpeningBank dse_bank = dse ? DseBankOfOpening(file, sequence, track, dse_banks) : DseOpeningBank();
     CheckInstrument(console, dse_bank.slot, to, dse_banks.size());
     if (edits != nullptr)
     {
@@ -1302,7 +1309,7 @@ Edited EditNotesWithInstrument(const format::File& file, uint32_t sequence, cons
 
     const bool dse = console.engine == format::Engine::kDse;
     const std::vector<uint16_t> dse_banks = dse ? DseBankIds(file, sequence) : std::vector<uint16_t>();
-    const DseOpeningBank dse_bank = dse ? DseBankOfOpening(file, sequence, track) : DseOpeningBank();
+    const DseOpeningBank dse_bank = dse ? DseBankOfOpening(file, sequence, track, dse_banks) : DseOpeningBank();
     CheckInstrument(console, dse_bank.slot, to, dse_banks.size());
     const ntdlib::commands::Sequence& commands = SequenceToEdit(file, sequence);
     const std::vector<uint32_t> offsets = Offsets(commands, console);

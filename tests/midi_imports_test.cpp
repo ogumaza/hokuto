@@ -48,6 +48,7 @@
 #include "format/model.h"
 #include "song/archive.h"
 #include "song/sequence.h"
+#include "warning_checks.h"
 
 namespace
 {
@@ -61,6 +62,7 @@ namespace ds_files = ntdlib::testing::sdat_files;
 namespace edit = hokuto::edit;
 namespace format = hokuto::format;
 namespace song = hokuto::song;
+using hokuto::testing::Warns;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
@@ -103,12 +105,6 @@ std::vector<Setting> SettingsAt(const Sequence& sequence, const std::string& lab
 bool Holds(const std::vector<Setting>& settings, uint32_t tick, Kind kind, int64_t value, uint8_t index = 0)
 {
     return std::ranges::find(settings, Setting(tick, kind, index, value)) != settings.end();
-}
-
-bool WarnsOf(const std::vector<std::string>& warnings, const std::string& text)
-{
-    return std::ranges::any_of(warnings,
-                               [&](const std::string& warning) { return warning.find(text) != std::string::npos; });
 }
 
 // A MIDI file of 96 ticks a quarter note in which every setting that an import supports comes a quarter note after the
@@ -180,13 +176,13 @@ void TestControllers()
     XSFLIB_CHECK(Holds(settings, next(), Kind::kTranspose, 200 * kOne));
 
     // What stays out, and what the song can't finish from the file.
-    XSFLIB_CHECK(WarnsOf(song.warnings, "1 event left out: control change 76"));
-    XSFLIB_CHECK(WarnsOf(song.warnings, "the biquad filter value"));
-    XSFLIB_CHECK(!WarnsOf(song.warnings, "control change 1."));
+    XSFLIB_CHECK(Warns(song.warnings, "1 event left out: control change 76"));
+    XSFLIB_CHECK(Warns(song.warnings, "the biquad filter value"));
+    XSFLIB_CHECK(!Warns(song.warnings, "control change 1."));
 
     // Without `imports`, the same file leaves them out.
     const edit::MidiSong plain = edit::SongOfMidi(Controllers(), "song");
-    XSFLIB_CHECK(WarnsOf(plain.warnings, "control change 1."));
+    XSFLIB_CHECK(Warns(plain.warnings, "control change 1."));
     const std::vector<Setting> none = SettingsAt(plain.timeline, "SMF_song_Track_0");
     XSFLIB_CHECK(std::ranges::none_of(none, [](const Setting& s) { return std::get<1>(s) == Kind::kLfoDepth; }));
 }
@@ -264,7 +260,7 @@ void TestTicks()
     // of both notes move, the note-off included.
     const edit::MidiSong moved = edit::ImportedSong(NotesAt(480, {1, 4}), "song");
     XSFLIB_CHECK(moved.moved == 4);
-    XSFLIB_CHECK(WarnsOf(moved.warnings, "4 events fall between ticks"));
+    XSFLIB_CHECK(Warns(moved.warnings, "4 events fall between ticks"));
 
     // With the DS's one timebase, the note at 3/480 is nearest tick 0 of 48, and the note at 7/480 nearest tick 1.
     const edit::MidiSong nearest = edit::ImportedSong(NotesAt(480, {3, 7}), "song", 48);
@@ -325,7 +321,7 @@ void TestLongNotesInLoop()
     XSFLIB_CHECK(lengths[60] == 1000);
     XSFLIB_CHECK(lengths[62] == 149);
     XSFLIB_CHECK(lengths[64] == 192);
-    XSFLIB_CHECK(WarnsOf(song.warnings, "1 note lasts longer than one pass of the loop"));
+    XSFLIB_CHECK(Warns(song.warnings, "1 note lasts longer than one pass of the loop"));
 
     // A pass longer than every note changes no length and adds no warning.
     midi::FileBuilder short_notes(96);
@@ -334,7 +330,7 @@ void TestLongNotesInLoop()
     other.Meta(960, 0x06, "loopEnd");
     other.NoteOn(0, 0, 60, 100);
     other.NoteOff(960, 0, 60);
-    XSFLIB_CHECK(!WarnsOf(edit::ImportedSong(short_notes.Encode(), "song", 96).warnings, "lasts longer than one pass"));
+    XSFLIB_CHECK(!Warns(edit::ImportedSong(short_notes.Encode(), "song", 96).warnings, "lasts longer than one pass"));
 }
 
 void TestChannels()
@@ -352,8 +348,8 @@ void TestChannels()
         track.NoteOff(48, 0, 60 + t);
     }
     const edit::MidiSong song = edit::ImportedSong(file.Encode(), "song");
-    XSFLIB_CHECK(WarnsOf(song.warnings, "part16, part17"));
-    XSFLIB_CHECK(!WarnsOf(song.warnings, "part15"));
+    XSFLIB_CHECK(Warns(song.warnings, "part16, part17"));
+    XSFLIB_CHECK(!Warns(song.warnings, "part15"));
     XSFLIB_CHECK(song.timeline.items.at(0).kind == Kind::kAllocateTracks);
     XSFLIB_CHECK(song.timeline.items.at(0).value.value == int64_t{0xFFFF} * kOne);
     const auto note_keys = [&](const std::string& label)

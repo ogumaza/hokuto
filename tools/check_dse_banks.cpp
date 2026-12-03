@@ -169,8 +169,8 @@ void CheckImage(const std::filesystem::path& path, bool replace, Totals& totals)
             {
                 const auto start = std::chrono::steady_clock::now();
                 run();
-                const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-                std::printf("%s: the %s took %.0f s\n", game.name.c_str(), round, took.count());
+                const double took = xsflib::SecondsSince(start);
+                std::printf("%s: the %s took %.0f s\n", game.name.c_str(), round, took);
                 std::fflush(stdout);
             };
             timed("sounds", [&] { SoundRounds(game, totals); });

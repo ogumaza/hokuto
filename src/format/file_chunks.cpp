@@ -589,10 +589,70 @@ void ReadBankMaps(std::span<const uint8_t> chunk, File& file)
     }
 }
 
+namespace
+{
+
+// The bytes of a view's set of tracks in version 2.1: bit n of byte n / 8 for track n.
+constexpr std::size_t kViewTracksBytes = 32;
+
+// A view's track in the fields of version 2.0: none for a track past them.
+uint8_t OldViewTrack(std::optional<uint8_t> track)
+{
+    return track && *track <= kLastOldViewTrack ? *track : kNoTrack;
+}
+
+// A view's set of tracks in the fields of version 2.0: the tracks up to kLastOldViewTrack.
+uint32_t OldViewTracks(const ViewTracks& tracks)
+{
+    return static_cast<uint32_t>((tracks & ViewTracks(0xFFFFFFFFu)).to_ullong());
+}
+
+void WriteViewTracks(Out& out, const ViewTracks& tracks)
+{
+    for (std::size_t byte = 0; byte < kViewTracksBytes; ++byte)
+    {
+        uint8_t bits = 0;
+        for (std::size_t bit = 0; bit < 8 && byte * 8 + bit < tracks.size(); ++bit)
+        {
+            bits = static_cast<uint8_t>(bits | (tracks.test(byte * 8 + bit) ? 1u << bit : 0u));
+        }
+
+        out.U8(bits);
+    }
+}
+
+ViewTracks ReadViewTracks(In& in)
+{
+    ViewTracks tracks;
+    for (std::size_t byte = 0; byte < kViewTracksBytes; ++byte)
+    {
+        const uint8_t bits = in.U8();
+        for (std::size_t bit = 0; bit < 8; ++bit)
+        {
+            if ((bits >> bit & 1) == 0)
+            {
+                continue;
+            }
+            if (byte * 8 + bit >= tracks.size())
+            {
+                Damaged("the view mutes or solos track " + std::to_string(byte * 8 + bit) +
+                        ", and tracks run from 0 to " + std::to_string(kLastViewTrack));
+            }
+
+            tracks.set(byte * 8 + bit);
+        }
+    }
+
+    return tracks;
+}
+
+} // namespace
+
 // EDTR: the program's view. The sound, the position and the cycle's locators, then a byte for whether the cycle is on,
 // and the numbers of the selected track and of the editors' tracks. The arrangement's sizes, scroll and sets of tracks,
-// the Key Editor's sizes and scroll, then the number of lanes and each lane. A byte for the window in front ends the
-// chunk.
+// the Key Editor's sizes and scroll, then the number of lanes and each lane. A byte for the window in front follows.
+// The fields of the tracks take tracks 0 to 31, for a reader of version 2.0. The fields of version 2.1 end the chunk:
+// the three tracks again, then the muted and the soloed tracks, 32 bytes each.
 std::vector<uint8_t> EditorChunk(const EditorView& view)
 {
     if (const std::optional<std::string> problem = ViewProblem(view))
@@ -606,15 +666,15 @@ std::vector<uint8_t> EditorChunk(const EditorView& view)
     out.F32(view.cycle_start);
     out.F32(view.cycle_end);
     out.U8(view.cycle ? 1 : 0);
-    out.U8(view.selected_track.value_or(kNoTrack));
-    out.U8(view.key_editor_track.value_or(kNoTrack));
-    out.U8(view.list_editor_track.value_or(kNoTrack));
+    out.U8(OldViewTrack(view.selected_track));
+    out.U8(OldViewTrack(view.key_editor_track));
+    out.U8(OldViewTrack(view.list_editor_track));
     out.F32(view.beat_width);
     out.F32(view.track_height);
     out.F32(view.left);
     out.F32(view.top);
-    out.U32(view.muted);
-    out.U32(view.soloed);
+    out.U32(OldViewTracks(view.muted));
+    out.U32(OldViewTracks(view.soloed));
     out.F32(view.key_beat_width);
     out.F32(view.key_height);
     out.F32(view.key_left);
@@ -628,12 +688,18 @@ std::vector<uint8_t> EditorChunk(const EditorView& view)
     }
 
     out.U8(static_cast<uint8_t>(view.front));
+    out.U8(view.selected_track.value_or(kNoTrack));
+    out.U8(view.key_editor_track.value_or(kNoTrack));
+    out.U8(view.list_editor_track.value_or(kNoTrack));
+    WriteViewTracks(out, view.muted);
+    WriteViewTracks(out, view.soloed);
 
     return out.Take();
 }
 
 // A chunk without the byte for the window in front puts the List Editor in front: Hokuto opened such a file with the
-// List Editor in front where it opened. Bytes after that byte belong to later versions. A reader skips them.
+// List Editor in front where it opened. The fields of version 2.1 after that byte replace the tracks before. Bytes
+// after them belong to later versions. A reader skips them.
 void ReadEditor(std::span<const uint8_t> chunk, File& file)
 {
     In in(chunk, "the view");
@@ -649,15 +715,22 @@ void ReadEditor(std::span<const uint8_t> chunk, File& file)
     view.cycle_start = in.F32();
     view.cycle_end = in.F32();
     const uint8_t cycle = in.U8();
-    view.selected_track = track(in.U8());
-    view.key_editor_track = track(in.U8());
-    view.list_editor_track = track(in.U8());
+    for (std::optional<uint8_t>* field : {&view.selected_track, &view.key_editor_track, &view.list_editor_track})
+    {
+        *field = track(in.U8());
+        if (*field && **field > kLastOldViewTrack)
+        {
+            Damaged("the view names track " + std::to_string(**field) + ", and tracks run from 0 to " +
+                    std::to_string(kLastOldViewTrack));
+        }
+    }
+
     view.beat_width = in.F32();
     view.track_height = in.F32();
     view.left = in.F32();
     view.top = in.F32();
-    view.muted = in.U32();
-    view.soloed = in.U32();
+    view.muted = ViewTracks(in.U32());
+    view.soloed = ViewTracks(in.U32());
     view.key_beat_width = in.F32();
     view.key_height = in.F32();
     view.key_left = in.F32();
@@ -692,6 +765,15 @@ void ReadEditor(std::span<const uint8_t> chunk, File& file)
         }
 
         view.front = static_cast<ViewFront>(front);
+    }
+
+    if (in.Left() > 0)
+    {
+        view.selected_track = track(in.U8());
+        view.key_editor_track = track(in.U8());
+        view.list_editor_track = track(in.U8());
+        view.muted = ReadViewTracks(in);
+        view.soloed = ReadViewTracks(in);
     }
 
     if (const std::optional<std::string> problem = ViewProblem(view))

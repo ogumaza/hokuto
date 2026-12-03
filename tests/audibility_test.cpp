@@ -22,8 +22,10 @@
 #include "test_math.h"
 
 using hokuto::song::CompareLevels;
+using hokuto::song::CountedDifferences;
 using hokuto::song::LevelComparison;
 using hokuto::song::LevelPlace;
+using hokuto::song::WindowDifference;
 using hokuto::song::WindowLevels;
 using hokuto::song::WorstPlaces;
 using hokuto::testing::Near;
@@ -378,6 +380,38 @@ void TestWindowLevels()
     XSFLIB_CHECK(refused);
 }
 
+// CountedDifferences takes neither a gain nor a lag. A sine of 1 kHz at amplitude 0.5 plays for 1 s, then silence for
+// 1 s. The render plays the same sine but at half the amplitude from 0.5 s: 20 log10(0.5), about -6.02 dB, in windows
+// 10 to 19. Window 20 holds the high-pass's ringing after the sines stop, at about -48 dB, and the render's ringing is
+// half as large too. The first 10 windows hold the same samples and differ by nothing. The later windows lie below
+// -70 dBFS and don't count. CompareLevels would take the median of the 20 differences as the gain. The same render
+// 5 ms late differs in the windows where its sound starts and ends: no lag lines it up. A rate below 1,000 Hz is
+// refused.
+void TestCountedDifferences()
+{
+    std::vector<float> reference = Silence(2.0);
+    AddSine(reference, 1000.0, 0.5, 0.0, 1.0);
+    std::vector<float> render = Silence(2.0);
+    AddSine(render, 1000.0, 0.5, 0.0, 0.5);
+    AddSine(render, 1000.0, 0.25, 0.5, 1.0);
+    std::vector<float> late = Silence(0.005);
+    late.insert(late.end(), reference.begin(), reference.end());
+
+    const std::vector<WindowDifference> differences = CountedDifferences(reference, render, kRate);
+    const std::vector<WindowDifference> lagged = CountedDifferences(reference, late, kRate);
+    const bool refused =
+        !xsflib::testing::ErrorOf<std::invalid_argument>([&] { CountedDifferences(reference, render, 999); }).empty();
+
+    SEQLIB_REQUIRE(differences.size() == 21);
+    for (std::size_t w = 0; w < 21; w++)
+    {
+        XSFLIB_CHECK(Near(differences[w].start, static_cast<double>(w) * 0.05, 1e-9));
+        XSFLIB_CHECK(w < 10 ? differences[w].db == 0.0 : Near(differences[w].db, 20.0 * std::log10(0.5), 0.05));
+    }
+    XSFLIB_CHECK(std::ranges::any_of(lagged, [](const WindowDifference& d) { return std::abs(d.db) > 1.0; }));
+    XSFLIB_CHECK(refused);
+}
+
 } // namespace
 
 int main()
@@ -395,5 +429,6 @@ int main()
                                         TestWorstPlaces();
                                         TestRefusal();
                                         TestWindowLevels();
+                                        TestCountedDifferences();
                                     });
 }

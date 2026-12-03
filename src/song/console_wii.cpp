@@ -118,8 +118,14 @@ public:
     {
     }
 
+    // SeqPlayer::SetTrackVolume takes a 32-bit mask of tracks. A sequence of the Wii has 16.
     void MuteTrack(int track, bool mute) override
     {
+        if (track < 0 || track >= 32)
+        {
+            return;
+        }
+
         const uint32_t bit = 1u << track;
         mutes_ = mute ? mutes_ | bit : mutes_ & ~bit;
         player_->SetTrackVolume(bit, mute ? 0.0f : 1.0f);

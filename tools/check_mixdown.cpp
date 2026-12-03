@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_support.h"
@@ -276,11 +277,11 @@ void CheckSound(const tools::CheckedArchive& archive, const song::Played& played
 
         const auto started = std::chrono::steady_clock::now();
         const song::Mixdown mixdown = song::RenderMixdown(model, song::SongRange(*sequence, 2, kFadeSeconds));
-        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started;
+        const double took = xsflib::SecondsSince(started);
         const std::vector<float> heard = Played(played, sequence, options, mixdown.samples.size() / 2 + frame_samples);
 
         counts.renders++;
-        counts.rendered_seconds += took.count();
+        counts.rendered_seconds += took;
         counts.played_seconds += static_cast<double>(mixdown.samples.size() / 2) / mixdown.sample_rate;
         if (const std::optional<std::string> fault = MixdownFault(*sequence, mixdown, heard, frame_samples))
         {
@@ -295,12 +296,12 @@ void CheckSound(const tools::CheckedArchive& archive, const song::Played& played
         const auto seamless_started = std::chrono::steady_clock::now();
         const song::Mixdown seamless = song::RenderMixdown(
             std::make_shared<song::SequenceModel>(played, sequence, options), song::SeamlessRange(*sequence));
-        const std::chrono::duration<double> seamless_took = std::chrono::steady_clock::now() - seamless_started;
+        const double seamless_took = xsflib::SecondsSince(seamless_started);
         const std::vector<float> seamless_heard =
             Played(played, sequence, options, seamless.samples.size() / 2 + frame_samples * (kSeamFrames + 2));
 
         counts.renders++;
-        counts.rendered_seconds += seamless_took.count();
+        counts.rendered_seconds += seamless_took;
         counts.played_seconds += static_cast<double>(seamless.samples.size() / 2) / seamless.sample_rate;
         if (seamless.limited)
         {

@@ -5,12 +5,12 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
 #include "ntdlib/commands/sequence.h"
+#include "ntdlib/krawall/module.h"
 
 #include "format/file.h"
 
@@ -26,16 +26,12 @@ std::optional<uint8_t> EffectOf(const Command& command);
 // The operand of an effect.
 uint8_t OperandOf(const Command& command);
 
-// What the edits read of a module's header. The header is in a run of the file, and its table of patterns contains the
-// fields that name the patterns' starts (agblib/krawall/layout.h).
-struct ModuleHeader
+// What the edits read of a module's header. The header is in a run of the file, and ntdlib's ReadModuleHeader reads
+// its fields. Its table of patterns contains the fields that name the patterns' starts (agblib/krawall/layout.h). The
+// patterns' addresses of ModuleInfo stay empty.
+struct ModuleHeader : ntdlib::krawall::ModuleInfo
 {
-    bool instruments = false; // the module uses XM's instruments: its first flag (kModuleFlags)
-    uint8_t order_count = 0;
-    uint8_t restart = 0;
-    std::array<uint8_t, 256> orders{};
-    std::array<uint8_t, 64> song_starts{};
-    std::vector<std::optional<uint32_t>> patterns; // the item where each pattern of the table starts
+    std::vector<std::optional<uint32_t>> pattern_items; // the item where each pattern of the table starts
 };
 
 // The header of the module whose patterns sequence `sequence` of `file` contains. Nothing where no field of a table of

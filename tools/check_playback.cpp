@@ -47,7 +47,7 @@
 // I3DL2_Waltz on bus B and Limiter_Waltz on bus C. With --clubhouse-reverb n, both play reverb n of Clubhouse Games: 51
 // Worldwide Classics on bus A, with the values of ntdlib's rules for the game's archives: 1 for EFFECT_GAM022, and 2
 // for EFFECT_COMMON_ROOM_00. A switch halfway follows, as with --reverb. With one of nn::atk's effects, the player's
-// output ends once it has had no sound (louder than ±8) for the effects' ring (song::SwitchRingingFrames). The model's
+// output ends once the engine's effects have stopped ringing (ntdlib::nx::atk::Engine::EffectsRinging). The model's
 // output after the end then has to stay within ±8. The summary counts the runs whose model output gave samples of ±8
 // at most there.
 //

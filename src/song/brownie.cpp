@@ -23,6 +23,7 @@
 #include "agblib/brownie/commands.h"
 #include "agblib/brownie/sequencer.h"
 #include "agblib/brownie/song.h"
+#include "agblib/sequence_export/agb/psg.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/agb/sf2.h"
 #include "agblib/sequence_export/brownie/convert.h"
@@ -626,14 +627,18 @@ Sequence BrownieRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion BrownieRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion BrownieRom::Converted(uint32_t sound,
+                                                          agblib::sequence_export::agb::ConvertSettings settings) const
 {
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     agblib::sequence_export::brownie::SongFiles files =
         agblib::sequence_export::brownie::ConvertSongFiles(rom, info, SongOf(sound), settings);
 
     return AgbConversion(SoundName(sound), std::move(files));
+}
+
+double BrownieRom::ReferenceGain() const
+{
+    return agblib::sequence_export::agb::ReferenceGain();
 }
 
 ntdlib::sequence_export::BankConversion BrownieRom::ConvertSamples(std::span<const int> numbers,

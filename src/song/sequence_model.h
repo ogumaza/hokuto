@@ -174,11 +174,10 @@ uint16_t WiiReturnVolume(float volume);
 int WiiURingingFrames(const AuxEffects& effects);
 int WiiRingingFrames(const AuxEffects& effects);
 
-// The same for the Switch, in the renderer's frames of 5 ms: a second, and the longest time that a bus's effects of
-// nn::atk take to give their input back. A delay gives it back after its delay, a reverb after its pre-delay and a
-// limiter after its look-ahead. 0 without one of nn::atk's effects. The I3DL2 reverb's tail sounds on without a quiet
-// gap, and doesn't count.
-int SwitchRingingFrames(const AuxEffects& effects);
+// Whether `effects` contain one of nn::atk's effects, which the Switch's renderer runs. The engine then says how long
+// they ring after a quiet gap (ntdlib::nx::atk::Engine::EffectsRinging), and the output ends within ±8. The I3DL2
+// reverb's tail sounds on without a quiet gap, and doesn't count.
+bool HasAtkEffects(const AuxEffects& effects);
 
 // An I3DL2 reverb's twelve parameters, in the order of the fields of nn::audio's I3dl2ReverbParameterSet. A Hokuto file
 // keeps them in that order. I3dl2Reverb makes the set, and I3dl2Parameters takes it apart.
@@ -214,22 +213,27 @@ struct FrameFacts
 };
 
 // How a SequenceModel plays. Each console uses what it supports and ignores the rest: the effects on the aux buses on
-// the later consoles and the Wii, the mixing everywhere but on the Wii, and `dry` on the DS and the GBA's other
-// drivers. The Wii mixes strictly.
+// the later consoles and the Wii, the mixing everywhere but on the Wii, `dry` on the DS and the GBA's other drivers,
+// and `console_channels` on the DS. The Wii mixes strictly.
 struct ModelOptions
 {
     AuxEffects effects;
     Mixing mixing = Mixing::kStrict;
     uint64_t snapshot_interval = 0; // the frames from one snapshot to the next at first; 0 stands for 2 s of frames
     bool dry = false;               // without the effects of the DS's capture units or the echo of a GBA driver
+
+    // In enhanced mixing on the DS: with the console's 16 channels and the profile's locks of channels, as in strict
+    // mixing. The notes then are those that the export follows (song::DrySource::console).
+    bool console_channels = false;
 };
 
 // The players of a sequence share its model. Only the render worker's thread may use it.
 class SequenceModel
 {
 public:
-    // The tracks of the consoles' sequence players: as many as ntdlib's player of DSE mutes and meters.
-    static constexpr int kTracks = 32;
+    // The tracks of the consoles' sequence players: as many as a song of DSE can have, and ntdlib's player of DSE mutes
+    // and meters.
+    static constexpr int kTracks = kMostTracks;
 
     // The frames from one snapshot to the next at first. 0 stands for 2 s of the model's frames.
     static constexpr uint64_t kSnapshotInterval = 0;
@@ -255,7 +259,8 @@ public:
     //   10.42 ms: 341 samples at 32,728 Hz in strict mixing, and 500 at about 47,989 Hz in enhanced mixing
     //   (ntdlib::ntr::kEnhancedRate). The sound starts with the profile of its game (DsProfileOf). With `dry`, it
     //   leaves out the profile's reverb and output effect (DryDsProfile). Enhanced mixing leaves out the output effect
-    //   in any case (ntdlib::ntr::ArchivePlayerOptions::enhanced). It also leaves out the profile's locks of channels.
+    //   in any case (ntdlib::ntr::ArchivePlayerOptions::enhanced). It also grows NITRO-Composer's channels and leaves
+    //   out the profile's locks of channels, unless `console_channels` keeps the console's channels and the locks.
     // - A sound of a set of DSE, the DSE sounds of a DS cartridge image: the frames are those of the DS.
     SequenceModel(Played played, std::shared_ptr<const Sequence> sequence, ModelOptions options = {});
 
@@ -316,10 +321,10 @@ public:
     // Switch with only I3DL2 reverbs. Damaged data in the archive makes the model fail.
     bool RunFrame();
 
-    // Mutes the tracks in `tracks`, a bit for each track's number, and unmutes the others. A muted track plays on, and
+    // Mutes the tracks in `tracks` and unmutes the others. A muted track plays on, and
     // only what's heard changes (see ntdlib's Engine::MuteTrack). A change fades across the next frame. On the 3DS, it
     // reaches the output a few frames later: the DSP's output lags its mix. The mutes hold through seeks.
-    void SetMutes(uint32_t tracks);
+    void SetMutes(const TrackSet& tracks);
 
     // Sets the volumes of the aux buses. On the Switch, the channels of a bus reach the output at its volume
     // (nn::audio's SetSubMixMixVolume). On the Wii U, the volume is the return volume of the TV's bus
@@ -424,6 +429,7 @@ private:
     AuxEffects effects_;
     Mixing mixing_;
     bool dry_ = false; // without the effects of the DS's capture units or the echo of a GBA driver
+    bool console_channels_ = false; // in enhanced mixing on the DS, the console's channels and the locks
     FrameMs frame_ms_; // the length of the console's frames
     std::size_t frame_samples_;
     int sample_rate_;
@@ -439,7 +445,7 @@ private:
     uint64_t lead_;
     double before_ = 0.0;
     double after_ = 0.0;
-    uint32_t mutes_ = 0;
+    TrackSet mutes_;
     AuxVolumes bus_volumes_ = kFullVolumes;
     uint64_t interval_;
     std::vector<Saved> saved_; // in order of their frames, and so of their ticks

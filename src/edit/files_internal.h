@@ -19,7 +19,7 @@
 #include "ntdlib/rsar/sequence_file.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
-#include "seqlib/wav.h"
+#include "xsflib/wav.h"
 
 #include "edit/files.h"
 #include "format/file.h"
@@ -113,12 +113,12 @@ inline constexpr uint16_t kWiiChannelCountVersion = 0x0104;
 ntdlib::rsar::WaveEncoding WiiEncoding(ntdlib::sar::WaveEncoding encoding);
 
 // `bytes` read as a WAV file, for a new wave or stream. Throws std::invalid_argument with a message for the user for a
-// file that seqlib can't read.
-seqlib::WavContents ReadWavFile(std::span<const uint8_t> bytes);
+// file that xsflib can't read.
+xsflib::WavContents ReadWavFile(std::span<const uint8_t> bytes);
 
 // Sets the details of `incoming` that the WAV file `wav` contains: its bits, whether its samples are floating point,
 // its loops and their kinds, and what the read dropped.
-void TakeWavDetails(const seqlib::WavContents& wav, IncomingWave& incoming);
+void TakeWavDetails(const xsflib::WavContents& wav, IncomingWave& incoming);
 
 // The sums of the squares of samples and of their errors, for a signal-to-noise ratio.
 struct NoiseSums

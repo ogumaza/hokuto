@@ -119,9 +119,9 @@ public:
     void SetCycle(const CycleRange& cycle);
     CycleRange Cycle() const;
 
-    // The tracks that the player mutes, a bit for each track's number (see SequenceModel::SetMutes). None at first.
-    void SetMutes(uint32_t tracks);
-    uint32_t Mutes() const;
+    // The tracks that the player mutes (see SequenceModel::SetMutes). None at first.
+    void SetMutes(const TrackSet& tracks);
+    TrackSet Mutes() const;
 
     // The volumes of the aux buses that the player plays (see SequenceModel::SetBusVolumes). Full volume at first.
     void SetBusVolumes(const AuxVolumes& volumes);
@@ -152,14 +152,19 @@ private:
 
     uint64_t frame_samples_;
     std::array<std::atomic<double>, kMarks> marks_{};
-    std::array<std::array<std::atomic<float>, kMeters * 2>, kMarks> peaks_{}; // the tracks' then the buses', flat
+    // The peaks of each mark: the tracks' then the buses', flat, kMeters * 2 for each mark. On the heap: they take half
+    // a megabyte.
+    std::unique_ptr<std::atomic<float>[]> peaks_;
     std::array<std::array<std::atomic<int16_t>, kGameVariables>, kMarks> variables_{};
     std::atomic<uint64_t> marked_{0};
     std::atomic<uint64_t> written_{0};
     std::atomic<bool> ended_{false};
     std::atomic<bool> cycle_on_{false};
     std::atomic<uint64_t> locators_{0}; // the left locator in the high half, the right one in the low half
-    std::atomic<uint32_t> mutes_{0};
+
+    // The mutes: a set of tracks is too wide for an atomic. The player reads them once a frame.
+    mutable std::mutex mutes_mutex_;
+    TrackSet mutes_;
     std::array<std::atomic<float>, kAuxBuses> bus_volumes_{};
     std::atomic<uint64_t> model_frames_{0};
     std::atomic<double> model_ticks_{0.0};

@@ -2,9 +2,13 @@
 
 // The songs of the DS: the sequences of its sound archives and the songs of DSE.
 
+#include <algorithm>
 #include <exception>
+#include <map>
+#include <optional>
+#include <span>
+#include <vector>
 
-#include "ntdlib/dse/player.h"
 #include "ntdlib/ntr/snd/commands.h"
 #include "ntdlib/sequence_export/dse/performance.h"
 #include "ntdlib/sequence_export/instruments.h"
@@ -15,6 +19,7 @@
 #include "song/ds.h"
 #include "song/dse.h"
 #include "song/sequence_parts.h"
+#include "song/track_flow.h"
 
 namespace hokuto::song
 {
@@ -146,27 +151,69 @@ uint32_t DsStart(const ntdlib::sdat::Archive& archive, const ntdlib::ntr::Sequen
     return ntdlib::sdat::SequenceArchive::Parse(archive.File(info.file_id)).sequences.at(*sequence.archived).offset;
 }
 
-// Adds to `sequence` the calls and the variables of the DS sequence `ref`.
-void AddDsCalls(Sequence& sequence, const ntdlib::sdat::Archive& archive, const ntdlib::ntr::SequenceRef& ref)
+// The commands of the file of a DS sequence, the starts of the file's sequences (DsFileStarts) and the offset of the
+// sequence's start.
+struct DsFile
 {
-    // The calls and the variables come from the commands of the sequence's file. Every sequence of an SSAR starts
-    // a path through its bytecode, and the calls of each count. The DS's global variables start at -1. A file that
-    // the decoder can't read plays all the same.
+    FileCommands commands;
+    std::vector<uint32_t> starts;
+    uint32_t start = 0;
+};
+
+// The file of the DS sequence `ref`. Nothing for a file that can't be read or that the decoder keeps as data
+// (DecodeDsCommands).
+std::optional<DsFile> DsFileOf(const ntdlib::sdat::Archive& archive, const ntdlib::ntr::SequenceRef& ref)
+{
     try
     {
-        const auto [data, starts] = DsFileStarts(archive, ref);
-        if (const std::optional<FileCommands> commands = DecodeDsCommands(data, starts))
+        auto [data, starts] = DsFileStarts(archive, ref);
+        if (std::optional<FileCommands> commands = DecodeDsCommands(data, starts))
         {
-            SetCallsAndVariables(sequence, *commands, starts, DsStart(archive, ref), -1);
+            return DsFile{std::move(*commands), std::move(starts), DsStart(archive, ref)};
         }
     }
     catch (const xsflib::FormatError&)
     {
     }
+
+    return std::nullopt;
 }
 
-// Adds to `sequence` the tracks of `performance`, a performance of a sequence of `archive`.
-void AddDsTracks(Sequence& sequence, const DsArchive& archive, const export_::ntr::Performance& performance)
+// Adds to `sequence` the calls and the variables of the DS sequence whose file is `file`.
+void AddDsCalls(Sequence& sequence, const std::optional<DsFile>& file)
+{
+    // The calls and the variables come from the commands of the sequence's file. Every sequence of an SSAR starts
+    // a path through its bytecode, and the calls of each count. The DS's global variables start at -1. A file that
+    // the decoder can't read plays all the same.
+    if (file)
+    {
+        SetCallsAndVariables(sequence, file->commands, file->starts, file->start, -1);
+    }
+}
+
+// The copies among the tracks of the DS sequence whose file is `file` (DsTrackCopies). A file that the decoder can't
+// read has none.
+std::vector<DsTrackCopy> DsCopiesOf(const std::optional<DsFile>& file)
+{
+    if (!file)
+    {
+        return {};
+    }
+
+    const std::vector<uint32_t>& offsets = file->commands.offsets;
+    const auto start = std::ranges::find(offsets, file->start);
+    if (start == offsets.end())
+    {
+        return {};
+    }
+
+    return DsTrackCopies(file->commands.sequence, static_cast<uint32_t>(start - offsets.begin()));
+}
+
+// Adds to `sequence` the tracks of `performance`, a performance of a sequence of `archive`. A copy of a track among
+// `copies` stays out, and the track that it copies takes its bit (Track::copies).
+void AddDsTracks(Sequence& sequence, const DsArchive& archive, const export_::ntr::Performance& performance,
+                 std::span<const DsTrackCopy> copies)
 {
     // The tracks and the length follow the same rules as the other consoles' (sequence.cpp, ReadSequence).
     const std::string bank_name = DsBankName(archive, performance.bank);
@@ -185,11 +232,25 @@ void AddDsTracks(Sequence& sequence, const DsArchive& archive, const export_::nt
 
     for (std::size_t i = 0; i < performance.tracks.size(); i++)
     {
+        const auto copies_i = [i](const DsTrackCopy& copy)
+        {
+            return static_cast<std::size_t>(copy.copy) == i;
+        };
+        if (std::ranges::any_of(copies, copies_i))
+        {
+            continue;
+        }
+
         Track track = ReadTrack(static_cast<int>(i), performance.tracks[i], performance, preset_of,
                                 [&bank_name](uint32_t) { return bank_name; });
         if (track.notes.empty() && track.stretches.empty())
         {
             continue;
+        }
+
+        for (const DsTrackCopy& copy : copies)
+        {
+            track.copies |= static_cast<std::size_t>(copy.original) == i ? uint32_t{1} << copy.copy : 0;
         }
 
         if (bank)
@@ -206,7 +267,107 @@ void AddDsTracks(Sequence& sequence, const DsArchive& archive, const export_::nt
     }
 }
 
+// Whether item `item` of `sequence` is a command of `kind` that always runs, and names an item if it has a target.
+bool RunsAlways(const ntdlib::commands::Sequence& sequence, uint32_t item, ntdlib::commands::Kind kind)
+{
+    return item < sequence.items.size() && sequence.items[item].kind == kind && !sequence.items[item].conditional &&
+           !sequence.items[item].target_outside;
+}
+
 } // namespace
+
+DsOpening DsOpeningOf(const ntdlib::commands::Sequence& sequence, uint32_t start)
+{
+    // NITRO-Composer reads an allocation only as a sound's first command, and always allocates track 0.
+    using ntdlib::commands::Kind;
+    DsOpening opening{.allocated = AllocatedAt(sequence, start) | 1, .first = start};
+    for (std::size_t step = 0; step <= sequence.items.size(); ++step)
+    {
+        const uint32_t item = opening.first;
+        if (RunsAlways(sequence, item, Kind::kJump))
+        {
+            opening.first = sequence.items[item].target;
+        }
+        else if (RunsAlways(sequence, item, Kind::kOpenTrack))
+        {
+            opening.starts.emplace(sequence.items[item].index, sequence.items[item].target);
+            ++opening.first;
+        }
+        else if ((item == start && RunsAlways(sequence, item, Kind::kAllocateTracks)) ||
+                 RunsAlways(sequence, item, Kind::kTempo))
+        {
+            ++opening.first;
+        }
+        else
+        {
+            break;
+        }
+
+        opening.items.push_back(item);
+    }
+
+    // The last item runs on into track 0's first command, unless it jumps there.
+    const std::optional<uint32_t> last = opening.items.empty() ? std::nullopt : std::optional(opening.items.back());
+    opening.runs_into_first = last && *last + 1 == opening.first && sequence.items[*last].kind != Kind::kJump;
+
+    return opening;
+}
+
+DsOpening DsOpeningBefore(const ntdlib::commands::Sequence& sequence, uint32_t first)
+{
+    const bool allocated = first > 0 && first <= sequence.items.size() &&
+                           sequence.items[first - 1].kind == ntdlib::commands::Kind::kAllocateTracks;
+    return DsOpeningOf(sequence, allocated ? first - 1 : first);
+}
+
+std::optional<uint32_t> DsCopiedItem(const ntdlib::commands::Sequence& sequence, uint32_t opening)
+{
+    using ntdlib::commands::Kind;
+    if (!RunsAlways(sequence, opening, Kind::kPriority) || !RunsAlways(sequence, opening + 1, Kind::kJump))
+    {
+        return std::nullopt;
+    }
+
+    return sequence.items[opening + 1].target;
+}
+
+std::vector<DsTrackCopy> DsTrackCopies(const ntdlib::commands::Sequence& sequence, uint32_t start)
+{
+    return DsTrackCopiesOf(sequence, DsOpeningOf(sequence, start));
+}
+
+std::vector<DsTrackCopy> DsTrackCopiesOf(const ntdlib::commands::Sequence& sequence, const DsOpening& opened)
+{
+    // A copy's priority and jump, and the track whose first command the jump reaches. The allocation opens both: a
+    // track that the allocation leaves out doesn't play.
+    const auto plays = [&opened](int track)
+    {
+        return track >= 0 && track < 32 && (opened.allocated >> track & 1) != 0;
+    };
+
+    std::vector<DsTrackCopy> copies;
+    for (const auto& [copy, item] : opened.starts)
+    {
+        const std::optional<uint32_t> target = DsCopiedItem(sequence, item);
+        if (copy == 0 || !plays(copy) || !target || DsCopiedItem(sequence, *target))
+        {
+            continue;
+        }
+
+        std::optional<int> original = *target == opened.first ? std::optional(0) : std::nullopt;
+        for (const auto& [track, other] : opened.starts)
+        {
+            original = track != copy && other == *target ? std::optional(track) : original;
+        }
+
+        if (original && plays(*original))
+        {
+            copies.push_back({.copy = copy, .original = *original, .priority = item, .jump = item + 1});
+        }
+    }
+
+    return copies;
+}
 
 Sequence ReadSequence(const DsArchive& archive, uint32_t sound, const StartValues& values, const Changes& changes)
 {
@@ -248,8 +409,9 @@ Sequence ReadSequence(const DsArchive& archive, uint32_t sound, const StartValue
         sequence.profile_values = DsProfileValues(DsProfileOf(archive, sound).settings);
         sequence.holds = performance.holds;
         sequence.ds = true;
-        AddDsTracks(sequence, archive, performance);
-        AddDsCalls(sequence, archive.archive, ref);
+        const std::optional<DsFile> file = DsFileOf(archive.archive, ref);
+        AddDsTracks(sequence, archive, performance, DsCopiesOf(file));
+        AddDsCalls(sequence, file);
 
         return sequence;
     }
@@ -463,7 +625,8 @@ Sequence ReadSequence(const DseSet& set, uint32_t sound)
         performance = export_::dse::Perform(input.Files(), {.loops = 1,
                                                             .build = set.build,
                                                             .tick_microseconds = DseSoundTick(set, sound),
-                                                            .song_start = DseSoundStart(set, sound)});
+                                                            .song_start = DseSoundStart(set, sound),
+                                                            .held_voices = set.held_voices});
     }
     catch (const std::runtime_error& error)
     {
@@ -486,14 +649,14 @@ Sequence ReadSequence(const DseSet& set, uint32_t sound)
     const uint32_t tracks_offset = set.tracks_offsets[sound];
     ShiftOffsets(performance, tracks_offset);
 
-    // A model mutes and meters each track by a bit of a 32-bit mask (ntdlib's Player::kHostTracks).
+    // The song's settings count its tracks in a byte (kMostTracks). A file can hold more track chunks than that.
     const std::vector<uint8_t> channels = DseTrackChannels(input);
     const std::size_t track_count = std::max(performance.stretches.size(), channels.size());
-    if (track_count > static_cast<std::size_t>(ntdlib::dse::Player::kHostTracks))
+    if (track_count > static_cast<std::size_t>(kMostTracks))
     {
-        throw std::runtime_error("Can't read " + name + ". It has " + std::to_string(track_count) +
-                                 " tracks, and Hokuto plays at most " +
-                                 std::to_string(ntdlib::dse::Player::kHostTracks) + ".");
+        throw std::runtime_error("Can't read " + name + ". Its file has " + std::to_string(track_count) +
+                                 " tracks, and the settings of a sound of DSE count at most " +
+                                 std::to_string(kMostTracks) + ".");
     }
 
     Sequence sequence = SequenceHead(performance, name, sound);

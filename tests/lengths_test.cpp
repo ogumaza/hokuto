@@ -4,7 +4,8 @@
 // tempo 120: 96 ticks a second. The loop's sequence plays its intro for 1 s, then its loop twice, 1 s a pass, before
 // the fade. Its length is 3 s, within two frames of the console's model, on the Switch, the Wii U, the 3DS and the Wii.
 // The arrangement's loop runs from tick 96 to 192. The note's sequence plays key 60 for 0.25 s and ends. It ends at the
-// last sound of its release, without a fade. A loop fades over 7 s. A sound past the table gets no lengths. A file
+// last sound of its release, without a fade. On the Switch, the note sent to nn::atk's delay ends with the delay's last
+// audible echo, before the limit. A loop fades over 7 s. A sound past the table gets no lengths. A file
 // takes the lengths of its sequence sounds in place of the lengths that it held, a file of the Wii included. A measure
 // that its progress stops gives nothing. The length rules contain the silence, the limit and the fade of
 // docs/format.md.
@@ -55,6 +56,9 @@ const std::vector<uint8_t> kWiiULoopBytecode = {0xB0, 48,  0xE1, 0x00, 120, 60, 
 const std::vector<uint8_t> kNoteBytecode = {0xB0, 48, 0xE1, 120, 0x00, 60, 100, 24, 0xFF};
 const std::vector<uint8_t> kWiiUNoteBytecode = {0xB0, 48, 0xE1, 0x00, 120, 60, 100, 24, 0xFF};
 
+// On the Switch, the note sent to aux bus A at full level too.
+const std::vector<uint8_t> kEchoedNoteBytecode = {0xB0, 48, 0xE1, 120, 0x00, 0xD9, 127, 60, 100, 24, 0xFF};
+
 // The same for the Wii, in big-endian order. The test bank's regions decay and release over many seconds. Each sequence
 // therefore first sets a full sustain and the fastest release (D1 7F D2 7F D3 7F), and the loop jumps back to byte 16.
 const std::vector<uint8_t> kWiiLoopBytecode = {0xB0, 48,   0xE1, 0x00, 120,  0xD1, 0x7F, 0xD2, 0x7F,
@@ -103,10 +107,13 @@ std::vector<uint8_t> SawWave(ntdlib::sar::Flavor flavor)
 }
 
 // The test archive of `flavor`'s console: the loop's sequence and the note's, on a bank whose instrument plays the saw
-// for every key, at original key 60.
-std::shared_ptr<const ntdlib::sar::SoundArchive> TestArchive(ntdlib::sar::Flavor flavor)
+// for every key, at original key 60. `note`, if given, takes the place of the note's sequence.
+std::shared_ptr<const ntdlib::sar::SoundArchive> TestArchive(ntdlib::sar::Flavor flavor,
+                                                             const std::vector<uint8_t>& note = {})
 {
     const bool big_arguments = flavor != ntdlib::sar::Flavor::kNx;
+    const std::vector<uint8_t>& note_bytecode =
+        !note.empty() ? note : (big_arguments ? kWiiUNoteBytecode : kNoteBytecode);
     sar_files::Region region;
     region.original_key = 60;
     sar_files::VelocityTable velocities;
@@ -132,7 +139,7 @@ std::shared_ptr<const ntdlib::sar::SoundArchive> TestArchive(ntdlib::sar::Flavor
     spec.players = {{"PLAYER_TEST", 1}};
     spec.files = {
         {sar_files::Sequence(flavor, big_arguments ? kWiiULoopBytecode : kLoopBytecode, {{"Loop", 0}}), "", false},
-        {sar_files::Sequence(flavor, big_arguments ? kWiiUNoteBytecode : kNoteBytecode, {{"Note", 0}}), "", false},
+        {sar_files::Sequence(flavor, note_bytecode, {{"Note", 0}}), "", false},
         {sar_files::Bank(flavor, bank), "", false},
         {sar_files::WaveArchive(flavor, {SawWave(flavor)}), "", false}};
 
@@ -229,6 +236,30 @@ void TestMeasure()
                  note->loops == 0 && !note->silent && !note->loop);
 }
 
+// On the Switch, the note sent to nn::atk's delay on aux bus A ends after the delay's echoes, with no fade. The delay
+// lasts 100 ms, takes its input at full gain and feeds back at 0.4, with no dry gain, no low-pass filter and no spread.
+// The first echo is as loud as the note, and each later one is 0.392 times the one before it. The renderer scales the
+// feedback gain by 16,056 / 16,384. Even a note at full scale falls below the silence of ±8 within 10 echoes. Echoes
+// that overlap the note and each other add up to at most 1 / (1 - 0.392) times as loud, less than one echo more. The
+// note therefore ends at least one delay and at most 11 delays after it ends without the delay. The renderer's delay
+// rounds its products down, and its output then stays at -1. The measure still ends.
+void TestDelay()
+{
+    const auto archive = TestArchive(ntdlib::sar::Flavor::kNx, kEchoedNoteBytecode);
+    hokuto::song::AuxEffects effects;
+    effects[0].push_back(
+        hokuto::song::AtkEffect{.type = hokuto::song::AtkEffect::Type::kDelay,
+                                .parameters = {1'000'000.0f, 100'000.0f, 1.0f, 0.4f, 0.0f, 0.0f, 0.0f, 1.0f}});
+    constexpr uint32_t kDelayMs = 100;
+
+    const std::optional<hokuto::song::Length> dry = hokuto::song::MeasureLength(*archive, kNoteSound);
+    const std::optional<hokuto::song::Length> echoed = hokuto::song::MeasureLength(*archive, kNoteSound, effects);
+
+    XSFLIB_CHECK(dry && dry->fade == 0 && !dry->silent);
+    XSFLIB_CHECK(dry && echoed && echoed->fade == 0 && echoed->loops == 0 && !echoed->silent &&
+                 echoed->length >= dry->length + kDelayMs && echoed->length <= dry->length + 11 * kDelayMs);
+}
+
 // A file takes the lengths of its sequence sounds, and drops the lengths of other sounds. A progress that returns
 // false stops the measure.
 void TestFileLengths()
@@ -285,6 +316,7 @@ int main()
                                     {
                                         TestRules();
                                         TestMeasure();
+                                        TestDelay();
                                         TestFileLengths();
                                     });
 }

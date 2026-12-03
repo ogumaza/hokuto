@@ -45,6 +45,7 @@
 #include "agblib/ubimilan/commands.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
+#include "ntdlib/krawall/commands.h"
 #include "xsflib/binary.h"
 #include "xsflib/console.h"
 #include "xsflib/files.h"

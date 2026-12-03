@@ -44,11 +44,13 @@ struct DryRender
 //   buses. The sound plays with the profile of its game, but without the effects that the code of a game sets up
 //   through the capture units: a reverb or the SDK's output effect (DryDsProfile). Playback plays them. The synth
 //   renders a MIDI file without such effects, and a sound sent to another console has neither. The profile's locks of
-//   channels play in strict mixing only, and the MIDI file follows them. DSE's sounds render at the same rates.
+//   channels play in strict mixing only, and enhanced mixing grows NITRO-Composer's channels. The MIDI file follows
+//   the console's channels and the locks. With `console_channels`, enhanced mixing keeps them too
+//   (ModelOptions::console_channels). DSE's sounds render at the same rates.
 // - On one of the GBA's other drivers (song/driver.h), the render leaves out an echo that the driver mixes
 //   (DriverRules::MixesEcho). A MIDI file can't store it, and a song sent to another console sends it to bus A.
 DryRender RenderDry(const Played& played, std::shared_ptr<const Sequence> sequence, Mixing mixing, double seconds,
-                    const std::atomic<bool>& cancel);
+                    const std::atomic<bool>& cancel, bool console_channels = false);
 
 // A sequence and the dry render of it on the model of the console that plays it. `render(seconds, cancel)` returns what
 // RenderDry returns for the archive, the ROM or the set, the sequence and the mixing mode that DryOf took. The measure
@@ -57,10 +59,16 @@ struct DrySource
 {
     std::shared_ptr<const Sequence> sequence;
     std::function<DryRender(double seconds, const std::atomic<bool>& cancel)> render;
+
+    // In enhanced mixing on the DS, for a sequence with notes that the console cuts short or never plays
+    // (CollisionsOf), or whose profile locks channels: the same render with the console's channels and the locks. It
+    // plays the notes that an export follows, and the measure compares it with `render` to find where they differ.
+    // Empty elsewhere. On the GBA, enhanced mixing grows MP2K's channels too.
+    std::function<DryRender(double seconds, const std::atomic<bool>& cancel)> console;
 };
 
-// The DrySource of `sequence` of what `played` holds. Its render matches RenderDry. The Wii's model ignores `mixing`.
-// Throws std::invalid_argument when nothing is open.
+// The DrySource of `sequence` of what `played` holds. Its render matches RenderDry, and so does its console render with
+// `console_channels`. The Wii's model ignores `mixing`. Throws std::invalid_argument when nothing is open.
 DrySource DryOf(const Played& played, std::shared_ptr<const Sequence> sequence, Mixing mixing = Mixing::kStrict);
 
 // `render` at `rate`, through the resampler (audio::ResampleFrames). Two renders compare at one rate. The 3DS's model

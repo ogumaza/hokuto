@@ -2,9 +2,11 @@
 
 // Tests the player (src/song/player.cpp): its clock, its output, seeks, cycles, mutes, meters and buses.
 
+#include <optional>
 #include <string>
 
 #include "ntdlib/nx/atk/effect.h"
+#include "xsflib/rip/length.h"
 
 #include "song_runs.h"
 
@@ -12,10 +14,10 @@ namespace
 {
 
 using hokuto::song::AtkEffect;
-using hokuto::song::SwitchRingingFrames;
 
 // Between the starts of two frames, the position moves on in a straight line. Across the end of the loop, it stays at
 // the frame's mark. A sample not yet written has no position. The cycle starts off, and keeps the locators it's given.
+// The clock keeps the mutes.
 void TestPlaybackClock()
 {
     PlaybackClock clock(kFrameSamples);
@@ -38,6 +40,13 @@ void TestPlaybackClock()
 
     SEQLIB_CHECK(clock.Ended());
     SEQLIB_CHECK(cycle.on && cycle.start == 48 && cycle.end == 4000000000u);
+
+    // The mutes start with none, and keep every track up to 254.
+    const hokuto::song::TrackSet mutes =
+        hokuto::song::TrackOf(1) | hokuto::song::TrackOf(33) | hokuto::song::TrackOf(254);
+    SEQLIB_CHECK(clock.Mutes().none());
+    clock.SetMutes(mutes);
+    SEQLIB_CHECK(clock.Mutes() == mutes);
 }
 
 // A sample whose frame later frames have replaced in the ring has no position. The peaks and the variables work the
@@ -59,7 +68,7 @@ void TestPositionAtReplaced()
 
 // The peaks of the tracks and the aux buses over a range of samples are the highest in the frames that hold those
 // samples. An empty range, and frames not yet marked, add nothing. So do frames that later frames have replaced in the
-// ring.
+// ring. Track 254, a song of DSE's last, keeps its peaks.
 void TestPeaksBetween()
 {
     constexpr std::array<float, 2> kBoth = {0.75f, 0.5f};
@@ -70,6 +79,7 @@ void TestPeaksBetween()
     PlaybackClock::Peaks loud;
     loud.tracks[0] = {0.75f, 0.125f};
     loud.tracks[15] = {1.5f, 1.0f};
+    loud.tracks[254] = {0.0625f, 0.375f};
     loud.buses[2] = {0.5f, 0.25f};
     PlaybackClock clock(kFrameSamples);
     clock.Mark(0, 0.0, quiet);
@@ -89,7 +99,7 @@ void TestPeaksBetween()
     const PlaybackClock::Peaks kept = wrapped.PeaksBetween(299 * kFrameSamples, 302 * kFrameSamples);
 
     SEQLIB_CHECK(first == quiet);
-    SEQLIB_CHECK(both.tracks[0] == kBoth && both.tracks[15] == loud.tracks[15]);
+    SEQLIB_CHECK(both.tracks[0] == kBoth && both.tracks[15] == loud.tracks[15] && both.tracks[254] == loud.tracks[254]);
     SEQLIB_CHECK(both.buses[0] == quiet.buses[0] && both.buses[2] == loud.buses[2]);
     SEQLIB_CHECK(past_end == none);
     SEQLIB_CHECK(empty == none);
@@ -739,7 +749,6 @@ void TestAtkEffects()
     for (const Case& c : cases)
     {
         const AuxEffects effects = {{{AtkEffect{c.type, c.parameters}}, {}, {}}};
-        SEQLIB_CHECK_EQ(SwitchRingingFrames(effects), c.ring_frames);
         const ModelRun model = RunModelWith(*archive, kSendSound, 2000, c.make());
         const std::size_t first = FirstFrameReaching(model, 1);
         const auto play = [](std::shared_ptr<SequenceModel> shared, uint32_t start, std::size_t frames)
@@ -780,6 +789,43 @@ void TestAtkEffects()
     const AuxEffects short_reverb = {{{AtkEffect{AtkEffect::Type::kReverb, cases[0].parameters}}, {}, {}}};
     const std::shared_ptr<SequenceModel> refused = ModelOf(archive, sequence, 10, short_reverb);
     SEQLIB_CHECK(!refused->SeekFrame(0) && refused->Failure() == "An effect of nn::atk has 8 parameters, not 12.");
+}
+
+// A note sent only to a delay of 1.5 s, with no dry gain, makes no sound until its first echo. The effects ring on from
+// the last frame in which a channel played (ntdlib::nx::atk::Engine::EffectsRinging). The output therefore ends only
+// after the echoes, once a second and the delay have passed after the last frame with sound. It matches the model's
+// output throughout.
+void TestDelayAlone()
+{
+    // Key 60 for 48 ticks, with no main send (0xDB with 0) and sent to aux bus A at full level.
+    const std::vector<uint8_t> bytecode = {0xB0, 48, 0xE1, 120, 0x00, 0xDB, 0, 0xD9, 127, 60, 100, 48, 0xFF};
+    const std::shared_ptr<const sar::SoundArchive> archive = OpenSendArchive(bytecode);
+    const auto sequence = std::make_shared<const Sequence>(ReadSequence(*archive, kSendSound));
+    const AuxEffects effects = {
+        {{AtkEffect{AtkEffect::Type::kDelay, {2'000'000.0f, 1'500'000.0f, 0.5f, 0.4f, 0.0f, 0.8f, 0.3f, 2.0f}}}, {}, {}}};
+    auto delay = std::make_unique<atk::EffectDelay>();
+    delay->SetDelayTime(1'500'000'000);
+    delay->SetDryGain(0.0f);
+    const ModelRun model = RunModelWith(*archive, kSendSound, 3000, std::move(delay));
+    const std::size_t first = FirstFrameReaching(model, 1);
+    std::optional<std::size_t> first_sound;
+    std::size_t last_sound = 0;
+    for (std::size_t frame = first; frame < model.busy.size(); frame++)
+    {
+        if (xsflib::rip::Audible(ModelFrame(model, frame)))
+        {
+            first_sound = first_sound.value_or(frame);
+            last_sound = frame;
+        }
+    }
+    constexpr std::size_t kDelayFrames = 300;
+    SEQLIB_CHECK(first_sound && *first_sound >= first + kDelayFrames - 1 && last_sound > *first_sound);
+
+    const auto clock = std::make_shared<PlaybackClock>(kFrameSamples);
+    SequencePlayer player(ModelOf(archive, sequence, 10, effects), 0, clock);
+    const PlayerRun run = RunPlayer(player, *clock, 2900);
+    const std::size_t end = first + run.samples.size() / (kFrameSamples * 2);
+    SEQLIB_CHECK(run.ended && end >= last_sound + 200 + kDelayFrames && Matches(run.samples, model, first, 0));
 }
 
 // The peaks of each channel of what frame `frame` of `run` adds to the same frame of `without`, as amplitudes.
@@ -1007,6 +1053,7 @@ int main()
                                         TestPannedMeter();
                                         TestAuxEffects();
                                         TestAtkEffects();
+                                        TestDelayAlone();
                                         TestBusVolumes();
                                         TestBusCVolume();
                                         TestWiiUBusVolumes();

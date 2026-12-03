@@ -21,9 +21,8 @@
 #include "ntdlib/sar/encodings.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
-#include "seqlib/read_error.h"
-#include "seqlib/wav.h"
 #include "xsflib/binary.h"
+#include "xsflib/wav.h"
 
 #include "format/archive.h"
 #include "format/kinds.h"
@@ -216,19 +215,19 @@ ntdlib::rsar::WaveEncoding WiiEncoding(sar::WaveEncoding encoding)
     return *wii;
 }
 
-seqlib::WavContents ReadWavFile(std::span<const uint8_t> bytes)
+xsflib::WavContents ReadWavFile(std::span<const uint8_t> bytes)
 {
     try
     {
-        return seqlib::ReadWav(bytes);
+        return xsflib::ReadWav(bytes);
     }
-    catch (const seqlib::ReadError& error)
+    catch (const xsflib::FormatError& error)
     {
-        throw std::invalid_argument("Can't read it as a WAV file: " + error.Reason() + ".");
+        throw std::invalid_argument("Can't read it as a WAV file: " + std::string(error.what()) + ".");
     }
 }
 
-void TakeWavDetails(const seqlib::WavContents& wav, IncomingWave& incoming)
+void TakeWavDetails(const xsflib::WavContents& wav, IncomingWave& incoming)
 {
     incoming.bits = wav.bits;
     incoming.floating = wav.floating;

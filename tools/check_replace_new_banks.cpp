@@ -135,8 +135,8 @@ std::pair<format::File, NewItems> WithCopies(const format::File& file, const sar
 
     const auto timed = [&slowest](std::chrono::steady_clock::time_point start)
     {
-        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-        slowest = std::max(slowest, took.count());
+        const double took = xsflib::SecondsSince(start);
+        slowest = std::max(slowest, took);
     };
 
     // Each bank after the wave archives that it requires.

@@ -2,7 +2,7 @@
 
 // The parts of other_console_parts.h that the paths to another console share: lists in sentences, the guards of the
 // path, the source sequence sound, the warning of merged banks, and the parts and values that a new sound copies from
-// the source.
+// the source, and the new file of the Wii U that a converter's files make.
 
 #include "edit/other_console_parts.h"
 
@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -24,8 +25,12 @@
 #include "ntdlib/sar/archive_model.h"
 
 #include "edit/bytecode.h"
+#include "edit/converter.h"
 #include "edit/effects.h"
 #include "edit/files.h"
+#include "edit/midi_songs.h"
+#include "edit/new_items.h"
+#include "edit/sound_font_banks.h"
 #include "edit/tables.h"
 #include "format/archive.h"
 #include "format/engines.h"
@@ -80,6 +85,70 @@ void CopyEffects(Song& song, const format::File& file, bool to_wii, const std::s
                                            (one ? " is left out. " : " are left out. ") + why);
         }
     }
+}
+
+// `sequence`, a song that LayOutConverted laid out with labels from `prefix`, with a track for each of `copies`
+// (MidiSong::copies). The song's allocation takes the copies' tracks, and track 0 starts them after the tracks that it
+// starts. Each copy opens at its priority and a jump to the first command of the track that it copies: the copy plays
+// that track's commands, and an edit of them reaches both. The DS reads such a track as a copy
+// (song::DsTrackCopies).
+ntdlib::commands::Sequence WithCopyTracks(ntdlib::commands::Sequence sequence, std::span<const TrackCopy> copies,
+                                          const std::string& prefix)
+{
+    using ntdlib::commands::Command;
+    using ntdlib::commands::Kind;
+    using ntdlib::commands::kOne;
+    if (copies.empty())
+    {
+        return sequence;
+    }
+
+    // The allocation, and track 0's first command: the new track starts go in before it.
+    const auto item_of = [&sequence](const std::string& name)
+    {
+        const auto label = std::ranges::find(sequence.labels, name, &ntdlib::commands::Label::name);
+        if (label == sequence.labels.end())
+        {
+            throw std::logic_error("the converter's layout gave no label " + name);
+        }
+
+        return label->item;
+    };
+    Command& allocation = sequence.items.at(item_of(prefix + "Begin"));
+    for (const TrackCopy& copy : copies)
+    {
+        allocation.value.value |= (int64_t{1} << copy.copy) * kOne;
+    }
+
+    // Track 0's first command and what follows move past the new track starts. The song's start stays before them.
+    const uint32_t place = item_of(prefix + "Track_0");
+    const auto count = static_cast<uint32_t>(copies.size());
+    const bool starts_there = item_of(prefix + "Start") == place;
+    MoveTargets(sequence, [place, count](uint32_t item) { return item < place ? item : item + count; });
+    for (ntdlib::commands::Label& label : sequence.labels)
+    {
+        label.item = starts_there && label.name == prefix + "Start" ? place : label.item;
+    }
+
+    // The copies' track starts, then each copy's priority and jump after the song's items.
+    const auto stubs = static_cast<uint32_t>(sequence.items.size()) + count;
+    std::vector<Command> starts;
+    for (uint32_t c = 0; c < count; ++c)
+    {
+        starts.push_back(Command{.kind = Kind::kOpenTrack, .index = copies[c].copy, .target = stubs + 2 * c});
+    }
+
+    sequence.items.insert(sequence.items.begin() + place, starts.begin(), starts.end());
+    for (const TrackCopy& copy : copies)
+    {
+        const uint32_t first = item_of(prefix + "Track_" + std::to_string(copy.track));
+        const auto stub = static_cast<uint32_t>(sequence.items.size());
+        sequence.labels.push_back({prefix + "Track_" + std::to_string(copy.copy), stub});
+        sequence.items.push_back(Command{.kind = Kind::kPriority, .value = {.value = int64_t{copy.priority} * kOne}});
+        sequence.items.push_back(Command{.kind = Kind::kJump, .target = first});
+    }
+
+    return sequence;
 }
 
 } // namespace
@@ -364,6 +433,58 @@ void CopyParts(Song& song, const format::File& file, uint32_t sound, uint32_t ad
             (*target.timelines)[*new_sequence] = hints->second;
         }
     }
+}
+
+// The MIDI file and the SoundFont of `conversion` as a new file of the Wii U, before the file takes the parts of the
+// source sound (FromConversion in edit/from_converters.cpp).
+ConversionFile FileOfConversion(const ntdlib::sequence_export::Conversion& conversion, const std::string& name,
+                                double gain, bool to_ds, bool linear_pans, const std::map<MidiNote, uint64_t>* cuts,
+                                const SecondChannels* second)
+{
+    ConversionFile result;
+    MidiOptions options{.from_tick_0 = true,
+                        .keeps_time = true,
+                        .ends_at_loop = true,
+                        .joins_layers = true,
+                        .selects_banks = true,
+                        .stops_sounds = true,
+                        .engine = to_ds ? "DS" : "NintendoWare",
+                        .cuts = cuts,
+                        .second_channels = second};
+    result.midi = SongOfMidi(conversion.midi, name, options);
+    SoundFontBank bank = BankOfSoundFont(conversion.sf2, sar::Flavor::kCafe, kEveryMidiBank, gain);
+
+    // The song holds its pitch bend at 0 for the notes whose zones the pitch wheel leaves at their pitch. The bank's
+    // warnings then leave those zones out. The song is read first without them: a MIDI file without notes gives that
+    // message before the SoundFont's.
+    if (!bank.unbent.empty())
+    {
+        options.unbent = &bank.unbent;
+        result.midi = SongOfMidi(conversion.midi, name, options);
+    }
+
+    bank.left_out.erase(std::string(kPitchWheelOff));
+    result.bank_warnings = SoundFontWarnings(bank.layered, bank.left_out);
+
+    format::File& file = result.song.result.file;
+    file = format::NewFile(format::Engine::kWiiU);
+    file = AddWaveArchive(file, "WARC_" + name, bank.wave_archive);
+    file = AddBank(file, "BANK_" + name, bank.bank, {{kSoundFontWaves, 0}});
+    const uint32_t bank_id = sar::ItemId(sar::kBankItem, 0);
+    result.sequence = WithCopyTracks(LayOutConverted(result.midi.timeline, result.midi.hints, true), result.midi.copies,
+                                     SongLabelPrefix(name));
+    const auto start =
+        std::ranges::find(result.sequence.labels, SongLabelPrefix(name) + "Start", &ntdlib::commands::Label::name);
+    file = AddSequenceSound(file, std::nullopt, "SEQ_" + name, result.sequence, start->item, {},
+                            std::vector<uint32_t>{bank_id});
+    result.new_sequence = static_cast<uint32_t>(file.sequences.size() - 1);
+    result.added = static_cast<uint32_t>(file.native->tables->sounds.size() - 1);
+    if (!linear_pans)
+    {
+        file = ChangeSound(file, result.added, {.value = SoundValue::kPanCurve, .slot = 0, .to = 3});
+    }
+
+    return result;
 }
 
 // Gives sound `added` of `song`'s file `values`, the values of a sound in the archive's tables that kCopiedValues

@@ -4,6 +4,9 @@
 // comparison that judges the rest.
 
 #include <numbers>
+#include <utility>
+
+#include "ntdlib/linear_system.h"
 
 #include "check_players.h"
 
@@ -103,41 +106,7 @@ std::vector<double> Solve(std::vector<std::vector<double>> matrix, std::vector<d
         matrix[i][i] += largest * 1e-9 + 1e-12;
     }
 
-    for (std::size_t i = 0; i < size; i++)
-    {
-        std::size_t pivot = i;
-        for (std::size_t r = i + 1; r < size; r++)
-        {
-            if (std::abs(matrix[r][i]) > std::abs(matrix[pivot][i]))
-            {
-                pivot = r;
-            }
-        }
-        std::swap(matrix[i], matrix[pivot]);
-        std::swap(vector[i], vector[pivot]);
-        for (std::size_t r = i + 1; r < size; r++)
-        {
-            const double factor = matrix[r][i] / matrix[i][i];
-            for (std::size_t c = i; c < size; c++)
-            {
-                matrix[r][c] -= factor * matrix[i][c];
-            }
-            vector[r] -= factor * vector[i];
-        }
-    }
-
-    std::vector<double> x(size);
-    for (std::size_t i = size; i-- > 0;)
-    {
-        double sum = vector[i];
-        for (std::size_t c = i + 1; c < size; c++)
-        {
-            sum -= matrix[i][c] * x[c];
-        }
-        x[i] = sum / matrix[i][i];
-    }
-
-    return x;
+    return ntdlib::SolveLinearSystem(std::move(matrix), std::move(vector), 0.0);
 }
 
 // The reference's channels at the output samples from `first` - `reach` up to `first` + `count` + `reach`, with the

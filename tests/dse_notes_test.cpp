@@ -284,6 +284,18 @@ void TestDseOpeningInstrument()
             OpeningInstrument(chosen, opened.sequence, opened.played.tracks.back());
         XSFLIB_CHECK(opening && opening->slot == 0 && opening->number == 1);
 
+        // With the ids of the sequence's banks, OpeningInstrument reads no set. The slot is the place of the selected
+        // bank in the ids that the caller gives.
+        const std::vector<uint16_t> ids = hokuto::edit::DseBankIds(chosen, opened.sequence);
+        SEQLIB_REQUIRE(ids.size() == 1);
+        const std::optional<hokuto::edit::Program> same =
+            OpeningInstrument(chosen, opened.sequence, opened.played.tracks.back(), ids);
+        XSFLIB_CHECK(same && same->slot == 0 && same->number == 1);
+        const std::vector<uint16_t> moved = {static_cast<uint16_t>(ids[0] + 1), ids[0]};
+        const std::optional<hokuto::edit::Program> given =
+            OpeningInstrument(chosen, opened.sequence, opened.played.tracks.back(), moved);
+        XSFLIB_CHECK(given && given->slot == 1 && given->number == 1);
+
         // A second choice changes the program's command, and a note then plays it.
         const File again = EditOpeningInstrument(chosen, opened.sequence, opened.played.tracks.back(), {0, 0}).file;
         const DseSong changed = DseSongOf(again, sound);

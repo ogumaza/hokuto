@@ -53,23 +53,25 @@ std::vector<uint32_t> StartsOfTrack(const Sequence& sequence, uint32_t start, in
 void CheckRoom(const format::File& file, const Sequence& sequence, uint32_t sound);
 
 // With a track start before each item of `before`, the lowest track from 1 that the commands of sound `sound` don't
-// open. Another sound that reaches such an item may run the track start. It mustn't allocate the track either. Throws
-// std::invalid_argument when every track is taken.
+// open, and that `taken` leaves out, a bit each. Another sound that reaches such an item may run the track start. It
+// mustn't allocate the track either. Throws std::invalid_argument when every track is taken.
 int FreeTrack(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
-              std::span<const uint32_t> before);
+              std::span<const uint32_t> before, uint32_t taken = 0);
 
 // The item before which a new track start goes in the commands of a sound that starts at item `start` of `sequence`:
 // after the last track start or allocation among the commands that run there before any time passes. Those stop at a
-// note, a wait, a branch and an end. Without a track start or an allocation there, the sound's first command.
-uint32_t TrackStartPlace(const Sequence& sequence, uint32_t start);
+// note, a wait, a branch and an end. Without a track start or an allocation there, the sound's first command. With
+// `ds`, those commands are the sound's opening on the DS (song::DsOpeningOf).
+uint32_t TrackStartPlace(const Sequence& sequence, uint32_t start, bool ds);
 
 // The file after `insertions` go into sequence `start.sequence` of `file` once `track` and its `labels` go after the
 // sequence's items, and sound `sound` allocates track `number`. An insertion's target counts the new items after the
 // sequence's. A timeline takes the track as NintendoWare's MIDI converter lays out a song of more tracks
-// (WithTimelineTrack). On the DS, the allocation at the sound's start allocates the track. A sound without one gets one
-// before its first command. Throws std::invalid_argument for commands that the console's bytecode can't hold.
+// (WithTimelineTrack). On the DS, the allocation at the sound's start allocates the track, and the tracks of `copies`,
+// a bit each (song::DsTrackCopy). A sound without one gets one before its first command. Throws std::invalid_argument
+// for commands that the console's bytecode can't hold.
 TrackEdit WithNewTrack(const format::File& file, SoundStart start, uint32_t sound, int number,
-                       std::span<const Command> track, std::span<const Label> labels,
-                       std::vector<Insertion> insertions);
+                       std::span<const Command> track, std::span<const Label> labels, std::vector<Insertion> insertions,
+                       uint32_t copies = 0);
 
 } // namespace hokuto::edit::tracks_parts

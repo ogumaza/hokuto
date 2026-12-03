@@ -22,6 +22,10 @@
 namespace hokuto::song
 {
 
+// The tracks that an allocation of tracks at item `item` of `sequence` allocates, a bit each. Nothing, 0, where the
+// item is no allocation or a variable or a random number gives the tracks.
+uint32_t AllocatedAt(const ntdlib::commands::Sequence& sequence, uint32_t item);
+
 // The items that a track can run after each item of a sequence, and the item where each command that opens a track
 // starts the track.
 struct TrackPaths

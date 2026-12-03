@@ -65,6 +65,7 @@
 #include "xsflib/testing/check.h"
 
 #include "driver_test_support.h"
+#include "song/dry_render.h"
 #include "song/midi_export.h"
 #include "song/preview.h"
 #include "song/sequence.h"
@@ -404,7 +405,8 @@ void TestChannels()
     SEQLIB_REQUIRE(sequence.tracks.size() == 1);
     const hokuto::song::Track& track = sequence.tracks[0];
     SEQLIB_REQUIRE(track.notes.size() == 2);
-    Check(track.notes[0].start == 0 && track.notes[0].length == 24 && track.notes[0].key == 60 && track.notes[0].cut,
+    Check(track.notes[0].start == 0 && track.notes[0].length == 24 && track.notes[0].key == 60 && track.notes[0].cut &&
+              !track.notes[0].cut_by_lock,
           "note 62 cuts note 60 short at tick 24");
     Check(track.notes[1].start == 24 && track.notes[1].length == 24 && track.notes[1].key == 62 && !track.notes[1].cut,
           "note 62 plays its length");
@@ -1075,19 +1077,25 @@ void TestProfiles()
 const Bytes kHeldNotes = {0xC7, 0x00, 0x3C, 0x7F, 0x83, 0x10, 0x40, 0x7F, 0x83, 0x10, 0x43, 0x7F, 0x83, 0x10, 0x48,
                           0x7F, 0x83, 0x10, 0x4C, 0x7F, 0x83, 0x10, 0x4F, 0x7F, 0x83, 0x10, 0x80, 0x83, 0x10, 0xFF};
 
+// kHeldNotes with notes of 100 ticks, which end before the lock of SEQ_184 (TestLockedNotes).
+const Bytes kShortNotes = {0xC7, 0x00, 0x3C, 0x7F, 0x64, 0x40, 0x7F, 0x64, 0x43, 0x7F, 0x64, 0x48,
+                           0x7F, 0x64, 0x4C, 0x7F, 0x64, 0x4F, 0x7F, 0x64, 0x80, 0x83, 0x10, 0xFF};
+
 // ntdlib's output of the test archive's sequence 0, run directly for `driver_frames` of the driver's frames in
 // `mixing`: started with `settings`, with `commands` right after the start. Before each driver frame, the commands of
 // each of `locks` in that frame go out (ntdlib::ntr::ChannelLockCommands), and so do `lists` through
 // ntdlib::ntr::TickListProgress, with the ticks that player 0 has run. In strict mixing, the 16-bit samples come as
-// floats of the same values.
+// floats of the same values. With `console_channels`, enhanced mixing keeps the console's channels
+// (ntdlib::ntr::ArchivePlayerOptions::console_channels).
 std::vector<float> DirectWhilePlaying(const DsArchive& archive, int driver_frames, Mixing mixing,
                                       const ntdlib::ntr::GameSettings& settings,
                                       const ntdlib::ntr::snd::CommandList& commands,
                                       std::span<const ntdlib::ntr::ChannelLock> locks,
-                                      std::span<const ntdlib::ntr::TickCommands> lists)
+                                      std::span<const ntdlib::ntr::TickCommands> lists, bool console_channels = false)
 {
     ntdlib::ntr::ArchivePlayerOptions options{archive.build};
     options.enhanced = mixing == Mixing::kEnhanced;
+    options.console_channels = console_channels;
     ntdlib::ntr::ArchivePlayer player(archive.archive, options);
     uint32_t ticks = 0;
     player.on_tick = [&ticks](int number)
@@ -1233,6 +1241,78 @@ void TestChannelLocks()
     Check(exported.midi == direct.midi && exported.sf2 == direct.sf2, "the MIDI export with the lock");
     CheckLockedPlayback(archive, profile, Mixing::kStrict);
     CheckLockedPlayback(archive, profile, Mixing::kEnhanced);
+}
+
+// Spirit Tracks' lock of channels 6 and 7 before the driver's frame 526 of SEQ_184 (TestChannelLocks) cuts short the
+// held notes of kHeldNotes on those channels. No later note takes them. Each such note has to say that the lock took
+// its channel, and the collisions have to count it apart from the notes that later notes cut. The same notes of 100
+// ticks end before the lock: an edit that makes them longer adds the notes that the lock cuts.
+void TestLockedNotes()
+{
+    using hokuto::song::AddedCollisions;
+    using hokuto::song::Collisions;
+    const std::string path = "SoundData/final_sound_data.sdat";
+    const std::shared_ptr<const DsArchive> held = ArchiveOfGame("BKIE", path, "SEQ_184", kHeldNotes);
+    const std::shared_ptr<const DsArchive> ending = ArchiveOfGame("BKIE", path, "SEQ_184", kShortNotes);
+
+    const Sequence sequence = hokuto::song::ReadSequence(*held, 0);
+    const Collisions collisions = hokuto::song::CollisionsOf(sequence);
+    const std::vector<AddedCollisions> added = hokuto::song::AddedDsCollisions(*ending, *held, {0});
+
+    std::size_t locked = 0;
+    bool marked = true;
+    for (const hokuto::song::Track& track : sequence.tracks)
+    {
+        for (const hokuto::song::Note& note : track.notes)
+        {
+            const bool on_lock = note.channel == 6 || note.channel == 7;
+            locked += on_lock ? 1 : 0;
+            marked = marked && note.cut_by_lock == on_lock && note.cut == on_lock;
+        }
+    }
+    Check(locked == 2 && marked, "the lock cuts the two notes on channels 6 and 7");
+    Check(collisions == Collisions{0, 0, 2}, "the collisions count the notes that the lock cuts apart");
+    Check(hokuto::song::CollisionsOf(hokuto::song::ReadSequence(*ending, 0)) == Collisions{},
+          "notes that end before the lock collide with nothing");
+    Check(added == std::vector<AddedCollisions>{{0, {0, 0, 2}}}, "longer notes add the notes that the lock cuts");
+}
+
+// A model that keeps the console's channels in enhanced mixing (ModelOptions::console_channels) plays the profile's
+// locks too, for the measure's console render. On SEQ_184 of TestChannelLocks, it has to match ntdlib's ArchivePlayer,
+// run directly in enhanced mixing with the console's channels and the lock. The dry render's source gives such a
+// render only in enhanced mixing, and only for a sequence whose notes collide or whose profile locks channels
+// (song::DrySource::console). With kShortNotes, the lock of SEQ_184 ends only releases, which no collision counts.
+void TestConsoleChannels()
+{
+    const std::string path = "SoundData/final_sound_data.sdat";
+    const std::shared_ptr<const DsArchive> archive = ArchiveOfGame("BKIE", path, "SEQ_184", kHeldNotes);
+    const ntdlib::ntr::GameProfile profile = ntdlib::ntr::GameProfileOf("BKIE", path, 0, "SEQ_184");
+    SEQLIB_REQUIRE(profile.channel_locks.size() == 1 && profile.channel_locks[0].frame == 526);
+    const std::vector<float> expected = DirectWhilePlaying(*archive, 600, Mixing::kEnhanced, profile.settings,
+                                                           profile.commands, profile.channel_locks, {}, true);
+    const std::vector<float> unlocked =
+        DirectWhilePlaying(*archive, 600, Mixing::kEnhanced, profile.settings, profile.commands, {}, {});
+    const auto sequence = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*archive, 0));
+    const auto plain = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*TestArchive(), 0));
+    const std::shared_ptr<const DsArchive> ending = ArchiveOfGame("BKIE", path, "SEQ_184", kShortNotes);
+    const auto released = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*ending, 0));
+    SequenceModel model(archive, sequence,
+                        hokuto::song::ModelOptions{.mixing = Mixing::kEnhanced, .console_channels = true});
+
+    const Played played = Play(model, 300);
+    const hokuto::song::DrySource enhanced = hokuto::song::DryOf(archive, sequence, Mixing::kEnhanced);
+    const hokuto::song::DrySource strict = hokuto::song::DryOf(archive, sequence, Mixing::kStrict);
+    const hokuto::song::DrySource without = hokuto::song::DryOf(TestArchive(), plain, Mixing::kEnhanced);
+
+    SEQLIB_REQUIRE(played.floats.size() == 300 * 2 * model.FrameSamples() && expected.size() >= played.floats.size());
+    Check(expected != unlocked, "the lock changes the output in enhanced mixing with the console's channels");
+    Check(std::equal(played.floats.begin(), played.floats.end(), expected.begin()),
+          "the output with the console's channels and the lock in enhanced mixing");
+    Check(static_cast<bool>(enhanced.console) && !strict.console && !without.console,
+          "a console render in enhanced mixing for notes that collide");
+    Check(hokuto::song::CollisionsOf(*released) == hokuto::song::Collisions{} &&
+              hokuto::song::DryOf(ending, released, Mixing::kEnhanced).console,
+          "a console render in enhanced mixing for a profile's lock that cuts no note");
 }
 
 // Sequence 0 of the archive of the intro: one note of 700 ticks.
@@ -1516,6 +1596,8 @@ int main()
                                         TestOutputEffect();
                                         TestProfiles();
                                         TestChannelLocks();
+                                        TestLockedNotes();
+                                        TestConsoleChannels();
                                         TestIntroState();
                                         TestItemTables();
                                         TestItemPcm();

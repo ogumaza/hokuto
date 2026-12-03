@@ -121,7 +121,11 @@
 // On the DS, the driver assigns a new note the quietest channel that its instrument may use. A new setting, a moved
 // setting or a new tempo changes which channel that is, and a note can then find another channel, or none. As on the
 // GBA, a sound whose notes differ only in the channels that the driver found for them counts apart in each round
-// (SameNoteCommands).
+// (SameNoteCommands). On DSE, a note whose voices all go in the driver's tick that starts it never plays. A new tempo
+// moves the driver's ticks against the sequence's ticks, and a short note can then start where it didn't, or the
+// reverse. A sound of DSE whose notes differ only by notes that the driver never started counts apart after the new
+// tempos and their moves (SameNoteCommands). Its loop can then move by a whole number of passes, and the points from
+// the loop's end on lie past the end (PastEnd).
 //
 // A GBA ROM that fills its 32 MiB without free space has no room for a song that grows (tools::Roomless). On such a
 // ROM, the rounds that make songs longer leave out the edits of each song that outgrows its place, and count them. With

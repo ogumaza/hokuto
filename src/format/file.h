@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -474,8 +475,13 @@ struct ViewLane
     uint8_t index = 0;
 };
 
-// The highest number of a track in a file's view, and the tracks that a set of them can hold: a bit for each number.
-inline constexpr uint8_t kLastViewTrack = 31;
+// The highest number of a track in a file's view: that of a song of DSE's last track. A set of tracks of a view holds a
+// bit for each number.
+inline constexpr uint8_t kLastViewTrack = 254;
+using ViewTracks = std::bitset<kLastViewTrack + 1>;
+
+// The highest number of a track in the fields of a view of version 2.0 (see EditorChunk).
+inline constexpr uint8_t kLastOldViewTrack = 31;
 
 // The window in front of the zone of a file's view that the mixer, the Key Editor and the List Editor share. One of
 // them shows there at a time.
@@ -500,14 +506,14 @@ struct EditorView
     bool cycle = false;
 
     // The arrangement: the width of a beat, the height of a track, the quarter note at the left edge, the track at the
-    // top, the selected track, and the tracks that are muted and soloed, a bit for each track's number.
+    // top, the selected track, and the tracks that are muted and soloed.
     float beat_width = 0.0f;
     float track_height = 0.0f;
     float left = 0.0f;
     float top = 0.0f;
     std::optional<uint8_t> selected_track;
-    uint32_t muted = 0;
-    uint32_t soloed = 0;
+    ViewTracks muted;
+    ViewTracks soloed;
 
     // The Key Editor: the width of a beat, the height of a key, the quarter note at the left edge, the key at the top,
     // the controller lanes from the top, and the track while the editor is open. The List Editor's track while it's
@@ -632,8 +638,9 @@ std::vector<ntdlib::commands::Sequence> CopySequences(const File& file);
 // that older readers can skip, and numbers that they refuse, such as a new engine. Version 1.0 went out with
 // Hokuto 1.0.0. Version 1.1 adds the GBA. Version 1.2 adds two settings of the Switch's archive player to the model
 // form. Version 2.0 adds three effects of nn::atk, the starts of the sounds, and the scenes' variables of every track.
+// Version 2.1 adds the tracks of a view past track 31.
 inline constexpr uint16_t kMajorVersion = 2;
-inline constexpr uint16_t kMinorVersion = 0;
+inline constexpr uint16_t kMinorVersion = 1;
 
 // The first major version that Read takes.
 inline constexpr uint16_t kFirstMajorVersion = 1;

@@ -118,8 +118,19 @@ tools.
   export as MIDI with SoundFont 2, and only those of Konami's driver export as SFZ too.
 - File > Import adds nothing to DSE files yet, and a DSE bank can't come from a SoundFont 2 or SFZ file.
 - An export into a DSi-enhanced cart can't sign it again. A DSi in DSi mode may refuse the image.
+- DSiWare images open and play, but an edited one can't be exported.
 - Not every kind of edit has been tried in a game or an emulator yet. The user guide says which ones haven't.
 - On Windows, restart Hokuto after you change the display scale.
+
+## Credits
+
+- [pmd-red](https://github.com/pret/pmd-red), by pret (reference only, no code used)
+- [fireemblem8u](https://github.com/FireEmblemUniverse/fireemblem8u), by FireEmblemUniverse (reference only, no code
+  used)
+- [mid2agb](https://github.com/pret/pokeemerald/tree/master/tools/mid2agb), by YamaArashi
+- [midi2agb](https://github.com/ipatix/midi2agb), by ipatix
+
+The credits for the code that Hokuto builds on are in the READMEs of its libraries.
 
 ## Licence
 
@@ -128,5 +139,6 @@ Hokuto is released under the MIT licence. See [LICENSE](LICENSE).
 The program links in SDL3, under the zlib licence, Dear ImGui, under the MIT licence, and sfizz, under the BSD 2-clause
 licence, with code that they include. The build takes one fix from sfizz's later sources into sfizz 1.2.3, and
 changes one condition of SDL3's audio code for Wine. It also links in seqlib, xsflib, ntdlib and agblib, under the MIT
-licence. ntdlib includes Teakra, also under the MIT licence, and a decoder adapted from puff, under the zlib licence.
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists each component with its licence.
+licence. ntdlib includes Teakra, also under the MIT licence, a decoder adapted from puff, under the zlib licence, and a
+table made from Unicode's data, under the Unicode License v3. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists
+each component with its licence.

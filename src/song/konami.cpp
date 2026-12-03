@@ -20,6 +20,7 @@
 #include "agblib/konami/archive_player.h"
 #include "agblib/konami/commands.h"
 #include "agblib/konami/sequencer.h"
+#include "agblib/sequence_export/agb/psg.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/agb/sf2.h"
 #include "agblib/sequence_export/agb/sfz.h"
@@ -424,15 +425,19 @@ Sequence KonamiRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion KonamiRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion KonamiRom::Converted(uint32_t sound,
+                                                         agblib::sequence_export::agb::ConvertSettings settings) const
 {
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     settings.version = KonamiSoundIsLive(*this, sound) ? 1 : 0;
     agblib::sequence_export::konami::SongFiles files =
         agblib::sequence_export::konami::ConvertSongFiles(rom, info, KonamiSongOf(*this, sound), settings);
 
     return AgbConversion(KonamiSoundName(*this, sound), std::move(files));
+}
+
+double KonamiRom::ReferenceGain() const
+{
+    return agblib::sequence_export::agb::ReferenceGain();
 }
 
 ntdlib::sequence_export::BankConversion KonamiRom::ConvertSamples(std::span<const int> samples,

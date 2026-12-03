@@ -358,9 +358,16 @@ std::string MinutesText(double seconds)
     return text.data();
 }
 
+// The sentence that follows a place's line where Hokuto plays notes there that `followed`, such as "the DS", cuts
+// short or never plays.
+std::string ConsoleNotesThere(const std::string& followed)
+{
+    return " Hokuto plays notes there that " + followed + " cuts short or never plays.";
+}
+
 } // namespace
 
-std::string PlaceLine(const song::LevelPlace& place)
+std::string PlaceLine(const song::LevelPlace& place, const std::string& followed)
 {
     // A run's windows each lie more than 6 dB off. Their mean can lie closer when they go both ways. A no-break space
     // keeps each number on the line of its unit.
@@ -385,12 +392,12 @@ std::string PlaceLine(const song::LevelPlace& place)
                       MinutesText(place.start + place.seconds).c_str(), std::abs(place.db), way);
     }
 
-    return text.data();
+    return text.data() + (followed.empty() ? std::string() : ConsoleNotesThere(followed));
 }
 
 std::vector<std::string> MeasuredLines(const song::LevelComparison& comparison, const std::string& renderer,
                                        const std::string& unplayed, const std::string& departures, double seconds,
-                                       bool cut, bool random)
+                                       bool cut, bool random, const std::string& followed)
 {
     // What played, and for how long, and what neither side played.
     std::vector<std::string> lines;
@@ -406,6 +413,11 @@ std::vector<std::string> MeasuredLines(const song::LevelComparison& comparison, 
         lines.push_back(
             "The sound uses random numbers. Hokuto and the export get different values. Some of the differences "
             "below may come from them.");
+    }
+    if (!followed.empty())
+    {
+        lines.push_back("In enhanced mixing, Hokuto plays notes that " + followed +
+                        " cuts short or never plays. The export follows " + followed + ".");
     }
     if (comparison.windows == 0)
     {
@@ -549,6 +561,12 @@ std::string CollisionText(const song::Collisions& collisions, const std::string&
     {
         kinds.push_back(collisions.cut == 1 ? std::string("1 note cut short by a later note")
                                             : std::to_string(collisions.cut) + " notes cut short by later notes");
+    }
+    if (collisions.locked > 0)
+    {
+        kinds.push_back(collisions.locked == 1 ? std::string("1 note cut short where the game locks its channel")
+                                               : std::to_string(collisions.locked) +
+                                                     " notes cut short where the game locks their channels");
     }
     if (collisions.unstarted > 0)
     {

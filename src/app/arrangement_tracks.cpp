@@ -85,8 +85,11 @@ void DrawPsgMark(ImDrawList* draw, const ImRect& rect, ImU32 colour)
     draw->AddPolyline(points.data(), static_cast<int>(points.size()), colour, Px(1.5f), ImDrawFlags_None);
 }
 
-// What the tooltip of a track's mark of the channels says: the PSG channels that its notes play, and the notes that the
-// console's channels cut short or never start.
+} // namespace
+
+namespace arrangement_canvas
+{
+
 std::string PsgTooltip(const TrackView& track)
 {
     static constexpr std::array<const char*, 4> kNames = {"Square 1", "Square 2", "Wave", "Noise"};
@@ -112,10 +115,25 @@ std::string PsgTooltip(const TrackView& track)
         sentences.push_back("Later notes cut " + std::to_string(track.cut_notes) +
                             (track.cut_notes == 1 ? " note" : " notes") + " of this track short.");
     }
+    if (track.locked_notes > 0)
+    {
+        sentences.push_back(track.locked_notes == 1
+                                ? std::string("The game locks the channel of 1 note of this track and cuts it short.")
+                                : "The game locks the channels of " + std::to_string(track.locked_notes) +
+                                      " notes of this track and cuts them short.");
+    }
     if (track.unstarted_notes > 0)
     {
         sentences.push_back("The " + console + " never plays " + std::to_string(track.unstarted_notes) +
                             (track.unstarted_notes == 1 ? " note" : " notes") + " of this track.");
+    }
+    if (track.copies > 0)
+    {
+        sentences.push_back(
+            "This track plays on two DS channels: a copy track at a lower priority plays its notes again, for a level "
+            "that one channel can't reach. The copy follows this track's edits, mute and solo. When "
+            "channels run out, the copy's notes can cut off another note's release, and the DS drops them before any "
+            "other note.");
     }
     std::string text;
     for (const std::string& sentence : sentences)
@@ -125,11 +143,6 @@ std::string PsgTooltip(const TrackView& track)
 
     return text;
 }
-
-} // namespace
-
-namespace arrangement_canvas
-{
 
 namespace
 {
@@ -150,12 +163,12 @@ void DrawTrackHeaderText(ImDrawList* draw, const Canvas& canvas, const TrackView
              number.data());
     // A track that plays the console's PSG voices shows their mark before the M button: in the collision colour
     // where the console's channels cut its notes short or never start them. A track of other voices shows the mark
-    // only where the channels do that.
+    // only where the channels do that, or where a copy plays it on a second DS channel.
     const float left = row.Min.x + Px(40.0f);
     const ImRect psg(ImVec2(mute.Min.x - Px(22.0f), middle - Px(4.0f)),
                      ImVec2(mute.Min.x - Px(8.0f), middle + Px(4.0f)));
-    const bool collides = track.cut_notes > 0 || track.unstarted_notes > 0;
-    const bool shows_psg = track.psg_channels != 0 || collides;
+    const bool collides = track.cut_notes > 0 || track.locked_notes > 0 || track.unstarted_notes > 0;
+    const bool shows_psg = track.psg_channels != 0 || collides || track.copies > 0;
     const float name_right = shows_psg ? psg.Min.x - Px(6.0f) : mute.Min.x - Px(8.0f);
     if (shows_psg)
     {

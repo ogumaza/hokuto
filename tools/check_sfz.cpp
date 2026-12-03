@@ -35,6 +35,7 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sequence_export/convert.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_part.h"
@@ -61,12 +62,6 @@ constexpr double kTailSeconds = 2.0;
 
 // A render quieter than this counts as silent.
 constexpr double kSilentDb = -90.0;
-
-// The seconds since `start`.
-double SecondsSince(std::chrono::steady_clock::time_point start)
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-}
 
 // The peak level of `samples` in dB relative to full scale. Silence gives negative infinity.
 double PeakDb(const std::vector<float>& samples)
@@ -233,7 +228,7 @@ void RenderSound(const Sound& info, const std::string& name, Tallies& tallies)
         tallies.not_finite += message.find("aren't finite") != std::string::npos ? 1 : 0;
         return;
     }
-    const double took = SecondsSince(render_start);
+    const double took = xsflib::SecondsSince(render_start);
 
     const double peak = PeakDb(render.samples);
     std::printf("%s: %s: %.1f s, peak %.2f dBFS, rendered in %.2f s\n", name.c_str(), info.name.c_str(), seconds, peak,
@@ -274,7 +269,7 @@ void PrintTallies(const std::string& name, const Tallies& tallies, std::size_t p
             name.c_str(), tallies.above_full_scale, tallies.silent, tallies.loudest_name.c_str(), tallies.loudest,
             tallies.audio_seconds, tallies.render_seconds,
             tallies.audio_seconds / std::max(tallies.render_seconds, 1e-9), tallies.slowest_name.c_str(),
-            tallies.slowest, SecondsSince(start));
+            tallies.slowest, xsflib::SecondsSince(start));
     }
 }
 

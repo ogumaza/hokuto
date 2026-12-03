@@ -566,8 +566,8 @@ void ShowCanvasTooltips(const Canvas& canvas, const KeyTrack& track, KeyEditorSt
         }
     }
 
-    // On the GBA and the DS, a note that a later note cut short, or that the driver never started, says so under the
-    // mouse. So does a note in the lane of channels.
+    // On the GBA and the DS, a note that a later note or a lock of the game's code cut short, or that the driver never
+    // started, says so under the mouse. So does a note in the lane of channels.
     if (ImGui::IsWindowHovered() && state.gesture.kind == KeyGesture::Kind::kNone)
     {
         if (canvas.notes.Contains(mouse))

@@ -28,6 +28,7 @@
 #include "ntdlib/commands/units.h"
 #include "ntdlib/dse/driver.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_support.h"
@@ -91,7 +92,7 @@ struct Totals
     double slowest_reach = 0.0;   // seconds
     std::size_t outgrown = 0;     // edits whose GBA songs outgrow their places (tools::Outgrows)
     std::size_t channels = 0;     // GBA tracks that gain or lose notes on the edited notes' channels
-    std::size_t ds_channels = 0;  // DS tracks that gain or lose notes that the driver never started
+    std::size_t ds_channels = 0;  // DS and DSE tracks that gain or lose notes that the driver never started
     std::size_t dse_settings = 0; // DSE edits after which a note plays another bend range, LFO or envelope
     std::size_t dse_lfos = 0;     // DSE notes of an instrument whose program gives other LFOs: theirs aren't compared
 };
@@ -130,7 +131,7 @@ struct Comparison
     std::vector<PlayedNote> played;
     std::size_t same = 0;
     bool channels = false;    // on the GBA, the notes differ only on the channels of the edited notes (ChannelsDecide)
-    bool ds_channels = false; // on the DS, the notes differ only by notes that the driver never started
+    bool ds_channels = false; // on the DS and DSE, the notes differ only by notes that the driver never started
 };
 
 // Whether `list` holds `value`.
@@ -165,8 +166,9 @@ std::set<int> GbaChannelsOf(const Archive& archive, uint32_t song, const song::T
 bool ChannelsDecide(const Archive& archive, uint32_t voices, const std::set<int>& channels,
                     const Comparison& comparison);
 
-// On the DS, whether the notes of `comparison` differ only by notes that one read lists among the notes that the driver
-// never started (song::Track::unstarted): each note that the track loses in the edit, and each note that it gains.
+// On the DS and DSE, whether the notes of `comparison` differ only by notes that one read lists among the notes that
+// the driver never started (song::Track::unstarted): each note that the track loses in the edit, and each note that it
+// gains.
 bool DsChannelsDecide(const Comparison& comparison);
 
 // Whether `expected` and `played` differ only in notes that play `to`. The new instrument can have no region for some

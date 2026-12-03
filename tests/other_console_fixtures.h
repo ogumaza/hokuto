@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -59,12 +60,14 @@
 #include "edit/tables.h"
 #include "edit/timelines.h"
 #include "edit/waves.h"
+#include "file_renders.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "format/model.h"
 #include "format/text.h"
 #include "song/archive.h"
 #include "song/biquads.h"
+#include "song/dry_render.h"
 #include "song/ds.h"
 #include "song/dse.h"
 #include "song/gba.h"
@@ -83,7 +86,9 @@ namespace song = hokuto::song;
 
 using format::EffectKind;
 using format::File;
+using hokuto::testing::ArchiveOf;
 using hokuto::testing::ComesBack;
+using hokuto::testing::DryRenderOf;
 using xsflib::testing::ErrorOf;
 
 // The archive's sounds, banks and wave archives.
@@ -161,25 +166,33 @@ inline std::vector<uint8_t> AdpcmWave(sar::Flavor flavor)
     return sar_files::Wave(flavor, spec);
 }
 
-// An instrument whose one region plays wave `wave` of its bank.
-inline sar_files::KeyTable Instrument(uint32_t wave)
+// An instrument whose one region plays wave `wave` of its bank, at volume `volume` where it has one.
+inline sar_files::KeyTable Instrument(uint32_t wave, std::optional<int> volume = std::nullopt)
 {
     sar_files::Region region;
     region.wave = wave;
     region.original_key = 60;
+    region.volume = volume;
     region.adshr = {127, 127, 127, 0, 127};
     const sar_files::VelocityTable velocities{sar_files::VelocityTable::kDirect, 0, {{0, region}}};
     return sar_files::KeyTable{sar_files::KeyTable::kDirect, 0, {{0, velocities}}};
 }
 
-// A bank that names `waves`, with an instrument for each wave in turn.
-inline std::vector<uint8_t> Bank(sar::Flavor flavor, const std::vector<std::pair<uint32_t, uint32_t>>& waves)
+// The volumes of some regions of the test archive's banks, by the bank's index and the program (TestArchive).
+using RegionVolumes = std::map<std::pair<uint32_t, uint32_t>, int>;
+
+// Bank `index` of the test archive, which names `waves`, with an instrument for each wave in turn. `volumes` gives the
+// volumes of its regions that have one.
+inline std::vector<uint8_t> Bank(sar::Flavor flavor, const std::vector<std::pair<uint32_t, uint32_t>>& waves,
+                                 uint32_t index = 0, const RegionVolumes& volumes = {})
 {
     sar_files::BankSpec bank;
     bank.waves = waves;
     for (uint32_t i = 0; i < waves.size(); ++i)
     {
-        bank.instruments.push_back(Instrument(i));
+        const auto volume = volumes.find({index, i});
+        bank.instruments.push_back(
+            Instrument(i, volume != volumes.end() ? std::optional<int>(volume->second) : std::nullopt));
     }
 
     return sar_files::Bank(flavor, bank);
@@ -189,8 +202,9 @@ inline std::vector<uint8_t> Bank(sar::Flavor flavor, const std::vector<std::pair
 // banks A and B. Bank A names both waves of wave archive A. Bank B names wave archive B's first wave and wave archive
 // A's second wave. Wave archive B's first wave holds the original start of its loop, and its second 8-bit PCM. The
 // other sound starts at offset `other_start` and plays bank C. Bank C names a wave archive that the archive lacks.
+// `volumes` gives the regions of the banks that have a volume.
 inline std::vector<uint8_t> TestArchive(sar::Flavor flavor, const std::vector<uint8_t>& bytecode = kBytecode,
-                                        uint32_t other_start = 13)
+                                        uint32_t other_start = 13, const RegionVolumes& volumes = {})
 {
     sar::ArchiveModel model;
     model.flavor = flavor;
@@ -221,9 +235,9 @@ inline std::vector<uint8_t> TestArchive(sar::Flavor flavor, const std::vector<ui
     model.wave_archives = {{.name = "WARC_A", .file_id = 4}, {.name = "WARC_B", .file_id = 5}};
     model.files = {
         {.bytes = sar_files::Sequence(flavor, bytecode, {{"Song", 0}, {"Other", other_start}})},
-        {.bytes = Bank(flavor, {{kWavesAId, 0}, {kWavesAId, 1}})},
-        {.bytes = Bank(flavor, {{kWavesBId, 0}, {kWavesAId, 1}})},
-        {.bytes = Bank(flavor, {{kLackedWavesId, 0}})},
+        {.bytes = Bank(flavor, {{kWavesAId, 0}, {kWavesAId, 1}}, 0, volumes)},
+        {.bytes = Bank(flavor, {{kWavesBId, 0}, {kWavesAId, 1}}, 1, volumes)},
+        {.bytes = Bank(flavor, {{kLackedWavesId, 0}}, 2, volumes)},
         {.bytes = sar_files::WaveArchive(flavor, {PcmWave(flavor, 0x30, OldWaveVersion(flavor)), AdpcmWave(flavor)})},
         {.bytes = sar_files::WaveArchive(flavor, {PcmWave(flavor, 0x50, NewWaveVersion(flavor)), Pcm8Wave(flavor)})},
     };
@@ -234,10 +248,11 @@ inline std::vector<uint8_t> TestArchive(sar::Flavor flavor, const std::vector<ui
 // The test file of `flavor` with `bytecode` in its sequence file, and with its tags, scenes, colours and buses'
 // volumes. A file of the Switch or the Wii U holds the enhanced mixing for the song, an I3DL2 reverb of the Switch on
 // bus A and a chorus of the Wii U on bus B. Each file holds a reverb of the 3DS on bus A and an AXFX chorus of the Wii
-// on bus B. Bus C holds none: the 3DS lacks it.
-inline File TestFile(sar::Flavor flavor, const std::vector<uint8_t>& bytecode = kBytecode, uint32_t other_start = 13)
+// on bus B. Bus C holds none: the 3DS lacks it. `volumes` gives the regions of the banks that have a volume.
+inline File TestFile(sar::Flavor flavor, const std::vector<uint8_t>& bytecode = kBytecode, uint32_t other_start = 13,
+                     const RegionVolumes& volumes = {})
 {
-    File file = format::ImportArchive(TestArchive(flavor, bytecode, other_start), flavor);
+    File file = format::ImportArchive(TestArchive(flavor, bytecode, other_start, volumes), flavor);
     file.engine = format::EngineOf(flavor);
     file.tags = {{"title", "Test songs"}};
     file.sound_tags = {{kSong, {{"title", "The song"}}}, {kOther, {{"title", "The other"}}}};
@@ -256,12 +271,6 @@ inline File TestFile(sar::Flavor flavor, const std::vector<uint8_t>& bytecode = 
     file.aux_effects[1].push_back({EffectKind::kWiiChorus, {10.0f, 0.5f, 1.0f}});
 
     return file;
-}
-
-// The archive that `file` exports, opened.
-inline std::shared_ptr<const sar::SoundArchive> ArchiveOf(const File& file)
-{
-    return song::LoadArchive(format::ExportArchive(file), "test", format::ExportGroupFiles(file));
 }
 
 // The volume of the region of program `program` of bank `bank` of `archive`.
@@ -304,6 +313,33 @@ inline std::vector<std::vector<song::Note>> WithoutOffsets(std::vector<std::vect
 inline bool Holds(const std::vector<std::string>& warnings, const std::string& warning)
 {
     return std::ranges::find(warnings, warning) != warnings.end();
+}
+
+// The warning of a sound sent to a build of the Wii before September 24 2009, whose loudest region has volume `region`
+// above 127 and whose sound volume is `sound_volume`. NW4R SND's builds before then hold the product of a note's
+// squared velocity, its region's volume, its track's volumes and its sound's volume, each over 127, at 1. A note at
+// velocity 127 on a full-volume track then loses 20 log10((sound_volume / 127) (region / 127)) dB, given to a tenth.
+inline std::string RegionVolumeWarning(uint32_t region, uint32_t sound_volume)
+{
+    const double lost = 20.0 * std::log10((sound_volume / 127.0) * (region / 127.0));
+    std::array<char, 16> db{};
+    std::snprintf(db.data(), db.size(), "%.1f", lost);
+
+    return "Some bank regions have a volume above 127, up to " + std::to_string(region) +
+           ". The new file plays as an NW4R SND build from before September 24, 2009. Such builds hold each note at "
+           "full level. Loud notes in these regions are up to " +
+           std::string(db.data()) + " dB quieter.";
+}
+
+// Whether a warning of `warnings` is the warning of a region above volume 127 on the Wii (RegionVolumeWarning).
+inline bool WarnsOfRegionVolume(const std::vector<std::string>& warnings)
+{
+    const auto region_warning = [](const std::string& warning)
+    {
+        return warning.starts_with("Some bank regions have a volume above 127");
+    };
+
+    return std::ranges::any_of(warnings, region_warning);
 }
 
 // The test sequence with a byte that no command reaches at its end, after `extra` at its start.
@@ -518,6 +554,66 @@ inline bool PlaysAsGba(const song::Sequence& gba, const song::Sequence& sent)
 
     return same && std::abs(song::MsOfTick(gba, gba.loop->start) - song::MsOfTick(sent, sent.loop->start)) <= kNear &&
            std::abs(song::MsOfTick(gba, gba.loop->end) - song::MsOfTick(sent, sent.loop->end)) <= kNear;
+}
+
+// The levels in dB of the left and the right side of `render` from `start` to `end` seconds.
+inline std::pair<double, double> SideLevels(const song::DryRender& render, double start, double end)
+{
+    const auto first = static_cast<std::size_t>(start * render.rate);
+    const auto last = std::min(static_cast<std::size_t>(end * render.rate), render.samples.size() / 2);
+    double left = 0.0;
+    double right = 0.0;
+    for (std::size_t frame = first; frame < last; frame++)
+    {
+        left += render.samples[2 * frame] * render.samples[2 * frame];
+        right += render.samples[2 * frame + 1] * render.samples[2 * frame + 1];
+    }
+
+    const double frames = static_cast<double>(std::max<std::size_t>(last, first + 1) - first);
+    return {10.0 * std::log10(left / frames + 1e-20), 10.0 * std::log10(right / frames + 1e-20)};
+}
+
+// A sample's level under which a render counts as silent: about -120 dBFS.
+constexpr float kSilence = 1e-6F;
+
+// The time in seconds from which every sample of `render` lies below `floor` (full scale at 1.0).
+inline double SilentFrom(const song::DryRender& render, float floor)
+{
+    std::size_t frames = render.samples.size() / 2;
+    while (frames > 0 && std::abs(render.samples[2 * frames - 1]) < floor &&
+           std::abs(render.samples[2 * frames - 2]) < floor)
+    {
+        frames--;
+    }
+
+    return static_cast<double>(frames) / render.rate;
+}
+
+// The louder side of `render` from `start` to `end` seconds, in dB (SideLevels).
+inline double LouderSide(const song::DryRender& render, double start, double end)
+{
+    const auto [left, right] = SideLevels(render, start, end);
+
+    return std::max(left, right);
+}
+
+// The renders of sound 0 of `file`, a new file of the Wii U, for `seconds` on the Wii U's model, and of the files that
+// Another Console makes of it for the Switch, the 3DS, the Wii and the DS on their models.
+inline std::vector<song::DryRender> ConsoleRenders(const File& file, double seconds)
+{
+    std::vector<song::DryRender> renders;
+    renders.push_back(DryRenderOf(ArchiveOf(file), seconds));
+    for (const sar::Flavor to : {sar::Flavor::kNx, sar::Flavor::kCtr})
+    {
+        renders.push_back(DryRenderOf(ArchiveOf(hokuto::edit::ForOtherConsole(file, 0, to).file), seconds));
+    }
+
+    const File wii = hokuto::edit::FoldTimelines(hokuto::edit::ForWii(file, 0).file);
+    renders.push_back(DryRenderOf(WiiArchiveOf(wii), seconds));
+    renders.push_back(
+        DryRenderOf(song::LoadDsArchive(format::ExportArchive(hokuto::edit::ForDs(file, 0).file)), seconds));
+
+    return renders;
 }
 
 } // namespace

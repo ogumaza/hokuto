@@ -18,6 +18,7 @@
 #include "song/batch.h"
 #include "song/driver.h"
 #include "song/midi_export.h"
+#include "song/sequence_model.h"
 
 namespace hokuto::cli::hok_parts
 {
@@ -106,7 +107,8 @@ int RunMidi(std::span<const std::string> arguments, const std::function<ArchiveI
         .played = input.played, .build = input.build, .file = input.hok, .starts = input.starts, .name = options.input};
     const std::vector<std::string> files = edit::MidiFileNames(sounds, {}, "", {});
 
-    // A sound that fails is left out, and the others go on. A sound that plays no notes makes no MIDI file.
+    // A sound that fails is left out, and the others go on. A silent sound makes no MIDI file. The tool only counts
+    // such sounds and words none. Its conversions take strict mixing and need no render.
     std::size_t written = 0;
     std::size_t silent = 0;
     std::size_t failed = 0;
@@ -114,7 +116,8 @@ int RunMidi(std::span<const std::string> arguments, const std::function<ArchiveI
     {
         try
         {
-            edit::WriteBatchMidi(source, sounds[i].sound, folder / xsflib::PathFromUtf8(files[i]), options.sfz);
+            edit::WriteBatchMidi(source, sounds[i].sound, folder / xsflib::PathFromUtf8(files[i]), options.sfz,
+                                 song::Mixing::kStrict);
             written++;
         }
         catch (const song::EmptyConversion&)

@@ -56,6 +56,7 @@ ModelRun RunModel(const sar::SoundArchive& archive, uint32_t sound, std::size_t 
         run.before.push_back(player->TickCount());
         run.position_before.push_back(position);
         run.busy.push_back(model.engine->IsBusy());
+        run.ringing.push_back(model.engine->EffectsRinging());
         model.engine->RunFrame();
         run.after.push_back(player->TickCount());
         run.position_after.push_back(ended ? position + player->Tempo() * player->Timebase() / kFramesPerMinute
@@ -82,29 +83,17 @@ std::size_t FirstFrameAfter(const ModelRun& run, uint64_t tick)
     return frame;
 }
 
-// Whether frame `frame` of `run` came out silent: within ±`run.silence`.
-bool Silent(const ModelRun& run, std::size_t frame)
-{
-    const std::span<const int16_t> samples =
-        std::span<const int16_t>(run.samples).subspan(frame * kFrameSamples * 2, kFrameSamples * 2);
-    return std::all_of(samples.begin(), samples.end(),
-                       [&run](int16_t sample) { return std::abs(static_cast<int>(sample)) <= run.silence; });
-}
-
-// The first frame of `run` before which nothing played or sounded, after a frame that came out silent, or the number
-// of frames. With effects that ring, the frames of their ring before it came out silent too. From there on, the
-// model's output is silent.
+// The first frame of `run` before which nothing played or sounded and the effects had stopped ringing, or the number
+// of frames. Without one of nn::atk's effects, the effects ring while the frame before had a sample other than 0. From
+// there on, the model's output is silent.
 std::size_t FadedFrame(const ModelRun& run)
 {
-    const auto quiet_frames = static_cast<std::size_t>(std::max(run.ring_frames, 1));
-    std::size_t quiet = 0;
     for (std::size_t frame = 0; frame < run.busy.size(); frame++)
     {
-        if (!run.busy[frame] && (frame == 0 || quiet >= quiet_frames))
+        if (!run.busy[frame] && !run.ringing[frame])
         {
             return frame;
         }
-        quiet = Silent(run, frame) ? quiet + 1 : 0;
     }
 
     return run.busy.size();
@@ -308,7 +297,7 @@ std::string CheckFromStart(const std::shared_ptr<song::SequenceModel>& shared_mo
     // With effects that ring, the model's output after the player's end stays within ±8. A delay can leave samples of
     // ±1 for ever.
     const std::size_t end = (first + run.samples.size() / (kFrameSamples * 2)) * kFrameSamples * 2;
-    if (run.ended && model.ring_frames > 0 && end < model.samples.size())
+    if (run.ended && model.silence > 0 && end < model.samples.size())
     {
         const auto louder_than = [&](int level)
         {
@@ -432,8 +421,7 @@ void CheckSequence(const sar::SoundArchive& strict, const std::shared_ptr<const 
     std::string problems;
     const std::size_t model_frames = frames + 2 * kFramesPerSecond;
     ModelRun model = RunModel(strict, sound, model_frames, switch_effects, values, changes);
-    model.ring_frames = song::SwitchRingingFrames(effects);
-    model.silence = model.ring_frames > 0 ? xsflib::rip::kSilenceLevel : 0;
+    model.silence = song::HasAtkEffects(effects) ? xsflib::rip::kSilenceLevel : 0;
     if (model.after.empty())
     {
         problems += " the model doesn't start it.";

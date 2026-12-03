@@ -44,6 +44,7 @@
 #include "ntdlib/sdat/formats.h"
 #include "xsflib/binary.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "edit/bytecode.h"
@@ -285,7 +286,7 @@ void CheckArchive(const std::string& path, std::span<const uint8_t> sdat, bool t
     CheckOtherFiles(path, sdat, file, grown);
     CheckSequencesBack(path, longer.file, hokuto::format::ImportDsArchive(grown));
 
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double seconds = xsflib::SecondsSince(start);
     std::printf("%s: %zu bytes, %zu sequence files and archives, %zu cut, %zu longer, %zu bytes longer, %.1f s\n",
                 path.c_str(), sdat.size(), files.sequences.size(), file.sequences.size(), longer.edited,
                 grown.size() - sdat.size(), seconds);
@@ -331,7 +332,7 @@ void CheckImage(const std::string& path, const std::vector<uint8_t>& image, bool
             {
                 Problem(what, "the export takes a longer archive that shares its file");
             }
-            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            const double seconds = xsflib::SecondsSince(start);
             std::printf(
                 "%s: %u bytes in a file of %zu, %zu sequence files and archives, %zu cut, %zu longer refused, %.1f s\n",
                 what.c_str(), place.size, file_size, files.sequences.size(), file.sequences.size(), longer.edited,
@@ -370,7 +371,7 @@ void CheckImage(const std::string& path, const std::vector<uint8_t>& image, bool
         {
             stale += ", " + std::to_string(hash.count) + " of " + hash.what + " stale";
         }
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double seconds = xsflib::SecondsSince(start);
         std::printf(
             "%s: %u bytes, %zu sequence files and archives, %zu cut, %zu longer, %zu bytes longer, image %td bytes "
             "longer%s, "

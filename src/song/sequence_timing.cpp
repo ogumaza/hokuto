@@ -289,7 +289,7 @@ bool SameTiming(const Sequence& a, const Sequence& b)
     return a.timebase == b.timebase && a.tempo == b.tempo && a.loop == b.loop;
 }
 
-std::array<uint32_t, 32> TracksOfConversion(const Sequence& shown, const Sequence& played)
+TracksOfNumbers TracksOfConversion(const Sequence& shown, const Sequence& played)
 {
     // The places of each shown track's notes, by key, in the conversion's ticks (TickMap).
     const TickMap map = played.arrangement_ticks ? *played.arrangement_ticks : TickMap(shown, played);
@@ -323,7 +323,13 @@ std::array<uint32_t, 32> TracksOfConversion(const Sequence& shown, const Sequenc
         return nearest;
     };
 
-    std::array<uint32_t, 32> tracks{};
+    // The sets of a number past the tracks: none.
+    TracksOfNumbers tracks{};
+    const auto set_of = [&tracks](int number) -> TrackSet*
+    {
+        return number >= 0 && number < kMostTracks ? &tracks[static_cast<std::size_t>(number)] : nullptr;
+    };
+
     for (const Track& track : played.tracks)
     {
         std::size_t most = 0;
@@ -342,9 +348,10 @@ std::array<uint32_t, 32> TracksOfConversion(const Sequence& shown, const Sequenc
                 }
             }
 
-            const auto number = static_cast<std::size_t>(shown.tracks[i].number) & 31;
-            const bool free_track = tracks[number] == 0;
-            const bool free_best = best && tracks[static_cast<std::size_t>(shown.tracks[*best].number) & 31] == 0;
+            const TrackSet* set = set_of(shown.tracks[i].number);
+            const TrackSet* best_set = best ? set_of(shown.tracks[*best].number) : nullptr;
+            const bool free_track = set != nullptr && set->none();
+            const bool free_best = best_set != nullptr && best_set->none();
             if (shared > most || (shared > 0 && shared == most &&
                                   (distance < nearest || (distance == nearest && free_track && !free_best))))
             {
@@ -353,10 +360,9 @@ std::array<uint32_t, 32> TracksOfConversion(const Sequence& shown, const Sequenc
                 best = i;
             }
         }
-        if (best)
+        if (TrackSet* set = best ? set_of(shown.tracks[*best].number) : nullptr)
         {
-            tracks[static_cast<std::size_t>(shown.tracks[*best].number) & 31] |=
-                1U << (static_cast<unsigned>(track.number) & 31);
+            *set |= PlayingTracks(track);
         }
     }
 

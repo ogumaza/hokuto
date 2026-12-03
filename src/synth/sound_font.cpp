@@ -9,6 +9,7 @@
 #include <string>
 
 #include "seqlib/sf2/reader.h"
+#include "seqlib/sf2/soundfont.h"
 #include "xsflib/bytes.h"
 
 namespace hokuto::synth
@@ -330,12 +331,21 @@ std::vector<VoiceSetup> VoicesFor(const SoundFontData& font, const PresetRecord&
 
 std::span<const ModulatorRecord> DefaultModulators()
 {
-    // Velocity to attenuation, velocity to cutoff, channel pressure and CC1 to the vibrato's depth, CC7 to attenuation,
-    // CC10 to pan, CC11 to attenuation, CC91 and CC93 to the effects' sends, and the pitch wheel to fineTune.
+    // Velocity to attenuation (seqlib::sf2::kVelocityToAttenuation), velocity to cutoff, channel pressure and CC1 to
+    // the vibrato's depth, CC7 to attenuation, CC10 to pan, CC11 to attenuation, CC91 and CC93 to the effects' sends,
+    // and the pitch wheel to fineTune.
+    constexpr const seqlib::sf2::Modulator& kVelocity = seqlib::sf2::kVelocityToAttenuation;
     static constexpr ModulatorRecord kDefaults[] = {
-        {0x0502, 48, 960, 0, 0}, {0x0102, 8, -2400, 0, 0},       {0x000D, 6, 50, 0, 0},   {0x0081, 6, 50, 0, 0},
-        {0x0587, 48, 960, 0, 0}, {0x028A, 17, 1000, 0, 0},       {0x058B, 48, 960, 0, 0}, {0x00DB, 16, 200, 0, 0},
-        {0x00DD, 15, 200, 0, 0}, {0x020E, 52, 12800, 0x0010, 0},
+        {kVelocity.source, kVelocity.dest, kVelocity.amount, kVelocity.amount_source, kVelocity.transform},
+        {0x0102, 8, -2400, 0, 0},
+        {0x000D, 6, 50, 0, 0},
+        {0x0081, 6, 50, 0, 0},
+        {0x0587, 48, 960, 0, 0},
+        {0x028A, 17, 1000, 0, 0},
+        {0x058B, 48, 960, 0, 0},
+        {0x00DB, 16, 200, 0, 0},
+        {0x00DD, 15, 200, 0, 0},
+        {0x020E, 52, 12800, 0x0010, 0},
     };
     return kDefaults;
 }

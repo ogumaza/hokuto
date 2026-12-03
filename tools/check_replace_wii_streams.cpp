@@ -387,8 +387,7 @@ std::string NewStreamSoundsProblem(const format::File& file, const WiiArchive& b
     }
     const auto start = std::chrono::steady_clock::now();
     const format::File added = Refusable([&] { return edit::AddWiiStreamSound(file, model, name, made); });
-    totals.slowest =
-        std::max(totals.slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    totals.slowest = std::max(totals.slowest, xsflib::SecondsSince(start));
     if (std::string problem = WiiNewStreamProblem(file, built, *before, added, model, name, made, build, true, totals);
         !problem.empty())
     {
@@ -514,8 +513,7 @@ std::string WiiDonorStreamProblem(const format::File& file, const WiiArchive& bu
     }
     const auto start = std::chrono::steady_clock::now();
     const format::File added = Refusable([&] { return edit::AddWiiStreamSound(file, model, name, made); });
-    totals.slowest =
-        std::max(totals.slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    totals.slowest = std::max(totals.slowest, xsflib::SecondsSince(start));
     if (std::string problem = WiiNewStreamProblem(file, built, *before, added, model, name, made, build, false, totals);
         !problem.empty())
     {

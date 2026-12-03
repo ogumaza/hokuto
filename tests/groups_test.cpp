@@ -39,6 +39,7 @@
 #include "edit/new_items.h"
 #include "edit/replace.h"
 #include "edit/tables.h"
+#include "file_renders.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "format/model.h"
@@ -54,6 +55,7 @@ using hokuto::edit::GroupsOf;
 using hokuto::edit::JoinGroups;
 using hokuto::edit::UnreadableFiles;
 using hokuto::format::File;
+using hokuto::testing::ArchiveOf;
 using ntdlib::sar::Flavor;
 using ntdlib::sar::SoundArchive;
 using xsflib::testing::ErrorOf;
@@ -242,13 +244,6 @@ File TestFile(Flavor flavor, bool beside = true)
     }
 
     return hokuto::format::ImportArchive(archive, flavor, std::move(group_files));
-}
-
-// The archive that `file` builds, with its group files.
-std::shared_ptr<const SoundArchive> ArchiveOf(const File& file)
-{
-    return hokuto::song::LoadArchive(hokuto::format::ExportArchive(file), "test.bfsar",
-                                     hokuto::format::ExportGroupFiles(file));
 }
 
 // What ntdlib reads of the archive that `file` builds when it stops at the first problem, with the file's group files.

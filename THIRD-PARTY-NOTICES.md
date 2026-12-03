@@ -42,13 +42,15 @@ hashes. The Linux build also links the system's FreeType and fontconfig librarie
 | seqlib, xsflib, ntdlib and agblib, Copyright (c) 2026 the seqlib authors, the xsflib authors, the ntdlib authors and the agblib authors | MIT | Submodules in `externals/`. ntdlib reads the sound archives of the Wii, the 3DS, the Wii U and the Switch, and the DS's sound archives and DSE files. agblib reads the songs of the GBA's sound drivers. Each plays them on its models of each console's sound library, sound driver and audio hardware. Their sequence exports read a sequence's notes and settings, and convert a sequence to MIDI, SoundFont 2 and SFZ files, with seqlib. xsflib holds the code that they share. The tests use the checks of xsflib and seqlib. Linked statically. |
 | [Teakra](https://github.com/wwylele/teakra), part of ntdlib, Copyright (c) 2018 Weiyi Wang | MIT | An emulator of the 3DS's DSP, in `externals/ntdlib/externals/teakra`. ntdlib's archive mode of the 3DS can run a DSP firmware that the user supplies on it. Only a check tool does: Hokuto plays the 3DS on ntdlib's model of the firmware. Linked statically. Upstream commit 3d697a1, with ntdlib's changes. |
 | puff 2.3, part of ntdlib, Copyright (C) 2002-2013 Mark Adler | zlib | A DEFLATE decoder in ntdlib (`externals/ntdlib/src/common/inflate.cpp`). agblib's reader of GBA files unpacks GSF files with it. It's an altered copy: the decoder is rewritten as a C++ class, with the checks of the zlib header and of Adler-32. Linked statically. |
+| Data from [Unicode](https://www.unicode.org), part of ntdlib, Copyright © 1991-2026 Unicode, Inc. | Unicode-3.0 | A table of Windows' Shift-JIS (code page 932) in ntdlib (`externals/ntdlib/src/disc/cp932.h`), made from Unicode's CP932.TXT. ntdlib's reader of disc images decodes names and titles with it. ntdlib's DSE code links the reader. Hokuto opens no disc image with it. Linked statically. |
 
 Binary distributions must include Hokuto's MIT notice and the notices of seqlib, xsflib, ntdlib, agblib, Teakra, Dear
 ImGui, the stb libraries, the two Proggy fonts, yuv2rgb and fdlibm. They must also include the notices of sfizz and of
-its parts under the MIT, BSD and STK-4.3 licences, and Abseil's Apache licence. Shipping `LICENSE` and this file does
-that. SDL3's zlib licence requires no notice in binaries. Neither do the zlib licences of SDL_gfx's rotation, Valve's
-table and puff, nor the licences of miniz, dr_wav, dr_flac, dr_mp3, hiir, jsl and ThreadPool. A binary of the Linux
-build must also carry FreeType's credit and fontconfig's notice, below. The licence texts are at the end of this file.
+its parts under the MIT, BSD and STK-4.3 licences, Abseil's Apache licence and the Unicode License v3. Shipping
+`LICENSE` and this file does that. SDL3's zlib licence requires no notice in binaries. Neither do the zlib licences of
+SDL_gfx's rotation, Valve's table and puff, nor the licences of miniz, dr_wav, dr_flac, dr_mp3, hiir, jsl and
+ThreadPool. A binary of the Linux build must also carry FreeType's credit and fontconfig's notice, below. The licence
+texts are at the end of this file.
 
 ## Console data
 
@@ -203,6 +205,50 @@ SOFTWARE.
   3. This notice may not be removed or altered from any source distribution.
 
   Mark Adler    madler@alumni.caltech.edu
+```
+
+### Unicode License v3
+
+```
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
 ```
 
 ### Dear ImGui

@@ -19,6 +19,7 @@
 
 #include "song/played.h"
 #include "song/sequence.h"
+#include "song/sequence_model.h"
 
 namespace hokuto::song
 {
@@ -49,12 +50,13 @@ Sequence ReadBatchSequence(const Played& played, uint32_t sound,
 // Sound `sound` of `played` converted to MIDI with its instruments on the sound's console. The program's export
 // converts it the same way (ConvertToMidi). `program` names the program in the SoundFont and the SFZ files. Throws what
 // ConvertToMidi throws, EmptyConversion included. `values`, `changes` and `start` start the sound as for
-// ReadBatchSequence.
+// ReadBatchSequence. `mixing` is the mode in which the user hears a song of the GBA, for the message of a song that is
+// silent on the GBA.
 ntdlib::sequence_export::Conversion ConvertBatchSound(const Played& played, uint32_t sound,
                                                       const std::optional<ntdlib::SndBuild>& wii_build,
                                                       const std::string& program, const StartValues& values = {},
-                                                      const Changes& changes = {},
-                                                      const format::SoundStart& start = {});
+                                                      const Changes& changes = {}, const format::SoundStart& start = {},
+                                                      Mixing mixing = Mixing::kStrict);
 
 // The parts of a file's name in a naming scheme, in the Export Audio Mixdown window's terms.
 enum class NameToken

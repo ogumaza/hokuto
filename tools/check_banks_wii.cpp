@@ -732,7 +732,7 @@ int RunWii(const std::filesystem::path& path, const std::vector<uint8_t>& bytes,
         Problem(totals, name, "the file with the edits doesn't come back from both forms");
     }
 
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double seconds = xsflib::SecondsSince(began);
 
     // The build's date from the game's banner. A main.dol without one gives 0.
     std::string heading = name + " (" +

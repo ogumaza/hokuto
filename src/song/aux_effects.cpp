@@ -6,12 +6,16 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <variant>
 #include <vector>
 
 #include "ntdlib/cafe/snd/engine.h"
 #include "ntdlib/ctr_fx/effects.h"
+#include "ntdlib/nx/atk/effect.h"
 #include "ntdlib/nx/audio/i3dl2.h"
 #include "ntdlib/rvl/ax/pb.h"
 #include "ntdlib/rvl/snd/engine.h"
@@ -87,14 +91,10 @@ double EchoSeconds(double delay, double feedback)
     return gain > 0.0 ? delay * 3.0 / -std::log10(gain) : delay;
 }
 
-// The places of the times of nn::atk's effects in their parameters (format/codes.cpp), and the delay's feedback gain.
-constexpr std::size_t kDelayTimeMax = 0;
-constexpr std::size_t kDelayTime = 1;
+// The places of the delay's feedback gain, the light limiter's release time and the reverb's decay time in the
+// parameters of nn::atk's effects (format/codes.cpp).
 constexpr std::size_t kDelayFeedback = 3;
-constexpr std::size_t kLookAheadTimeMax = 0;
 constexpr std::size_t kReleaseTime = 2;
-constexpr std::size_t kLookAheadTime = 3;
-constexpr std::size_t kPredelayTime = 2;
 constexpr std::size_t kDecayTime = 5;
 
 // Parameter `index` of `effect`, or 0 where it has none.
@@ -103,23 +103,18 @@ double AtkParameter(const AtkEffect& effect, std::size_t index)
     return index < effect.parameters.size() ? static_cast<double>(effect.parameters[index]) : 0.0;
 }
 
-// The seconds that the delay or the look-ahead of `effect` lasts as nn::atk plays it: held to the longest time, and
-// the reverb's pre-delay held to 300 ms. 0 for another time.
+// The seconds by which nn::atk delays the input of `effect` (ntdlib::nx::atk::EffectBase::InputDelay): a delay's time
+// and a light limiter's look-ahead held to their longest, and a reverb's pre-delay held to 300 ms. 0 for an effect with
+// another number of parameters than its class takes, which the model refuses (MakeAtkEffect).
 double AtkInputDelaySeconds(const AtkEffect& effect)
 {
-    constexpr double kMicroseconds = 1'000'000.0;
-    switch (effect.type)
+    constexpr double kNanoseconds = 1'000'000'000.0;
+    if (effect.parameters.size() != console_model::AtkParameterCount(effect.type))
     {
-    case AtkEffect::Type::kDelay:
-        return std::clamp(AtkParameter(effect, kDelayTime), 0.0, AtkParameter(effect, kDelayTimeMax)) / kMicroseconds;
-    case AtkEffect::Type::kLightLimiter:
-        return std::clamp(AtkParameter(effect, kLookAheadTime), 0.0, AtkParameter(effect, kLookAheadTimeMax)) /
-               kMicroseconds;
-    case AtkEffect::Type::kReverb:
-        return std::clamp(AtkParameter(effect, kPredelayTime), 0.0, 300'000.0) / kMicroseconds;
+        return 0.0;
     }
 
-    return 0.0;
+    return static_cast<double>(console_model::MakeAtkEffect(effect)->InputDelay()) / kNanoseconds;
 }
 
 // The seconds in which the tail of one of nn::atk's effects falls by 60 dB. A delay's echoes fall by its feedback gain,
@@ -228,8 +223,89 @@ double TailSeconds(const AuxEffect& effect)
 
 } // namespace
 
+namespace
+{
+
+// A time of nn::atk's effects in whole microseconds as the nanoseconds that its setter takes.
+int64_t Nanoseconds(float microseconds)
+{
+    return static_cast<int64_t>(microseconds) * 1000;
+}
+
+// nn::atk's channel mode for a mode from 0 to 3. The format keeps the mode within its choices.
+ntdlib::nx::atk::EffectBase::ChannelMode ChannelModeOf(float mode)
+{
+    return static_cast<ntdlib::nx::atk::EffectBase::ChannelMode>(static_cast<uint8_t>(mode));
+}
+
+} // namespace
+
 namespace console_model
 {
+
+std::size_t AtkParameterCount(AtkEffect::Type type)
+{
+    return type == AtkEffect::Type::kReverb ? 12 : 8;
+}
+
+std::unique_ptr<ntdlib::nx::atk::EffectBase> MakeAtkEffect(const AtkEffect& effect)
+{
+    const std::vector<float>& p = effect.parameters;
+    const std::size_t count = AtkParameterCount(effect.type);
+    if (p.size() != count)
+    {
+        throw std::invalid_argument("An effect of nn::atk has " + std::to_string(p.size()) + " parameters, not " +
+                                    std::to_string(count) + ".");
+    }
+
+    switch (effect.type)
+    {
+    case AtkEffect::Type::kDelay:
+    {
+        auto delay = std::make_unique<ntdlib::nx::atk::EffectDelay>();
+        delay->SetChannelMode(ChannelModeOf(p[7]));
+        delay->SetDelayTimeMax(Nanoseconds(p[0]));
+        delay->SetDelayTime(Nanoseconds(p[1]));
+        delay->SetInGain(p[2]);
+        delay->SetFeedbackGain(p[3]);
+        delay->SetDryGain(p[4]);
+        delay->SetLowPassAmount(p[5]);
+        delay->SetChannelSpread(p[6]);
+        return delay;
+    }
+    case AtkEffect::Type::kLightLimiter:
+    {
+        auto limiter = std::make_unique<ntdlib::nx::atk::EffectLightLimiter>();
+        limiter->SetChannelMode(ChannelModeOf(p[7]));
+        limiter->SetLookAheadTimeMax(Nanoseconds(p[0]));
+        limiter->SetAttackTime(Nanoseconds(p[1]));
+        limiter->SetReleaseTime(Nanoseconds(p[2]));
+        limiter->SetLookAheadTime(Nanoseconds(p[3]));
+        limiter->SetThreshold(p[4]);
+        limiter->SetInputGain(p[5]);
+        limiter->SetOutputGain(p[6]);
+        return limiter;
+    }
+    case AtkEffect::Type::kReverb:
+        break;
+    }
+
+    auto reverb = std::make_unique<ntdlib::nx::atk::EffectReverb>();
+    reverb->SetChannelMode(ChannelModeOf(p[11]));
+    reverb->SetEarlyMode(static_cast<int>(p[0]));
+    reverb->SetEarlyGain(p[1]);
+    reverb->SetPredelayTime(Nanoseconds(p[2]));
+    reverb->SetLateMode(static_cast<int>(p[3]));
+    reverb->SetLateGain(p[4]);
+    reverb->SetDecayTime(Nanoseconds(p[5]));
+    reverb->SetHighFrequencyDecayRatio(p[6]);
+    reverb->SetColoration(p[7]);
+    reverb->SetReverbGain(p[8]);
+    reverb->SetOutGain(p[9]);
+    reverb->SetDryGain(p[10]);
+    return reverb;
+}
+
 
 uint64_t LeadFramesOf(const AuxEffects& effects, int sample_rate, std::size_t frame_samples)
 {
@@ -442,11 +518,6 @@ double InputDelayMs(const WiiEffect& effect)
     return 0.0;
 }
 
-double InputDelayMs(const AtkEffect& effect)
-{
-    return AtkInputDelaySeconds(effect) * 1000.0;
-}
-
 // A console's frames: the length of one, and the frames of a second.
 struct Frames
 {
@@ -483,9 +554,8 @@ int RingingFramesOf(const AuxEffects& effects, Frames frames)
     return frames.second + static_cast<int>(std::ceil(std::min(longest, kLongestDelayMs) / frames.ms));
 }
 
-// The frames of 3 ms that AX runs on the Wii U and on the Wii, and the frames of 5 ms of the Switch's renderer.
+// The frames of 3 ms that AX runs on the Wii U and on the Wii.
 constexpr Frames kAxFrames = {3.0, 334};
-constexpr Frames kRendererFrames = {5.0, 200};
 
 } // namespace
 
@@ -499,9 +569,14 @@ int WiiRingingFrames(const AuxEffects& effects)
     return RingingFramesOf<WiiEffect>(effects, kAxFrames);
 }
 
-int SwitchRingingFrames(const AuxEffects& effects)
+bool HasAtkEffects(const AuxEffects& effects)
 {
-    return RingingFramesOf<AtkEffect>(effects, kRendererFrames);
+    return std::ranges::any_of(effects,
+                               [](const std::vector<AuxEffect>& bus)
+                               {
+                                   return std::ranges::any_of(bus, [](const AuxEffect& effect)
+                                                              { return std::holds_alternative<AtkEffect>(effect); });
+                               });
 }
 
 } // namespace hokuto::song

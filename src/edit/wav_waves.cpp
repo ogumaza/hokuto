@@ -28,9 +28,9 @@
 #include "ntdlib/wave/adpcm.h"
 #include "ntdlib/wave/encode.h"
 #include "ntdlib/wave/pcm.h"
-#include "seqlib/wav.h"
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
+#include "xsflib/wav.h"
 
 #include "audio/resampler.h"
 #include "edit/ds_streams.h"
@@ -160,23 +160,23 @@ std::vector<std::vector<int16_t>> WavSamples(std::span<const uint8_t> bytes, sar
     }
 
     // The WAV file's samples as 16 bits. A wave holds one or two channels.
-    seqlib::WavContents wav = ReadWavFile(bytes);
+    xsflib::WavContents wav = ReadWavFile(bytes);
 
-    const std::size_t channels = wav.pcm.channels.size();
+    const std::size_t channels = wav.channels.size();
     if (channels > 2)
     {
         throw std::invalid_argument("It has " + std::to_string(channels) +
                                     " channels. A wave can have only one or two.");
     }
 
-    const std::size_t total = wav.pcm.channels[0].size();
+    const std::size_t total = wav.channels[0].size();
     if (total == 0)
     {
         throw std::invalid_argument("It has no samples.");
     }
 
     // A wave plays up to the end of its loop. A WAV file without a loop takes the loop that the caller gives.
-    if (!wav.pcm.loop && loop)
+    if (!wav.loop && loop)
     {
         if (loop->start >= loop->end || loop->end > total)
         {
@@ -185,24 +185,24 @@ std::vector<std::vector<int16_t>> WavSamples(std::span<const uint8_t> bytes, sar
                                         " samples of the WAV file.");
         }
 
-        wav.pcm.loop = true;
-        wav.pcm.loop_start = loop->start;
-        wav.pcm.loop_end = loop->end;
+        wav.loop = true;
+        wav.loop_start = loop->start;
+        wav.loop_end = loop->end;
     }
 
     incoming.encoding = encoding;
     incoming.channels = channels;
     incoming.rate = wav.rate;
-    incoming.loop = wav.pcm.loop;
-    incoming.loop_start = wav.pcm.loop ? wav.pcm.loop_start : 0;
-    incoming.frames = wav.pcm.loop ? wav.pcm.loop_end : total;
+    incoming.loop = wav.loop;
+    incoming.loop_start = wav.loop ? wav.loop_start : 0;
+    incoming.frames = wav.loop ? wav.loop_end : total;
     incoming.after_loop = total - incoming.frames;
     incoming.loop_from_present = incoming.loop && wav.loops == 0;
     incoming.wav_rate = wav.rate;
     incoming.wav_frames = incoming.frames;
     incoming.wav_loop_start = incoming.loop_start;
     TakeWavDetails(wav, incoming);
-    for (std::vector<int16_t>& channel : wav.pcm.channels)
+    for (std::vector<int16_t>& channel : wav.channels)
     {
         channel.resize(incoming.frames);
     }
@@ -218,17 +218,17 @@ std::vector<std::vector<int16_t>> WavSamples(std::span<const uint8_t> bytes, sar
 
         const std::optional<std::size_t> start =
             incoming.loop ? std::optional<std::size_t>(incoming.loop_start) : std::nullopt;
-        for (std::vector<int16_t>& channel : wav.pcm.channels)
+        for (std::vector<int16_t>& channel : wav.channels)
         {
             channel = audio::Resample(channel, wav.rate, *rate, start);
         }
 
         incoming.rate = *rate;
         incoming.loop_start = incoming.loop ? static_cast<uint32_t>(audio::ResampledPlace(*start, wav.rate, *rate)) : 0;
-        incoming.frames = wav.pcm.channels[0].size();
+        incoming.frames = wav.channels[0].size();
     }
 
-    return std::move(wav.pcm.channels);
+    return std::move(wav.channels);
 }
 
 // The model of a wave made of `channels`: its samples as 16-bit PCM before the encoding, up to `loop_end`, with the

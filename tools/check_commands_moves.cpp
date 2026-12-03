@@ -70,8 +70,8 @@ std::optional<int> KrawallField(const Command& command)
     case Kind::kVolume:
         return 1;
     case Kind::kOther:
-        if (command.encoding.opcode >= agblib::krawall::kEffectOpcode &&
-            command.encoding.opcode < agblib::krawall::kEffectOpcode + 0x100)
+        if (command.encoding.opcode >= ntdlib::krawall::kEffectOpcode &&
+            command.encoding.opcode < ntdlib::krawall::kEffectOpcode + 0x100)
         {
             return 2;
         }
@@ -223,7 +223,7 @@ bool KrawallChangesNotes(const Command& command)
         return false;
     }
 
-    switch (command.encoding.opcode - agblib::krawall::kEffectOpcode)
+    switch (command.encoding.opcode - ntdlib::krawall::kEffectOpcode)
     {
     case 1:  // the speed
     case 2:  // the tempo

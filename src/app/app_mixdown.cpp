@@ -205,7 +205,7 @@ MixdownSources App::MixdownSourcesNow() const
                       .changes = changes_,
                       .starts = version->starts,
                       .name = file_name_};
-    sources.mix = {.mutes = 0, .bus_volumes = BusVolumes(), .gain = GainOfDecibels(master_.volume)};
+    sources.mix = {.mutes = {}, .bus_volumes = BusVolumes(), .gain = GainOfDecibels(master_.volume)};
     if (sequence_)
     {
         sources.shown = sequence_->sound;

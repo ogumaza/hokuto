@@ -73,6 +73,7 @@
 #include "agblib/konami/seqformat.h"
 #include "ntdlib/commands/sequence.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_support.h"
@@ -284,8 +285,8 @@ std::optional<Reach> ListedReach(const std::string& name, const CheckedArchive& 
                     error.what());
         ++totals.problems;
     }
-    const std::chrono::duration<double> taken = std::chrono::steady_clock::now() - start;
-    totals.slowest_reach = std::max(totals.slowest_reach, taken.count());
+    const double taken = xsflib::SecondsSince(start);
+    totals.slowest_reach = std::max(totals.slowest_reach, taken);
 
     return reach;
 }

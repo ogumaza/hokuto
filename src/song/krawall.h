@@ -4,8 +4,8 @@
 // and tables and the game's modules in the ROM (agblib::krawall::DetectDriver). A sound is a piece that the conversion
 // numbers: a module, or one of the songs that its orders separate (DriverInfo::songs). A piece has no name in the ROM:
 // Hokuto names it by its number. ntdlib's performer plays a piece on its model of the player for the arrangement
-// (agblib::sequence_export::krawall::PerformSong), and agblib's ArchivePlayer plays it on its models of the player and
-// the GBA's sound hardware (song/sequence_model.h).
+// (agblib::sequence_export::krawall::PerformSong), and agblib's ArchivePlayer plays it on ntdlib's model of the
+// player, with the models of the GBA's mixer and sound hardware (song/sequence_model.h).
 //
 // A sequence contains the patterns of a module, and each of the module's first 16 channels is a track. A note names its
 // instrument: in an S3M module, a sample of the game's table, and in an XM module, an instrument that maps each note to
@@ -47,9 +47,11 @@ struct KrawallRom final : DriverRom
     SampleShape ShapeOf(int sample) const override;
     std::vector<int> SamplesOfSound(uint32_t sound) const override;
     Sequence ReadSequence(uint32_t sound) const override;
-    ntdlib::sequence_export::Conversion ConvertToMidi(uint32_t sound, const std::string& program) const override;
+    ntdlib::sequence_export::Conversion Converted(
+        uint32_t sound, agblib::sequence_export::agb::ConvertSettings settings) const override;
     ntdlib::sequence_export::BankConversion ConvertSamples(std::span<const int> samples,
                                                            const std::string& program) const override;
+    double ReferenceGain() const override;
     std::unique_ptr<DriverPlayer> MakePlayer() const override;
 
     // An audition plays a note of an instrument of the module of a piece through agblib's ArchivePlayer::StartNote. The

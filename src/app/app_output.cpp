@@ -196,10 +196,10 @@ void App::UpdateMeters()
         TrackView& track = song_->tracks[i];
         const bool modelled = sequence_ && i < sequence_->tracks.size();
         std::array<float, 2> track_peaks{};
-        const uint32_t played = modelled ? PlayedTracks(sequence_->tracks[i].number) : 0;
+        const song::TrackSet played = modelled ? PlayedTracks(sequence_->tracks[i].number) : song::TrackSet{};
         for (std::size_t number = 0; number < peaks.tracks.size(); number++)
         {
-            if ((played >> number & 1U) != 0)
+            if (played.test(number))
             {
                 track_peaks[0] = std::max(track_peaks[0], peaks.tracks[number][0]);
                 track_peaks[1] = std::max(track_peaks[1], peaks.tracks[number][1]);

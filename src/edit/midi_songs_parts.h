@@ -41,6 +41,10 @@ struct MidiTrack
     std::vector<Placed> placed;
     uint64_t end = 0;
     std::size_t midi_track = 0; // the track of the MIDI file that contains the channel
+    uint8_t channel = 0;        // the channel, from 0
+
+    // The tracks of the MIDI file and the channels of the layers that joined the track (JoinLayers).
+    std::vector<std::pair<std::size_t, uint8_t>> layers;
 
     // The registered parameter that data entry sets, and the bend range's cents from its fine data entry.
     uint8_t parameter = 127;
@@ -100,5 +104,15 @@ void PlaceProgramChange(MidiTrack& track, uint64_t tick, uint8_t data);
 
 // Adds the pitch bend of `data` and `value` to `track` at `tick` (SongOfMidi).
 void PlacePitchBend(MidiTrack& track, uint64_t tick, uint8_t data, uint8_t value);
+
+// `placed`, the commands of a track whose notes have their note-offs, with the pitch bend held at 0 for the notes of
+// `unbent` (MidiOptions::unbent). A note of `unbent` that starts while no other note sounds holds the bend at 0, and
+// the bends of the MIDI file stay out from there. The next other note takes the bend of the MIDI file again. A pitch
+// bend goes in before a note where the note requires another bend than the one that plays. The first note at or after
+// MIDI tick `loop_start` always gets its bend, unless a bend since the loop's start sets it. A track without a note of
+// `unbent`, or without a bend, stays as it is. `bent` gains one for each note of `unbent` that sounds while a bend
+// other than 0 plays.
+std::vector<Placed> WithUnbentNotes(const std::vector<Placed>& placed, const UnbentNotes& unbent,
+                                    std::optional<uint64_t> loop_start, std::size_t& bent);
 
 } // namespace hokuto::edit::midi_songs_parts

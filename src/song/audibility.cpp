@@ -373,7 +373,52 @@ std::vector<LevelPlace> RunPlaces(const std::vector<double>& d, const std::vecto
     return places;
 }
 
+// The difference of each of the first `count` windows of `a`, the render's levels, and `b`, the reference's, with both
+// levels held at the floor, and whether the window counts.
+void Differences(const std::vector<double>& a, const std::vector<double>& b, std::size_t count, std::vector<double>& d,
+                 std::vector<bool>& counted)
+{
+    const double top =
+        std::max(*std::max_element(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(count)),
+                 *std::max_element(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(count)));
+    const double floor = top - kCountRangeDb;
+    d.assign(count, 0.0);
+    counted.assign(count, false);
+    for (std::size_t i = 0; i < count; i++)
+    {
+        const double louder = std::max(a[i], b[i]);
+        counted[i] = louder >= floor && louder > kCountFloorDbfs;
+        d[i] = std::max(a[i], floor) - std::max(b[i], floor);
+    }
+}
+
 } // namespace
+
+std::vector<WindowDifference> CountedDifferences(std::span<const float> reference, std::span<const float> render,
+                                                 int rate)
+{
+    const std::vector<double> b = WindowLevels(reference, rate);
+    const std::vector<double> a = WindowLevels(render, rate);
+    const std::size_t count = std::min(a.size(), b.size());
+    if (count == 0)
+    {
+        return {};
+    }
+
+    std::vector<double> d;
+    std::vector<bool> counted;
+    Differences(a, b, count, d, counted);
+    std::vector<WindowDifference> differences;
+    for (std::size_t i = 0; i < count; i++)
+    {
+        if (counted[i])
+        {
+            differences.push_back({static_cast<double>(i) * kWindowSeconds, d[i]});
+        }
+    }
+
+    return differences;
+}
 
 std::vector<double> WindowLevels(std::span<const float> samples, int rate)
 {
@@ -416,16 +461,11 @@ LevelComparison CompareLevels(std::span<const float> reference, std::span<const 
         a[i] = render_levels[i] - comparison.gain_db;
     }
 
-    const double top = std::max(*std::max_element(a.begin(), a.end()),
-                                *std::max_element(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(count)));
-    const double floor = top - kCountRangeDb;
-    std::vector<bool> counted(count);
-    std::vector<double> d(count);
+    std::vector<double> d;
+    std::vector<bool> counted;
+    Differences(a, b, count, d, counted);
     for (std::size_t i = 0; i < count; i++)
     {
-        const double louder = std::max(a[i], b[i]);
-        counted[i] = louder >= floor && louder > kCountFloorDbfs;
-        d[i] = std::max(a[i], floor) - std::max(b[i], floor);
         if (!counted[i])
         {
             continue;

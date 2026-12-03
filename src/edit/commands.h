@@ -163,7 +163,9 @@ Edited MoveAndChangeCommands(const format::File& file, uint32_t sequence, std::s
 // with a message for the user for a command that the console's bytes can't hold or its player skips (song::Runs), and
 // for a sequence whose commands can't move. On the DS, it also throws for a command before the allocation of tracks at
 // a sequence's first command, and for a new allocation of tracks at any later command: NITRO-Composer reads the
-// allocation only at the first command.
+// allocation only at the first command. On the DS, a command without a target that goes into track 0's opening with
+// track starts, or before track 0's first command, goes at that first command as InsertAtOpening puts it
+// (song::DsOpening). A new track start, tempo or jump goes where it's put.
 Edited InsertCommand(const format::File& file, uint32_t sequence, const CommandPlace& place, bool entered,
                      ntdlib::commands::Command command);
 

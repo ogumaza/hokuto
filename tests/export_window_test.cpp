@@ -3,8 +3,10 @@
 // Tests the notes of an export into a DS image (app/export_window.h) without a window. ntdlib's writer of the image
 // names the hashes that an export leaves stale (ntdlib::ntr::WithFiles). The DSi's digest key updates the hashes of
 // the digest, and no key updates the header's RSA signature, the whitelist's hashes or the signature for download play.
+// The warnings about collisions word the notes that a lock of the game's code cuts short apart from those that later
+// notes cut. The lines of the measure say where Hokuto plays notes in enhanced mixing that the console cuts short or
+// never plays.
 
-#include "app/export_warnings.h"
 #include "app/export_window.h"
 
 #include <optional>
@@ -14,11 +16,20 @@
 #include "ntdlib/ntr/rom_writer.h"
 #include "xsflib/testing/check.h"
 
+#include "app/export_warnings.h"
+#include "song/sequence.h"
+
 namespace
 {
 
+using hokuto::app::CollisionText;
 using hokuto::app::DsiNote;
+using hokuto::app::MeasuredLines;
+using hokuto::app::PlaceLine;
 using hokuto::app::SignatureNote;
+using hokuto::song::Collisions;
+using hokuto::song::LevelComparison;
+using hokuto::song::LevelPlace;
 using ntdlib::ntr::StaleHash;
 
 const StaleHash kSignature{"the header's RSA signature", 0xF80, 1};
@@ -64,6 +75,38 @@ void TestSignatureNote()
                  "Download play from the image may fail.");
 }
 
+// Each kind of collision has its words. A note that a lock cuts short names the lock, not a later note.
+void TestCollisionText()
+{
+    XSFLIB_CHECK(CollisionText(Collisions{1, 0}, "the DS") == "1 note cut short by a later note");
+    XSFLIB_CHECK(CollisionText(Collisions{0, 0, 1}, "the DS") == "1 note cut short where the game locks its channel");
+    XSFLIB_CHECK(CollisionText(Collisions{2, 1, 3}, "the DS") ==
+                 "2 notes cut short by later notes, 3 notes cut short where the game locks their channels and 1 note "
+                 "that the DS never plays");
+}
+
+// In enhanced mixing on the DS, a place where Hokuto plays notes that the console cuts short or never plays says so,
+// and so does a line of the Measured section. Without the console's name, the lines stay as they were.
+void TestConsoleNotesLines()
+{
+    const LevelPlace span{.start = 26.5, .seconds = 2.0, .db = -1.4};
+    const LevelComparison comparison{.windows = 20, .within_1db = 20};
+
+    const std::vector<std::string> lines =
+        MeasuredLines(comparison, "Hokuto's SoundFont 2 renderer", "", "", 28.9, false, false, "the DS");
+    const std::vector<std::string> plain =
+        MeasuredLines(comparison, "Hokuto's SoundFont 2 renderer", "", "", 28.9, false, false);
+
+    XSFLIB_CHECK(PlaceLine(span, "the DS") ==
+                 "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter. Hokuto plays notes there "
+                 "that the DS cuts short or never plays.");
+    XSFLIB_CHECK(PlaceLine(span) == "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter.");
+    XSFLIB_CHECK(lines.size() == plain.size() + 1);
+    XSFLIB_CHECK(lines[1] ==
+                 "In enhanced mixing, Hokuto plays notes that the DS cuts short or never plays. The export follows the "
+                 "DS.");
+}
+
 } // namespace
 
 int main()
@@ -73,5 +116,7 @@ int main()
                                     {
                                         TestDsiNote();
                                         TestSignatureNote();
+                                        TestCollisionText();
+                                        TestConsoleNotesLines();
                                     });
 }

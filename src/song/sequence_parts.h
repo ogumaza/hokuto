@@ -91,7 +91,8 @@ void StartNote(Track& track, int number, const TrackEvent& event, const AnyPerfo
     }
 
     // The performers of MP2K and NITRO-Composer report the place of each note on the channels of the driver. Only MP2K
-    // has PSG channels. DSE's performer reports only whether a later note took the note's last voice.
+    // has PSG channels, and only NITRO-Composer's performer reports a lock of the channel by the game's code. DSE's
+    // performer reports only whether a later note took the note's last voice.
     if constexpr (requires { performance.note_channels; })
     {
         if (event.note >= 1 && event.note <= performance.note_channels.size())
@@ -107,6 +108,10 @@ void StartNote(Track& track, int number, const TrackEvent& event, const AnyPerfo
             }
 
             note.cut = performance.note_channels[event.note - 1].cut_tick.has_value();
+            if constexpr (requires { performance.note_channels[0].cut_by_lock; })
+            {
+                note.cut_by_lock = performance.note_channels[event.note - 1].cut_by_lock;
+            }
         }
     }
     // Brownie Brown's performer says whether a command started each note in its tick.

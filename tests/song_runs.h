@@ -7,11 +7,13 @@
 
 #include "driver_test_support.h"
 #include "song_archives.h"
+#include "test_math.h"
 
 namespace
 {
 
 using hokuto::testing::HasSound;
+using hokuto::testing::Peak;
 using hokuto::testing::TakeRead;
 using xsflib::testing::ErrorOf;
 
@@ -352,18 +354,6 @@ inline bool RampsIn(const std::vector<float>& samples, std::size_t frame, const 
     }
 
     return true;
-}
-
-// The largest sample of `samples`, positive or negative.
-inline float Peak(std::span<const float> samples)
-{
-    float peak = 0.0f;
-    for (const float sample : samples)
-    {
-        peak = std::max(peak, std::abs(sample));
-    }
-
-    return peak;
 }
 
 // The ratio of the power of `expected` to the power of the difference of `samples` from it, in dB. Samples that are the

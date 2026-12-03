@@ -12,7 +12,8 @@
 // dse::Player run directly, the read's tempo matches the performer's, and the MIDI file and the bank's SoundFont match
 // ntdlib's converter. A note's preview runs the bank's tick. Each result differs from the one at 10 ms. Another game
 // code gives every file the tick of 10 ms. A file imported from the image keeps the game code through a save and a
-// load, and a sound sent to another console converts at its folder's tick.
+// load, and a sound sent to another console converts at its folder's tick. It keeps it too from an image whose last
+// file ends in 0xFF bytes, which the saved file leaves out.
 
 #include <algorithm>
 #include <cstdint>
@@ -29,6 +30,7 @@
 
 #include "dse_playing.h"
 #include "dse_ticks_fixtures.h"
+#include "edit/dse_files.h"
 #include "edit/other_console.h"
 #include "format/archive.h"
 #include "format/file.h"
@@ -240,6 +242,38 @@ void TestSavedFile()
     Check(sent.file != hokuto::edit::ForOtherConsole(other, 0, ntdlib::sar::Flavor::kCafe).file, "and not at 10 ms");
 }
 
+// A cartridge image whose last file ends in 0xFF bytes: the saved file keeps the image without them
+// (format::Cartridge), and the file's set still takes the game code from it. Ni no Kuni (B2KJ) holds the voices of its
+// stream player, and the song of lt4_main_en.fa in BLFE takes the slow tick.
+void TestTrimmedImage()
+{
+    const auto trimmed = [](const std::string& game_code)
+    {
+        ntdlib::testing::nds_files::Image image;
+        image.game_code = game_code;
+        image.files.push_back({"lt4_main_en.fa/bgm/bgm.swd", files::MainBankFile()});
+        image.files.push_back({"lt4_main_en.fa/bgm/bgm0001.smd", TestSong()});
+        image.files.push_back({"lt4_main_en.fa/bgm/bgm0001.swd", files::BankFile()});
+        image.files.push_back({"zz.bin", Bytes(64, 0xFF)});
+        const hokuto::format::File file =
+            hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(image).first);
+        return hokuto::format::Read(hokuto::format::Write(file));
+    };
+
+    const hokuto::format::File layton = trimmed("BLFE");
+    const hokuto::format::File ni_no_kuni = trimmed("B2KJ");
+    SEQLIB_REQUIRE(layton.native && layton.native->cartridge && ni_no_kuni.native && ni_no_kuni.native->cartridge);
+    const hokuto::format::Cartridge& cartridge = *layton.native->cartridge;
+    Check(cartridge.image->size() < cartridge.size, "the saved image leaves out the 0xFF bytes of its last file");
+    Check(hokuto::song::DseGameCodeOf(*cartridge.image) == "BLFE", "the trimmed image's game code");
+
+    const std::shared_ptr<const DseSet> set = hokuto::edit::DseSetOfFile(layton);
+    SEQLIB_REQUIRE(set->sounds.size() == 1);
+    Check(hokuto::song::DseSoundTick(*set, 0) == kSlowTick, "the trimmed image's song takes the slow tick");
+    Check(hokuto::edit::DseSetOfFile(ni_no_kuni)->held_voices == 0xFC00,
+          "Ni no Kuni's trimmed image holds the voices of the stream player");
+}
+
 } // namespace
 
 int main()
@@ -250,5 +284,6 @@ int main()
                                         TestTicks();
                                         TestSlowTick();
                                         TestSavedFile();
+                                        TestTrimmedImage();
                                     });
 }

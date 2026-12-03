@@ -287,12 +287,6 @@ std::vector<uint8_t> DsArchive()
     return ntdlib::sdat::BuildArchive(model);
 }
 
-// Where each sound of the DS file `file` plays.
-std::vector<std::optional<SoundPlace>> DsPlacesOf(const File& file)
-{
-    return hokuto::edit::DsSoundPlaces(hokuto::format::DsSoundSequences(file, hokuto::format::ExportArchive(file)));
-}
-
 // Sound `sound` of the DS file `file` as ntdlib's performer plays it from the archive that the file builds.
 Sequence DsPlayed(const File& file, uint32_t sound)
 {
@@ -485,7 +479,9 @@ std::vector<int> ChannelsOf(const Sequence& sequence)
 // A new track of a song is added after its last track, with the next number, on the lowest channel that no track uses.
 // It plays no notes, and the other tracks play as before. With a loop, the sound still loops where it did, and the end
 // of the new track jumps back to its loop point. The new track of a sound effect selects the bank of the effect first,
-// and a note in it plays. A song without a free channel accepts no new track, and a sound effect has 4 tracks at most.
+// and a note in it plays. A song of 16 tracks on 15 channels takes a 17th track on channel 15, and a note in it reads
+// back. A song whose channels 0 to 15 all have a track takes no new track: Hokuto reads the notes of no later channel
+// (song::kDseReadChannels). A song has 255 tracks at most, and a sound effect 4.
 void TestDseAdd()
 {
     namespace files = ntdlib::testing::dse_song_files;
@@ -560,8 +556,35 @@ void TestDseAdd()
     const std::vector<std::optional<SoundPlace>> taken_places = DsePlacesOf(taken);
     XSFLIB_CHECK(
         ErrorOf<std::invalid_argument>([&] { AddTrack(taken, taken_places, 0, DsePlayed(taken, 0), std::nullopt); }) ==
-        "All 16 channels of the sound already have a track. Tracks on the same channel share its volume, pan "
-        "and program.");
+        "Channels 0 to 15 of the song already have a track, and Hokuto shows the notes of no later channel. "
+        "Tracks on the same channel share its volume, pan and program.");
+
+    std::vector<files::Bytes> shared = sixteen;
+    shared[15] = {15, 0, 0, 0, 0x98};
+    image.files[1].second = files::SongFile(shared);
+    const File free = hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(image).first);
+    const std::vector<std::optional<SoundPlace>> free_places = DsePlacesOf(free);
+    const TrackEdit seventeenth = AddTrack(free, free_places, 0, DsePlayed(free, 0), Program{0, 1});
+    const Sequence seventeen = DsePlayed(seventeenth.file, 0);
+    XSFLIB_CHECK(seventeenth.track == 16 && Numbers(seventeen).size() == 17 && ChannelsOf(seventeen).back() == 15);
+    const hokuto::edit::NewNote late_note{
+        .stretch = seventeen.tracks.at(16).stretches.at(0), .tick = 0, .key = 60, .length = 12};
+    const Sequence late = DsePlayed(
+        hokuto::edit::EditNotes(seventeenth.file, free_places[0]->sequence, {}, std::vector{late_note}).file, 0);
+    SEQLIB_REQUIRE(late.tracks.size() == 17);
+    XSFLIB_CHECK(late.tracks[16].notes.size() == 1);
+
+    std::vector<files::Bytes> widest = sixteen;
+    for (int track = 16; track < 255; track++)
+    {
+        widest.push_back({static_cast<uint8_t>(track), static_cast<uint8_t>(track % 16), 0, 0, 0x98});
+    }
+    image.files[1].second = files::SongFile(widest);
+    const File full_song = hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(image).first);
+    const std::vector<std::optional<SoundPlace>> full_places = DsePlacesOf(full_song);
+    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
+                     [&] { AddTrack(full_song, full_places, 0, DsePlayed(full_song, 0), std::nullopt); }) ==
+                 "A DSE song has at most 255 tracks.");
 }
 
 // A copy plays the track's notes on a free channel, and leaves out the tempo. A track pastes into a song of the same

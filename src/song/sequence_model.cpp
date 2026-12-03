@@ -160,6 +160,11 @@ ModelOptions SupportedOptions(const Played& played, ModelOptions options)
         options.dry = false;
     }
 
+    if (family != format::Family::kNitroComposer)
+    {
+        options.console_channels = false;
+    }
+
     return options;
 }
 
@@ -188,7 +193,7 @@ std::unique_ptr<ConsoleModel> NewModel(const Played& played, const Sequence& seq
         return NewDriverModel(*played.Driver(), options.mixing, FrameFactsOf(played, options.mixing).frame_samples,
                               options.dry);
     case format::Family::kNitroComposer:
-        return NewDsModel(*played.Ds(), options.mixing, options.dry, sequence.start_values);
+        return NewDsModel(*played.Ds(), options.mixing, options.dry, options.console_channels, sequence.start_values);
     case format::Family::kDse:
         return NewDseModel(*played.Dse(), DseSoundTick(*played.Dse(), sequence.sound), options.mixing);
     }
@@ -226,6 +231,7 @@ SequenceModel::SequenceModel(Played played, std::shared_ptr<const Sequence> sequ
       effects_(std::move(options.effects)),
       mixing_(options.mixing),
       dry_(options.dry),
+      console_channels_(options.console_channels),
       frame_ms_(facts.frame_ms),
       frame_samples_(facts.frame_samples),
       sample_rate_(facts.sample_rate),
@@ -414,7 +420,7 @@ bool SequenceModel::InLeadOfTick(double ticks) const
     return at + 2.0 * TicksPerFrame(at) > LeadStartOfTick(ticks);
 }
 
-void SequenceModel::SetMutes(uint32_t tracks)
+void SequenceModel::SetMutes(const TrackSet& tracks)
 {
     if (tracks == mutes_)
     {
@@ -546,8 +552,9 @@ bool SequenceModel::Start()
     started_ = true;
     try
     {
-        model_ = console_model::NewModel(played_, *sequence_,
-                                         ModelOptions{.effects = effects_, .mixing = mixing_, .dry = dry_});
+        model_ = console_model::NewModel(
+            played_, *sequence_,
+            ModelOptions{.effects = effects_, .mixing = mixing_, .dry = dry_, .console_channels = console_channels_});
         playing_ = model_->StartSequence(sequence_->sound, sequence_->start);
         if (playing_)
         {
@@ -704,7 +711,7 @@ void SequenceModel::ApplyMutes()
 {
     for (int track = 0; track < kTracks; track++)
     {
-        model_->MuteTrack(track, (mutes_ >> track & 1u) != 0);
+        model_->MuteTrack(track, mutes_.test(static_cast<std::size_t>(track)));
     }
 }
 

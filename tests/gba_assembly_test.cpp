@@ -25,8 +25,8 @@
 #include "agblib/mp2k/commands.h"
 #include "agblib/mp2k/song.h"
 #include "agblib/testing/mp2k_cart.h"
-#include "seqlib/wav.h"
 #include "xsflib/testing/check.h"
+#include "xsflib/wav.h"
 
 #include "cart_bytes.h"
 #include "edit/files.h"
@@ -800,16 +800,16 @@ void TestSampleWav()
     const std::shared_ptr<const hokuto::song::GbaRom>& rom = fixture.rom;
     const std::vector<uint8_t>& expected = fixture.expected;
 
-    const seqlib::WavContents wav = seqlib::ReadWav(hokuto::song::GbaSampleWav(*rom, made.sample));
-    SEQLIB_REQUIRE(wav.pcm.channels.size() == 1);
+    const xsflib::WavContents wav = xsflib::ReadWav(hokuto::song::GbaSampleWav(*rom, made.sample));
+    SEQLIB_REQUIRE(wav.channels.size() == 1);
     XSFLIB_CHECK(wav.rate == 13379);
-    XSFLIB_CHECK(wav.pcm.channels[0].size() == 8);
-    for (std::size_t i = 0; i < wav.pcm.channels[0].size(); i++)
+    XSFLIB_CHECK(wav.channels[0].size() == 8);
+    for (std::size_t i = 0; i < wav.channels[0].size(); i++)
     {
-        XSFLIB_CHECK(wav.pcm.channels[0][i] == static_cast<int8_t>(expected[16 + i]) * 256);
+        XSFLIB_CHECK(wav.channels[0][i] == static_cast<int8_t>(expected[16 + i]) * 256);
     }
-    XSFLIB_CHECK(wav.pcm.loop);
-    XSFLIB_CHECK(wav.pcm.loop_end == 8);
+    XSFLIB_CHECK(wav.loop);
+    XSFLIB_CHECK(wav.loop_end == 8);
 }
 
 // A GBA sample exports as an AIFF file with markers at the loop. The AIFF file imports again as it is.

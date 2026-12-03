@@ -38,6 +38,8 @@
 // edit has to refuse it, and the tool counts the stream apart.
 
 #include "ntdlib/sar/archive_model.h"
+#include "xsflib/elapsed.h"
+#include "xsflib/wav.h"
 
 #include "check_replace.h"
 
@@ -273,8 +275,7 @@ std::string NewSoundsProblem(const format::File& file, const sar::SoundArchive& 
     }
     const auto start = std::chrono::steady_clock::now();
     const format::File added = edit::AddStreamSound(file, model, name, made);
-    totals.st_slowest =
-        std::max(totals.st_slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    totals.st_slowest = std::max(totals.st_slowest, xsflib::SecondsSince(start));
     if (std::string problem = NewStreamProblem(file, built, added, model, name, made); !problem.empty())
     {
         return problem;
@@ -551,13 +552,13 @@ std::string MissingAacProblem(const format::File& file, const sar::SoundArchive&
     {
         return "isn't an AAC stream that the file lacks";
     }
-    const seqlib::WavContents contents = seqlib::ReadWav(wav);
+    const xsflib::WavContents contents = xsflib::ReadWav(wav);
     sar::Pcm source;
-    source.channels = contents.pcm.channels;
+    source.channels = contents.channels;
     source.sample_rate = contents.rate;
-    source.loop = contents.pcm.loop;
-    source.loop_start = contents.pcm.loop_start;
-    source.loop_end = contents.pcm.loop ? contents.pcm.loop_end : static_cast<uint32_t>(source.channels.at(0).size());
+    source.loop = contents.loop;
+    source.loop_start = contents.loop_start;
+    source.loop_end = contents.loop ? contents.loop_end : static_cast<uint32_t>(source.channels.at(0).size());
     for (std::vector<int16_t>& channel : source.channels)
     {
         channel.resize(source.loop_end);
@@ -758,8 +759,7 @@ std::string DonorStreamProblem(const format::File& file, const sar::SoundArchive
     }
     const auto start = std::chrono::steady_clock::now();
     const format::File added = edit::AddStreamSound(file, model, name, made);
-    totals.st_slowest =
-        std::max(totals.st_slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    totals.st_slowest = std::max(totals.st_slowest, xsflib::SecondsSince(start));
     if (std::string problem = NewStreamProblem(file, built, added, model, name, made); !problem.empty())
     {
         return problem;

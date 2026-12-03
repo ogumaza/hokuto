@@ -331,6 +331,7 @@ void App::FillKeyNotes(const song::Track* track, std::vector<edit::NotePlace>& p
                                     .program = note.program,
                                     .psg = note.psg,
                                     .cut = note.cut,
+                                    .cut_by_lock = note.cut_by_lock,
                                     .sample_semitones = note.sample_semitones});
         if (commands.insert(note.command).second)
         {
@@ -371,6 +372,7 @@ void App::FillPsgChannelNotes(const song::Track* track)
                                                .colour = song_->tracks[i].colour,
                                                .shown = &other == track,
                                                .cut = note.cut,
+                                               .cut_by_lock = note.cut_by_lock,
                                                .unstarted = unstarted});
             }
         };

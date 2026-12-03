@@ -194,7 +194,7 @@ std::vector<std::vector<song::MixdownFile>> MixdownFileNames(std::span<const son
                                                              const song::NamingScheme& scheme,
                                                              const std::string& project, bool mix, bool stems,
                                                              const std::function<bool(const std::string&)>& taken,
-                                                             const std::map<uint32_t, uint32_t>& muted)
+                                                             const std::map<uint32_t, song::TrackSet>& muted)
 {
     // Every name of the batch, in order, then the files of each sound with the names made unique.
     std::vector<std::string> names;
@@ -210,7 +210,7 @@ std::vector<std::vector<song::MixdownFile>> MixdownFileNames(std::span<const son
         const song::Sequence& sequence =
             sequences[i].engine_sequence ? *sequences[i].engine_sequence : *sequences[i].sequence;
         const auto found_mutes = muted.find(sounds[i].sound);
-        const uint32_t mutes = found_mutes != muted.end() ? found_mutes->second : 0;
+        const song::TrackSet mutes = found_mutes != muted.end() ? found_mutes->second : song::TrackSet{};
         song::NameParts parts = {.project = project, .song = sounds[i].name, .number = sounds[i].sound};
         if (mix)
         {
@@ -219,7 +219,7 @@ std::vector<std::vector<song::MixdownFile>> MixdownFileNames(std::span<const son
         }
         for (const int track : stems ? song::StemTracks(sequence) : std::vector<int>())
         {
-            if (track >= 0 && track < 32 && (mutes >> track & 1) != 0)
+            if ((song::TrackOf(track) & mutes).any())
             {
                 continue;
             }
@@ -289,11 +289,13 @@ song::SoundFiles WriteMixdownSound(const BatchSource& source, uint32_t sound, co
     return song::RenderSoundFiles(make_model, *sequence, files, settings, write, progress);
 }
 
-void WriteBatchMidi(const BatchSource& source, uint32_t sound, const std::filesystem::path& midi, bool sfz)
+void WriteBatchMidi(const BatchSource& source, uint32_t sound, const std::filesystem::path& midi, bool sfz,
+                    std::optional<song::Mixing> mixing)
 {
     // A sound on another console's engine goes out as the conversion for that console. The Export window's MIDI
     // export converts it the same way.
     const BatchStart started = BatchStartOf(source, sound);
+    const song::Mixing heard = BatchModelOptions(source, sound, mixing).mixing;
     const std::optional<format::Engine> engine = source.file ? OtherEngineOf(*source.file, sound) : std::nullopt;
     ntdlib::sequence_export::Conversion conversion;
     if (engine)
@@ -306,7 +308,7 @@ void WriteBatchMidi(const BatchSource& source, uint32_t sound, const std::filesy
     else
     {
         conversion = song::ConvertBatchSound(source.played, sound, source.build, "Hokuto", started.values,
-                                             started.changes, started.start);
+                                             started.changes, started.start, heard);
     }
     if (source.file)
     {

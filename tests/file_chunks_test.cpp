@@ -20,6 +20,20 @@ struct ViewFixture
     std::vector<std::string> ids;
 };
 
+// `binary` with chunk `chunk` holding `bytes`, put at the end of the file.
+std::vector<uint8_t> WithChunkBytes(std::vector<uint8_t> binary, std::size_t chunk, std::span<const uint8_t> bytes)
+{
+    binary.resize((binary.size() + 7) / 8 * 8);
+    const std::size_t start = binary.size();
+    binary.insert(binary.end(), bytes.begin(), bytes.end());
+    uint8_t* entry = &binary[24 + 24 * chunk];
+    xsflib::StoreLe64(entry + 8, start);
+    xsflib::StoreLe64(entry + 16, bytes.size());
+    xsflib::StoreLe32(entry + 4, format::Crc32(bytes));
+
+    return binary;
+}
+
 // A file with a view, a copy with no optional parts in its view, and both files in each form.
 ViewFixture MakeViewFixture()
 {
@@ -90,7 +104,8 @@ void TestViewChunk()
     // The sound, the position and the cycle's locators, then a byte for the cycle and one for each track: the selected
     // one, the Key Editor's and the List Editor's, or 0xFF for none. The arrangement's sizes, scroll and sets of
     // tracks, the Key Editor's sizes and scroll, and the lanes: the number of each one's kind in 2 bytes, its bus and a
-    // 0. A byte for the window in front ends the chunk: 1 for the Key Editor.
+    // 0. A byte for the window in front follows: 1 for the Key Editor. The fields of version 2.1 end the chunk: the
+    // three tracks again, then the muted and the soloed tracks, 32 bytes each, bit n of byte n / 8 for track n.
     const std::span<const uint8_t> view = ChunkBytes(binary, 8);
     const auto f32 = [&view](std::size_t at)
     {
@@ -98,7 +113,7 @@ void TestViewChunk()
     };
 
     XSFLIB_CHECK(ChunkIds(binary) == kIds);
-    SEQLIB_REQUIRE(view.size() == 73);
+    SEQLIB_REQUIRE(view.size() == 140);
     XSFLIB_CHECK(xsflib::LoadLe32(&view[0]) == 1);
     XSFLIB_CHECK(f32(4) == 4.5f && f32(8) == 2.0f && f32(12) == 18.25f);
     XSFLIB_CHECK(view[16] == 1 && view[17] == 3 && view[18] == 2 && view[19] == 0);
@@ -109,10 +124,55 @@ void TestViewChunk()
     XSFLIB_CHECK(xsflib::LoadLe16(&view[64]) == format::CodeOf(Kind::kVolume) && view[66] == 0 && view[67] == 0);
     XSFLIB_CHECK(xsflib::LoadLe16(&view[68]) == format::CodeOf(Kind::kSend) && view[70] == 2 && view[71] == 0);
     XSFLIB_CHECK(view[72] == 1);
+    XSFLIB_CHECK(view[73] == 3 && view[74] == 2 && view[75] == 0);
+    XSFLIB_CHECK(view[76] == 0b1010 && std::all_of(&view[77], &view[108], [](uint8_t b) { return b == 0; }));
+    XSFLIB_CHECK(view[111] == 0x80 && std::count(&view[108], &view[140], 0) == 31);
     const std::vector<uint8_t> closed_binary = format::Write(closed);
     const std::span<const uint8_t> closed_view = ChunkBytes(closed_binary, 8);
-    XSFLIB_CHECK(closed_view.size() == 65 && closed_view[17] == 0xFF && closed_view[18] == 0xFF &&
-                 closed_view[19] == 0xFF && closed_view[64] == 1);
+    XSFLIB_CHECK(closed_view.size() == 132 && closed_view[17] == 0xFF && closed_view[18] == 0xFF &&
+                 closed_view[19] == 0xFF && closed_view[64] == 1 && closed_view[65] == 0xFF &&
+                 closed_view[66] == 0xFF && closed_view[67] == 0xFF &&
+                 std::count(&closed_view[68], &closed_view[132], 0) == 64);
+}
+
+// A view of a song of DSE names tracks past 31. The fields of version 2.0 hold tracks 0 to 31, for a reader of that
+// version, and those of version 2.1 every track. Both forms bring the view back. A reader of version 2.0 reads the
+// chunk without the fields of version 2.1: tracks past 31 lose their selection, their editors, their mutes and their
+// solos. The binary form refuses track 255 in a set, and the text form a track past 254.
+void TestViewLaterTracks()
+{
+    File file = MakeViewFixture().file;
+    file.view->selected_track = 254;
+    file.view->key_editor_track = 40;
+    file.view->list_editor_track = 3;
+    file.view->muted = format::ViewTracks().set(1).set(33).set(200);
+    file.view->soloed = format::ViewTracks().set(254);
+    const std::vector<uint8_t> binary = format::Write(file);
+    const std::string text = format::WriteText(file);
+    const std::span<const uint8_t> view = ChunkBytes(binary, 8);
+
+    XSFLIB_CHECK(format::Read(binary) == file);
+    XSFLIB_CHECK(format::ReadText(text) == file);
+    XSFLIB_CHECK(text.find("\nview track 254\nview mute 1 33 200\nview solo 254\n") != std::string::npos);
+    XSFLIB_CHECK(text.find("\nview key_editor 40\nview list_editor 3\n") != std::string::npos);
+    SEQLIB_REQUIRE(view.size() == 140);
+    XSFLIB_CHECK(view[17] == 0xFF && view[18] == 0xFF && view[19] == 3);
+    XSFLIB_CHECK(xsflib::LoadLe32(&view[36]) == 0b10 && xsflib::LoadLe32(&view[40]) == 0);
+    XSFLIB_CHECK(view[73] == 254 && view[74] == 40 && view[75] == 3);
+    XSFLIB_CHECK(view[76] == 0b10 && view[80] == 0b10 && view[101] == 1 && view[139] == 0x40);
+
+    File old = file;
+    old.view->selected_track.reset();
+    old.view->key_editor_track.reset();
+    old.view->muted = format::ViewTracks().set(1);
+    old.view->soloed.reset();
+    XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, view.first(73))) == old);
+
+    XSFLIB_CHECK(Patched(binary, 8, 139, 0x80) ==
+                 "The file is damaged: the view mutes or solos track 255, and tracks run from 0 to 254.");
+    XSFLIB_CHECK(TextError("hok 2.1\nengine switch\nview sound 0\nview zoom 1 1\nview key_zoom 1 1\nview position 0\n"
+                           "view cycle 0 1 off\nview scroll 0 0\nview key_scroll 0 127\nview mute 3 255\n")
+                     .starts_with("Line 10: a track's number has to be a whole number from 0 to 254, not 255"));
 }
 
 // The text form writes the view's lines, and leaves out the lines of the parts that are missing.
@@ -156,8 +216,8 @@ void TestViewRefusedLines()
                      .starts_with("Line 3: the view has no key_scroll"));
     XSFLIB_CHECK(error("view sound 0\nview zoom 1 0\nview key_zoom 1 1\n" + kParts)
                      .starts_with("Line 3: the view has a size of 0 or less"));
-    XSFLIB_CHECK(error(kSized + "view track 32\n")
-                     .starts_with("Line 10: a track's number has to be a whole number from 0 to 31, not 32"));
+    XSFLIB_CHECK(error(kSized + "view track 255\n")
+                     .starts_with("Line 10: a track's number has to be a whole number from 0 to 254, not 255"));
     XSFLIB_CHECK(error(kSized + "view lane loud 0\n").starts_with("Line 10: there's no command type named loud"));
     XSFLIB_CHECK(error("view cycle 0 1 maybe\n").starts_with("Line 3: the cycle is on or off, not maybe"));
     XSFLIB_CHECK(error(kSized + "view colour 1\n").starts_with("Line 10: the view has no part named colour"));
@@ -185,7 +245,8 @@ void TestViewRefusedLines()
                  front("view front list_editor\n") == ViewFront::kListEditor);
 }
 
-// The binary form refuses a damaged view, and skips the bytes that a later version may add.
+// The binary form refuses a damaged view, reads a view of version 2.0, and skips the bytes that a later version may
+// add.
 void TestViewDamagedChunk()
 {
     const ViewFixture fixture = MakeViewFixture();
@@ -193,10 +254,11 @@ void TestViewDamagedChunk()
     const std::vector<uint8_t>& binary = fixture.binary;
     const std::span<const uint8_t> view = ChunkBytes(binary, 8);
 
-    // The binary form refuses a cycle that's neither on nor off, a track past 31, a size below 0, and a kind of command
-    // or a window in front that this version doesn't define. A track's height of -66 has the sign bit in its last byte.
-    // The form skips the bytes after the window in front: a count of one lane leaves the second lane's bytes after it,
-    // and their first byte gives the window. A chunk without the window puts the List Editor in front.
+    // The binary form refuses a cycle that's neither on nor off, a track past 31 in the fields of version 2.0, a size
+    // below 0, and a kind of command or a window in front that this version doesn't define. A track's height of -66 has
+    // the sign bit in its last byte. The form skips the bytes after the fields of version 2.1. A view of version 2.0
+    // ends with the window in front, and its tracks run up to 31. A chunk without the window puts the List Editor in
+    // front.
     XSFLIB_CHECK(Patched(binary, 8, 16, 2) == "The file is damaged: the view's cycle is neither on nor off.");
     XSFLIB_CHECK(Patched(binary, 8, 17, 32) ==
                  "The file is damaged: the view names track 32, and tracks run from 0 to 31.");
@@ -205,23 +267,13 @@ void TestViewDamagedChunk()
     XSFLIB_CHECK(Patched(binary, 8, 72, 3) ==
                  "The file contains a window in front of the editors (3) that this version of "
                  "Hokuto doesn't support. A later version of Hokuto saved it.");
-    std::vector<uint8_t> one_lane = binary;
-    uint8_t* entry = &one_lane[24 + 24 * 8];
-    const auto start = static_cast<std::size_t>(xsflib::LoadLe64(entry + 8));
-    one_lane[start + 60] = 1;
-    one_lane[start + 68] = 2;
-    xsflib::StoreLe32(entry + 4, format::Crc32(std::span(one_lane).subspan(start, view.size())));
-    File first_lane = file;
-    first_lane.view->lanes.pop_back();
-    first_lane.view->front = ViewFront::kListEditor;
-    XSFLIB_CHECK(format::Read(one_lane) == first_lane);
-    std::vector<uint8_t> without_front = binary;
-    entry = &without_front[24 + 24 * 8];
-    xsflib::StoreLe64(entry + 16, view.size() - 1);
-    xsflib::StoreLe32(entry + 4, format::Crc32(std::span(without_front).subspan(start, view.size() - 1)));
+    std::vector<uint8_t> later(view.begin(), view.end());
+    later.insert(later.end(), {9, 9, 9});
+    XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, later)) == file);
+    XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, view.first(73))) == file);
     File listed = file;
     listed.view->front = ViewFront::kListEditor;
-    XSFLIB_CHECK(format::Read(without_front) == listed);
+    XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, view.first(72))) == listed);
 }
 
 // The forms refuse a view with a number that isn't finite, and write no EDTR chunk for a file without a view.
@@ -631,6 +683,7 @@ int main()
                                         TestViewChunk();
                                         TestViewLines();
                                         TestViewRefusedLines();
+                                        TestViewLaterTracks();
                                         TestViewDamagedChunk();
                                         TestViewNotFinite();
                                         TestTagsRoundTrip();

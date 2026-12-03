@@ -96,7 +96,7 @@ std::optional<std::size_t> UnstartedAt(const Canvas& canvas, const KeyTrack& tra
 // The number of the rows of the lane of channels of `console`: the GBA's 4 PSG channels, or the DS's channels 8 to 15.
 int ChannelRows(const song::Console& console);
 
-// What the tooltip of a note of `console` that a later note cut short says.
+// What the tooltip of a note of `console` that a later note, or a lock of the game's code, cut short says.
 std::string CutText(const song::Console& console, const KeyNote& note);
 
 // What the tooltip of a note of `console` that the driver never started says.
@@ -112,7 +112,7 @@ ImRect ChannelBarRect(const Canvas& canvas, const ChannelBar& bar);
 std::optional<std::size_t> ChannelBarAt(const Canvas& canvas, const KeyTrack& track, ImVec2 pos);
 
 // What the tooltip of a note in the lane of channels says: its track, its key and its channel, and whether a later
-// note cuts it short or the driver never starts it.
+// note or a lock of the game's code cuts it short, or the driver never starts it.
 std::string ChannelBarText(const song::Console& console, const ChannelBar& bar);
 
 // The note whose line in the velocity lane lies nearest `x`, within reach of the mouse. A selected note comes first.

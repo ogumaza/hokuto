@@ -217,8 +217,8 @@ void CheckNewSounds(const format::File& file, const sar::SoundArchive& built, st
             const auto start = std::chrono::steady_clock::now();
             const format::File added =
                 edit::AddSequenceSound(file, model, new_name, source.incoming.sequence, *source.start, {});
-            const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-            totals.new_slowest = std::max(totals.new_slowest, took.count());
+            const double took = xsflib::SecondsSince(start);
+            totals.new_slowest = std::max(totals.new_slowest, took);
             problem = NewProblem(file, built, added, model, new_name, source, untracked);
 
             // The same commands from the file for each other console give the same archive. A file that the 3DS can't

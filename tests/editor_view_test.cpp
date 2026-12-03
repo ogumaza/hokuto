@@ -69,11 +69,12 @@ EditorView TestView()
 }
 
 // The view takes the transport, the arrangement, the mutes and solos by the tracks' numbers, and the Key Editor. Track
-// 40 lies past the view's sets: its mute stays out, it can't be the selected track, and an editor on it isn't open in
-// the view. Closed editors give no tracks. The view keeps the window in front.
+// 40 of a song of DSE takes its place in the view's sets. Track 255 lies past them: its mute stays out, it can't be the
+// selected track, and an editor on it isn't open in the view. Closed editors give no tracks. The view keeps the window
+// in front.
 void TestViewOf()
 {
-    const std::vector<int> kNumbers = {0, 2, 40};
+    const std::vector<int> kNumbers = {0, 2, 40, 255};
     Transport transport;
     transport.SetLocators(2.0, 18.0);
     transport.SetCycle(true);
@@ -85,10 +86,11 @@ void TestViewOf()
     arrangement.top_track = 1.25f;
     arrangement.selected_track = 1;
     SongView song;
-    song.tracks.resize(3);
+    song.tracks.resize(4);
     song.tracks[0].solo = true;
     song.tracks[1].mute = true;
     song.tracks[2].mute = true;
+    song.tracks[3].mute = true;
     KeyEditorState key_editor;
     key_editor.beat_width = 64.0f;
     key_editor.key_height = 12.0f;
@@ -96,16 +98,19 @@ void TestViewOf()
     key_editor.top_key = 96.0f;
     key_editor.lanes = {{Kind::kVolume, 0}, {Kind::kSend, 2}};
     ArrangementState far = arrangement;
-    far.selected_track = 2;
+    far.selected_track = 3;
 
     const EditorView view =
         ViewOf(7, kNumbers, transport, arrangement, song, key_editor, {2, 40, ViewFront::kKeyEditor});
     const EditorView closed = ViewOf(7, kNumbers, transport, arrangement, song, key_editor, {});
-    const EditorView past = ViewOf(7, kNumbers, transport, far, song, key_editor, {40, 0, ViewFront::kListEditor});
+    const EditorView past = ViewOf(7, kNumbers, transport, far, song, key_editor, {255, 0, ViewFront::kListEditor});
 
     EditorView expected = TestView();
+    expected.muted.set(40);
+    expected.list_editor_track = 40;
     XSFLIB_CHECK(view == expected);
     expected.key_editor_track.reset();
+    expected.list_editor_track.reset();
     expected.front = ViewFront::kMixer;
     XSFLIB_CHECK(closed == expected);
     expected.selected_track.reset();

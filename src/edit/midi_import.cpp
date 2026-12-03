@@ -9,9 +9,11 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -45,6 +47,7 @@ using midi_songs_parts::PlaceProgramChange;
 using midi_songs_parts::Setting;
 using midi_songs_parts::StopsSounds;
 using midi_songs_parts::TimeKeepingTempos;
+using midi_songs_parts::WithUnbentNotes;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
@@ -52,6 +55,9 @@ using ntdlib::commands::Sequence;
 
 // The most tracks that a song of NintendoWare's engines has.
 constexpr std::size_t kMostTracks = 16;
+
+// The priority of every copy of a track (MidiOptions::second_channels). A track plays at 64 by default.
+constexpr uint8_t kCopyPriority = 63;
 
 // The timebase that a song without a timebase command plays at: NintendoWare's default.
 constexpr uint32_t kDefaultTimebase = 48;
@@ -91,6 +97,8 @@ std::size_t JoinLayers(std::vector<MidiTrack>& tracks, const std::vector<std::st
             continue;
         }
 
+        into->layers.emplace_back(tracks[t].midi_track, tracks[t].channel);
+        into->layers.insert(into->layers.end(), tracks[t].layers.begin(), tracks[t].layers.end());
         std::vector<Placed> placed = std::move(into->placed);
         for (Placed command : tracks[t].placed)
         {
@@ -288,6 +296,12 @@ public:
         return jumped_;
     }
 
+    // The tick that the code has reached.
+    uint32_t Tick() const
+    {
+        return tick_;
+    }
+
 private:
     LabelWriter& writer_;
     const std::optional<std::pair<uint32_t, uint32_t>>& loop_;
@@ -295,6 +309,13 @@ private:
     uint32_t tick_ = 0;
     bool looped_ = false;
     bool jumped_ = false;
+};
+
+// The tracks of a MIDI file and the ports and channels whose events a track of the song takes (MidiImport::Sources).
+struct TrackSources
+{
+    std::set<std::size_t> midi_tracks;
+    std::set<std::pair<uint8_t, uint8_t>> channels;
 };
 
 // Reads a MIDI file into a song (SongOfMidi). Import runs the steps in order, and each step uses the members that the
@@ -308,6 +329,10 @@ public:
 
     // The song, with `name` in its labels.
     MidiSong Import(const std::string& name);
+
+    // The song's tracks as Import makes them, each with the tracks of the MIDI file and the ports and channels whose
+    // events it takes (CopiedTracks).
+    std::vector<TrackSources> Sources();
 
 private:
     // The tracks of the song that hold low-pass control changes of a converter's MIDI file, the file's end, the loop's
@@ -346,6 +371,9 @@ private:
     // Leaves out the notes that never end.
     void DropEndlessNotes();
 
+    // Holds the pitch bend at 0 for the notes that the bank plays without it (MidiOptions::unbent).
+    void HoldUnbentBends();
+
     // Sets the song's first MIDI tick.
     void FindStart();
 
@@ -375,6 +403,10 @@ private:
 
     // Writes the code of `track`, with `label`.
     void WriteTrack(LabelWriter& writer, const MidiTrack& track, const std::string& label);
+
+    // The MIDI tick at which `placed`, a command of `track`, stops (MidiOptions::cuts): none for a command that isn't a
+    // note, a note of a layer, or a note that the option doesn't name.
+    std::optional<uint64_t> CutOf(const MidiTrack& track, const Placed& placed) const;
 
     // Adds the warnings that count what the song changed or left out.
     void AddWarnings();
@@ -409,9 +441,32 @@ private:
     std::optional<std::pair<uint32_t, uint32_t>> loop_;
 
     std::size_t endless_ = 0;
+    std::size_t bent_ = 0; // the notes of MidiOptions::unbent that bend with other notes
     std::size_t biquad_values_ = 0;
     std::size_t outlasting_ = 0;
 };
+
+std::vector<TrackSources> MidiImport::Sources()
+{
+    ScanFile();
+    PlaceEvents();
+    LimitTracks();
+
+    // A track takes the settings of every track of its port and channel (ShareChannelSettings).
+    std::vector<TrackSources> sources(tracks_.size());
+    for (std::size_t t = 0; t < tracks_.size(); ++t)
+    {
+        std::vector<std::pair<std::size_t, uint8_t>> channels = {{tracks_[t].midi_track, tracks_[t].channel}};
+        channels.insert(channels.end(), tracks_[t].layers.begin(), tracks_[t].layers.end());
+        for (const auto& [midi_track, channel] : channels)
+        {
+            sources[t].midi_tracks.insert(midi_track);
+            sources[t].channels.insert(std::pair(ports_[midi_track], channel));
+        }
+    }
+
+    return sources;
+}
 
 MidiSong MidiImport::Import(const std::string& name)
 {
@@ -422,6 +477,7 @@ MidiSong MidiImport::Import(const std::string& name)
     LimitTracks();
     MarkHeldNotes();
     DropEndlessNotes();
+    HoldUnbentBends();
     FindStart();
     CountMoved();
     FindBarLines();
@@ -592,7 +648,9 @@ void MidiImport::PlaceEvent(std::size_t t, const seqlib::midi::Event& event)
     if (found == track_of_.end())
     {
         found = track_of_.emplace(std::pair(t, channel), tracks_.size()).first;
-        tracks_.emplace_back().midi_track = t;
+        MidiTrack& added = tracks_.emplace_back();
+        added.midi_track = t;
+        added.channel = channel;
         channel_settings_.emplace_back();
     }
 
@@ -801,6 +859,19 @@ void MidiImport::DropEndlessNotes()
     if (std::ranges::none_of(tracks_, PlaysNotes))
     {
         throw std::invalid_argument(std::string(kMidiWithoutNotes));
+    }
+}
+
+void MidiImport::HoldUnbentBends()
+{
+    if (options_.unbent == nullptr || options_.unbent->empty())
+    {
+        return;
+    }
+
+    for (MidiTrack& track : tracks_)
+    {
+        track.placed = WithUnbentNotes(track.placed, *options_.unbent, loop_start_, bent_);
     }
 }
 
@@ -1072,52 +1143,64 @@ void MidiImport::WriteTrack(LabelWriter& writer, const MidiTrack& track, const s
     // The notes that last longer than the MIDI file gives them, at least a tick: the tick of each one's end, and the
     // MIDI tick of its note-off.
     std::vector<std::pair<uint32_t, uint64_t>> lengthened;
-    for (const Placed& placed : track.placed)
+
+    // The track's release: kRegionRelease, or kFastestRelease from a note that stops at a cut (CutOf) up to the last of
+    // the notes that follow it straight away in its tick. The track's other commands then come with the regions'
+    // releases, the loop's label and jump among them.
+    uint8_t release = kRegionRelease;
+    for (std::size_t p = 0; p < track.placed.size(); ++p)
     {
+        const Placed& placed = track.placed[p];
         // An event that moves to the nearer tick stays on its side of the loop's start and end.
-        uint32_t at = Ticks(placed.tick);
+        uint32_t placed_at = Ticks(placed.tick);
         if (options_.imports && loop_ && loop_start_ && placed.tick < *loop_start_ && loop_->first > 0)
         {
-            at = std::min(at, loop_->first - 1);
+            placed_at = std::min(placed_at, loop_->first - 1);
         }
 
         if (options_.imports && loop_ && loop_end_ && placed.tick < *loop_end_ && loop_->second > 0)
         {
-            at = std::min(at, loop_->second - 1);
+            placed_at = std::min(placed_at, loop_->second - 1);
         }
+
+        // The command goes in at its tick, or after a stop that came before it and waited. A note's length counts from
+        // there.
+        code.LoopTo(placed_at);
+        uint32_t at = std::max(placed_at, code.Tick());
+        std::erase_if(lengthened, [at](const std::pair<uint32_t, uint64_t>& note) { return note.first <= at; });
 
         // A stop of the track's channels follows the notes that the MIDI file ended before it. Where such a note
         // lasts a tick that the MIDI file doesn't give it, the stop and the commands after it wait for the note's
-        // end. The stop stays on its side of the loop's start and end.
-        std::erase_if(lengthened, [at](const std::pair<uint32_t, uint64_t>& note) { return note.first <= at; });
+        // end. At the loop's start or end, they go in before the label or the jump. The stop then runs once before
+        // the loop, or at the end of each pass.
         if (StopsSounds(placed.command))
         {
-            uint32_t after = at;
             for (const auto& [note_end, off] : lengthened)
             {
-                after = off <= placed.tick ? std::max(after, note_end) : after;
+                at = off <= placed.tick ? std::max(at, note_end) : at;
             }
 
-            const auto crosses = [at, after](uint32_t point)
+            if (loop_ && placed_at < loop_->second)
             {
-                return at < point && point <= after;
-            };
-            at = loop_ && (crosses(loop_->first) || crosses(loop_->second)) ? at : after;
+                at = std::min(at, placed_at < loop_->first ? loop_->first : loop_->second);
+            }
         }
 
-        code.LoopTo(at);
         code.WaitTo(at);
         Command command = placed.command;
-        if (command.kind == Kind::kNote && placed.held)
+        const std::optional<uint64_t> cut = CutOf(track, placed);
+        if (command.kind == Kind::kNote && placed.held && !cut)
         {
             command.value.value = int64_t{kHeldBeats} * options_.timebase * kOne;
         }
         else if (command.kind == Kind::kNote)
         {
-            const uint32_t off = Ticks(*placed.off);
+            // A note that stops at a cut ends at the cut's tick. Its fastest release falls to silence in a millisecond.
+            const uint64_t midi_off = cut ? *cut : *placed.off;
+            const uint32_t off = cut ? Ticks(*cut) : Ticks(*placed.off);
             uint32_t length = std::max(off, at + 1) - at;
             // Such a note would still sound when its next pass starts, and the voices would pile up pass by pass.
-            if (options_.imports && loop_ && at >= loop_->first && length > loop_->second - loop_->first)
+            if (options_.imports && loop_ && placed_at >= loop_->first && length > loop_->second - loop_->first)
             {
                 length = loop_->second - loop_->first;
                 outlasting_++;
@@ -1127,11 +1210,26 @@ void MidiImport::WriteTrack(LabelWriter& writer, const MidiTrack& track, const s
             end = std::max(end, std::max(off, at + 1));
             if (at + length > off)
             {
-                lengthened.emplace_back(at + length, *placed.off);
+                lengthened.emplace_back(at + length, midi_off);
             }
         }
 
+        // A note that stops at a cut takes the fastest release. The notes after it take their regions' releases again.
+        const uint8_t note_release = cut ? kFastestRelease : kRegionRelease;
+        if (command.kind == Kind::kNote && note_release != release)
+        {
+            release = note_release;
+            writer.Item(Setting(Kind::kRelease, int64_t{release} * kOne));
+        }
+
         writer.Item(command);
+        const bool note_follows = p + 1 < track.placed.size() && track.placed[p + 1].tick == placed.tick &&
+                                  track.placed[p + 1].command.kind == Kind::kNote;
+        if (release != kRegionRelease && !note_follows)
+        {
+            release = kRegionRelease;
+            writer.Item(Setting(Kind::kRelease, int64_t{release} * kOne));
+        }
         after_jump = code.Jumped();
     }
 
@@ -1150,6 +1248,17 @@ void MidiImport::WriteTrack(LabelWriter& writer, const MidiTrack& track, const s
         code.WaitTo(end);
         writer.Item(Setting(Kind::kEnd, 0));
     }
+}
+
+std::optional<uint64_t> MidiImport::CutOf(const MidiTrack& track, const Placed& placed) const
+{
+    if (options_.cuts == nullptr || placed.command.kind != Kind::kNote || placed.layer)
+    {
+        return std::nullopt;
+    }
+
+    const auto found = options_.cuts->find({track.midi_track, placed.tick, placed.command.key});
+    return found == options_.cuts->end() ? std::nullopt : std::optional<uint64_t>(found->second);
 }
 
 void MidiImport::AddWarnings()
@@ -1171,6 +1280,16 @@ void MidiImport::AddWarnings()
                                  " where the next pass starts.");
     }
 
+    if (bent_ > 0)
+    {
+        song_.warnings.push_back(
+            std::to_string(bent_) +
+            (bent_ == 1
+                 ? " fixed-pitch note sounds under a pitch bend with other notes on its track. It bends with them."
+                 : " fixed-pitch notes sound under a pitch bend with other notes on their tracks. They bend with "
+                   "them."));
+    }
+
     if (endless_ > 0)
     {
         song_.warnings.push_back(std::to_string(endless_) +
@@ -1181,12 +1300,161 @@ void MidiImport::AddWarnings()
     AddLeftOutWarnings(left_out_, song_.warnings);
 }
 
+// The copies of a song's tracks (MidiOptions::second_channels): the tracks of the MIDI file that take the second file's
+// events, the copies and the loud tracks that stay on one channel.
+struct CopyPlan
+{
+    std::set<std::size_t> midi_tracks;
+    std::vector<TrackCopy> copies;
+    std::vector<LoudTrack> clamped;
+    std::vector<LoudTrack> uncopied;
+};
+
+// The copies of the song's tracks whose sources are `sources`, with `second` (MidiOptions::second_channels).
+CopyPlan PlanCopies(const std::vector<TrackSources>& sources, const SecondChannels& second)
+{
+    // The groups of tracks that share a track of the MIDI file or a channel, by their first tracks.
+    std::vector<std::size_t> group(sources.size());
+    for (std::size_t t = 0; t < sources.size(); ++t)
+    {
+        group[t] = t;
+        for (std::size_t before = 0; before < t; ++before)
+        {
+            const auto shares = [&](const auto& set_a, const auto& set_b)
+            {
+                return std::ranges::any_of(set_a, [&set_b](const auto& value) { return set_b.contains(value); });
+            };
+            if (shares(sources[t].midi_tracks, sources[before].midi_tracks) ||
+                shares(sources[t].channels, sources[before].channels))
+            {
+                const std::size_t from = group[t];
+                const std::size_t into = group[before];
+                std::ranges::replace(group, from, into);
+            }
+        }
+    }
+
+    // Each track's level and each group's, from the loudest of their MIDI tracks.
+    std::vector<double> levels(sources.size());
+    std::map<std::size_t, std::pair<double, std::vector<std::size_t>>> groups;
+    for (std::size_t t = 0; t < sources.size(); ++t)
+    {
+        for (const std::size_t midi_track : sources[t].midi_tracks)
+        {
+            levels[t] = midi_track < second.levels.size() ? std::max(levels[t], second.levels[midi_track]) : levels[t];
+        }
+
+        auto& [level, members] = groups[group[t]];
+        level = std::max(level, levels[t]);
+        members.push_back(t);
+    }
+
+    // The loudest groups first, while the song has room for their copies.
+    std::vector<std::pair<double, std::size_t>> loud;
+    for (const auto& [first, value] : groups)
+    {
+        if (value.first > second.above)
+        {
+            loud.emplace_back(value.first, first);
+        }
+    }
+
+    std::ranges::stable_sort(loud, std::greater<>(), &std::pair<double, std::size_t>::first);
+    CopyPlan plan;
+    std::size_t next = sources.size();
+    for (const auto& [level, first] : loud)
+    {
+        const std::vector<std::size_t>& members = groups[first].second;
+        const bool fits = next + members.size() <= kMostTracks;
+        for (const std::size_t t : members)
+        {
+            if (fits)
+            {
+                plan.copies.push_back(
+                    {static_cast<uint8_t>(t), static_cast<uint8_t>(next++), kCopyPriority, levels[t]});
+                plan.midi_tracks.insert(sources[t].midi_tracks.begin(), sources[t].midi_tracks.end());
+            }
+            else if (levels[t] > second.above)
+            {
+                plan.clamped.push_back({static_cast<uint8_t>(t), levels[t]});
+            }
+        }
+    }
+
+    return plan;
+}
+
+// Whether `a` and `b` hold the same notes and program changes in the same order: their ticks, channels, keys and
+// programs. The levels of the two files differ in their controllers and velocities. A controller that repeats its
+// value stays out of a file, so the files can hold other counts of controllers.
+bool SameNotes(const seqlib::midi::Track& a, const seqlib::midi::Track& b)
+{
+    const auto notes = [](const seqlib::midi::Track& track)
+    {
+        std::vector<std::tuple<uint64_t, uint8_t, uint8_t>> kept;
+        for (const seqlib::midi::Event& event : track.events)
+        {
+            const int kind = event.bytes.size() >= 2 ? event.bytes[0] & 0xF0 : 0;
+            const bool off = kind == 0x80 || (kind == 0x90 && event.bytes.size() > 2 && event.bytes[2] == 0);
+            if (kind == 0x80 || kind == 0x90 || kind == 0xC0)
+            {
+                const auto status = static_cast<uint8_t>(off ? (event.bytes[0] & 0x0F) | 0x80 : event.bytes[0]);
+                kept.emplace_back(event.tick, status, event.bytes[1]);
+            }
+        }
+
+        return kept;
+    };
+    return notes(a) == notes(b);
+}
+
 } // namespace
 
 MidiSong SongOfMidi(std::span<const uint8_t> midi, const std::string& name, const MidiOptions& options)
 {
     const seqlib::midi::File file = ReadMidiToImport(midi);
-    return MidiImport(file, options).Import(name);
+    if (options.second_channels == nullptr)
+    {
+        return MidiImport(file, options).Import(name);
+    }
+
+    // The copies, and the MIDI file with the second file's tracks in place of those that take them.
+    MidiOptions first = options;
+    first.second_channels = nullptr;
+    CopyPlan plan = PlanCopies(MidiImport(file, first).Sources(), *options.second_channels);
+    seqlib::midi::File merged = file;
+    if (!plan.midi_tracks.empty())
+    {
+        const seqlib::midi::File second = ReadMidiToImport(options.second_channels->midi);
+        const bool same = second.tracks.size() == file.tracks.size() &&
+                          std::ranges::all_of(plan.midi_tracks, [&](std::size_t t)
+                                              { return SameNotes(file.tracks[t], second.tracks[t]); });
+        for (const std::size_t t : plan.midi_tracks)
+        {
+            merged.tracks[t] = same ? second.tracks[t] : file.tracks[t];
+        }
+
+        // A member of a loud group that is no louder than one channel needs no copy.
+        if (!same)
+        {
+            for (const TrackCopy& copy : plan.copies)
+            {
+                if (copy.level > options.second_channels->above)
+                {
+                    plan.uncopied.push_back({copy.track, copy.level});
+                }
+            }
+
+            plan.copies.clear();
+        }
+    }
+
+    MidiSong song = MidiImport(merged, first).Import(name);
+    song.copies = std::move(plan.copies);
+    song.clamped = std::move(plan.clamped);
+    song.uncopied = std::move(plan.uncopied);
+
+    return song;
 }
 
 } // namespace hokuto::edit

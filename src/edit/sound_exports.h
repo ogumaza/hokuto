@@ -90,7 +90,7 @@ std::vector<std::vector<song::MixdownFile>> MixdownFileNames(std::span<const son
                                                              const song::NamingScheme& scheme,
                                                              const std::string& project, bool mix, bool stems,
                                                              const std::function<bool(const std::string&)>& taken,
-                                                             const std::map<uint32_t, uint32_t>& muted = {});
+                                                             const std::map<uint32_t, song::TrackSet>& muted = {});
 
 // The MIDI files of `sounds`, named by `scheme`, unique in the batch and against `taken`.
 std::vector<std::string> MidiFileNames(std::span<const song::BatchSound> sounds, const song::NamingScheme& scheme,
@@ -109,8 +109,11 @@ song::SoundFiles WriteMixdownSound(const BatchSource& source, uint32_t sound, co
 
 // Converts sound `sound` of `source` to MIDI with its instruments on the file's console, and writes the file `midi`
 // with a SoundFont 2 file beside it, or with `sfz`, SFZ files (song::WriteMidiAndSoundFont, WriteMidiAndSfz). A file's
-// sound keeps its tags. Throws what the conversion and the writers throw, song::EmptyConversion included.
-void WriteBatchMidi(const BatchSource& source, uint32_t sound, const std::filesystem::path& midi, bool sfz);
+// sound keeps its tags. Throws what the conversion and the writers throw, song::EmptyConversion included. The message
+// of a song that is silent on the GBA follows the mode in which the user hears it: `mixing`, or else the mode that
+// BatchModelOptions gives.
+void WriteBatchMidi(const BatchSource& source, uint32_t sound, const std::filesystem::path& midi, bool sfz,
+                    std::optional<song::Mixing> mixing = std::nullopt);
 
 // Runs `work` for each index from 0 to `count`, on up to `threads` threads. Each thread runs the next index that's
 // left.

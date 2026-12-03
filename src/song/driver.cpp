@@ -19,6 +19,7 @@
 #include "agblib/brownie/driver.h"
 #include "agblib/konami/seqformat.h"
 #include "agblib/rd2/driver.h"
+#include "ntdlib/sequence_export/convert.h"
 #include "seqlib/pcm.h"
 #include "seqlib/wav.h"
 
@@ -159,6 +160,12 @@ std::string VersionedSoundName(int song, int songs, std::span<const agblib::sequ
 {
     const std::string& named = version < versions.size() ? versions[version].name : std::string();
     return "Song " + agblib::sequence_export::agb::SongNumber(song, songs) + (named.empty() ? "" : " (" + named + ")");
+}
+
+ntdlib::sequence_export::Conversion DriverRom::ConvertToMidi(uint32_t sound, const std::string& program,
+                                                             FilesFor target) const
+{
+    return Converted(sound, AgbSettingsFor(program, target));
 }
 
 std::shared_ptr<const DriverRom> LoadDriverRom(format::Engine engine, std::vector<uint8_t> bytes)

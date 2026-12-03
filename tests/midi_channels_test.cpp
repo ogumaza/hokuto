@@ -33,47 +33,12 @@ namespace midi = seqlib::midi;
 using hokuto::edit::MidiSong;
 using hokuto::edit::SongOfMidi;
 using hokuto::testing::OfKind;
+using hokuto::testing::Timed;
+using hokuto::testing::TrackAt;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Sequence;
-
-// A command of a track at its tick: its kind, its index, its key, its value and its velocity.
-using Timed = std::tuple<uint32_t, Kind, uint8_t, uint8_t, int64_t, int64_t>;
-
-// The commands of the track that starts at label `label` of `sequence`, a song laid out without subroutines, at their
-// ticks, up to the track's end. A wait moves the tick and yields no command.
-std::vector<Timed> TrackAt(const Sequence& sequence, const std::string& label)
-{
-    std::vector<Timed> commands;
-    uint32_t item = 0;
-    for (const auto& known : sequence.labels)
-    {
-        if (known.name == label)
-        {
-            item = known.item;
-        }
-    }
-
-    uint32_t tick = 0;
-    for (; item < sequence.items.size(); ++item)
-    {
-        const Command& command = sequence.items[item];
-        if (command.kind == Kind::kWait)
-        {
-            tick += static_cast<uint32_t>(command.value.value / kOne);
-            continue;
-        }
-
-        commands.emplace_back(tick, command.kind, command.index, command.key, command.value.value, command.velocity);
-        if (command.kind == Kind::kJump || command.kind == Kind::kEnd)
-        {
-            break;
-        }
-    }
-
-    return commands;
-}
 
 // The commands of `commands` other than notes and the end, in their order.
 std::vector<Timed> SettingsOf(const std::vector<Timed>& commands)

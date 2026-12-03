@@ -21,6 +21,7 @@
 #include "agblib/quintet/commands.h"
 #include "agblib/quintet/instruments.h"
 #include "agblib/quintet/song.h"
+#include "agblib/sequence_export/agb/psg.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/agb/sf2.h"
 #include "agblib/sequence_export/quintet/convert.h"
@@ -611,7 +612,8 @@ Sequence QuintetRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion QuintetRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion QuintetRom::Converted(uint32_t sound,
+                                                          agblib::sequence_export::agb::ConvertSettings settings) const
 {
     const auto file = FileOf(static_cast<int>(sound));
     if (!file)
@@ -619,12 +621,15 @@ ntdlib::sequence_export::Conversion QuintetRom::ConvertToMidi(uint32_t sound, co
         throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
     }
 
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     agblib::sequence_export::quintet::SongFiles converted =
         agblib::sequence_export::quintet::ConvertSongFiles(rom, *file->first, file->second, settings);
 
     return AgbConversion(SoundName(sound), std::move(converted));
+}
+
+double QuintetRom::ReferenceGain() const
+{
+    return agblib::sequence_export::agb::ReferenceGain();
 }
 
 ntdlib::sequence_export::BankConversion QuintetRom::ConvertSamples(std::span<const int> numbers,

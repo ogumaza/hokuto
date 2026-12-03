@@ -7,8 +7,6 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <stdexcept>
-#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -26,80 +24,6 @@ namespace hokuto::song
 {
 namespace
 {
-
-// A time of nn::atk's effects in whole microseconds as the nanoseconds that its setter takes.
-int64_t Nanoseconds(float microseconds)
-{
-    return static_cast<int64_t>(microseconds) * 1000;
-}
-
-// nn::atk's channel mode for a mode from 0 to 3. The format keeps the mode within its choices.
-ntdlib::nx::atk::EffectBase::ChannelMode ChannelModeOf(float mode)
-{
-    return static_cast<ntdlib::nx::atk::EffectBase::ChannelMode>(static_cast<uint8_t>(mode));
-}
-
-// ntdlib's class for `effect`, set up as a game sets it up: the channel mode and the longest time, then each setter
-// with the effect's value, in the parameters' order. WarioWare: Move It! makes the same calls. Throws
-// std::invalid_argument when the effect has another number of parameters than its class takes: 8 for the delay and the
-// light limiter, 12 for the reverb.
-std::unique_ptr<ntdlib::nx::atk::EffectBase> MakeAtkEffect(const AtkEffect& effect)
-{
-    const std::vector<float>& p = effect.parameters;
-    const std::size_t count = effect.type == AtkEffect::Type::kReverb ? 12 : 8;
-    if (p.size() != count)
-    {
-        throw std::invalid_argument("An effect of nn::atk has " + std::to_string(p.size()) + " parameters, not " +
-                                    std::to_string(count) + ".");
-    }
-
-    switch (effect.type)
-    {
-    case AtkEffect::Type::kDelay:
-    {
-        auto delay = std::make_unique<ntdlib::nx::atk::EffectDelay>();
-        delay->SetChannelMode(ChannelModeOf(p[7]));
-        delay->SetDelayTimeMax(Nanoseconds(p[0]));
-        delay->SetDelayTime(Nanoseconds(p[1]));
-        delay->SetInGain(p[2]);
-        delay->SetFeedbackGain(p[3]);
-        delay->SetDryGain(p[4]);
-        delay->SetLowPassAmount(p[5]);
-        delay->SetChannelSpread(p[6]);
-        return delay;
-    }
-    case AtkEffect::Type::kLightLimiter:
-    {
-        auto limiter = std::make_unique<ntdlib::nx::atk::EffectLightLimiter>();
-        limiter->SetChannelMode(ChannelModeOf(p[7]));
-        limiter->SetLookAheadTimeMax(Nanoseconds(p[0]));
-        limiter->SetAttackTime(Nanoseconds(p[1]));
-        limiter->SetReleaseTime(Nanoseconds(p[2]));
-        limiter->SetLookAheadTime(Nanoseconds(p[3]));
-        limiter->SetThreshold(p[4]);
-        limiter->SetInputGain(p[5]);
-        limiter->SetOutputGain(p[6]);
-        return limiter;
-    }
-    case AtkEffect::Type::kReverb:
-        break;
-    }
-
-    auto reverb = std::make_unique<ntdlib::nx::atk::EffectReverb>();
-    reverb->SetChannelMode(ChannelModeOf(p[11]));
-    reverb->SetEarlyMode(static_cast<int>(p[0]));
-    reverb->SetEarlyGain(p[1]);
-    reverb->SetPredelayTime(Nanoseconds(p[2]));
-    reverb->SetLateMode(static_cast<int>(p[3]));
-    reverb->SetLateGain(p[4]);
-    reverb->SetDecayTime(Nanoseconds(p[5]));
-    reverb->SetHighFrequencyDecayRatio(p[6]);
-    reverb->SetColoration(p[7]);
-    reverb->SetReverbGain(p[8]);
-    reverb->SetOutGain(p[9]);
-    reverb->SetDryGain(p[10]);
-    return reverb;
-}
 
 // The Switch: ntdlib's model of nn::atk and the audio renderer, with the effects on its aux buses.
 struct Switch
@@ -125,7 +49,7 @@ struct Switch
                 }
                 else if (const auto* atk = std::get_if<AtkEffect>(&effect))
                 {
-                    model->engine->AppendEffect(static_cast<int>(bus), MakeAtkEffect(*atk));
+                    model->engine->AppendEffect(static_cast<int>(bus), console_model::MakeAtkEffect(*atk));
                 }
             }
         }
@@ -133,11 +57,23 @@ struct Switch
         return model;
     }
 
-    // The I3DL2 reverb's tail sounds on without a quiet gap. With only I3DL2 reverbs, the model ends once the engine
-    // has stopped and a frame has come out silent. nn::atk's effects ring as the Wii U's do (SwitchRingingFrames).
-    static int RingingFrames(const AuxEffects& effects)
+    // The engine says how long the effects ring (ntdlib::nx::atk::Engine::EffectsRinging), and the model counts no
+    // frames. With one of nn::atk's effects, they ring until the output has had no sound for a second and the longest
+    // delay of a bus. The I3DL2 reverb's tail sounds on without a quiet gap: with I3DL2 reverbs alone, the model ends
+    // once the engine has stopped and a frame has come out silent.
+    static int RingingFrames(const AuxEffects&)
     {
-        return SwitchRingingFrames(effects);
+        return 0;
+    }
+
+    static bool EngineRinging(const Model& model)
+    {
+        return model.engine->EffectsRinging();
+    }
+
+    static bool EndsWithinSilence(const AuxEffects& effects)
+    {
+        return HasAtkEffects(effects);
     }
 
     static std::span<const int16_t> Output(const Model& model)
@@ -213,10 +149,21 @@ struct WiiU
         return std::make_unique<Model>(archive, std::move(options));
     }
 
-    // A delay's echo can come back after a quiet gap. The model stays busy while an effect may still ring.
+    // A delay's echo can come back after a quiet gap. The model stays busy while an effect may still ring, and counts
+    // the frames itself.
     static int RingingFrames(const AuxEffects& effects)
     {
         return WiiURingingFrames(effects);
+    }
+
+    static bool EngineRinging(const Model&)
+    {
+        return false;
+    }
+
+    static bool EndsWithinSilence(const AuxEffects& effects)
+    {
+        return RingingFrames(effects) > 0;
     }
 
     static std::span<const int16_t> Output(const Model& model)
@@ -251,7 +198,8 @@ struct WiiU
 };
 
 // A console's model with ntdlib's engine. With an effect that may ring after a quiet gap, the model stays busy until
-// the output has had no sound (louder than ±8) for the console's RingingFrames.
+// the output has had no sound (louder than ±8) for the console's RingingFrames, or while the console's engine says
+// that the effects ring (EngineRinging). The output of such an effect ends within ±8 (EndsWithinSilence).
 template <class Console>
 class ModelOf final : public ConsoleModel
 {
@@ -259,7 +207,8 @@ public:
     ModelOf(const ntdlib::sar::SoundArchive& archive, const AuxEffects& effects, Mixing mixing)
         : model_(Console::Make(archive, effects, mixing)),
           ring_limit_(Console::RingingFrames(effects)),
-          quiet_frames_(ring_limit_)
+          quiet_frames_(ring_limit_),
+          silence_(Console::EndsWithinSilence(effects) ? xsflib::rip::kSilenceLevel : 0)
     {
     }
 
@@ -301,7 +250,7 @@ public:
 
     bool IsBusy() const override
     {
-        return model_->engine->IsBusy() || quiet_frames_ < ring_limit_;
+        return model_->engine->IsBusy() || quiet_frames_ < ring_limit_ || Console::EngineRinging(*model_);
     }
 
     void RunFrame() override
@@ -318,9 +267,7 @@ public:
     // within ±8. The 3DS's output ends the same way.
     bool Silent() const override
     {
-        const std::span<const int16_t> output = Console::Output(*model_);
-        const int level = ring_limit_ > 0 ? xsflib::rip::kSilenceLevel : 0;
-        return console_model::QuietWithin(output, level);
+        return console_model::QuietWithin(Console::Output(*model_), silence_);
     }
 
     void SetMixing(bool mixing) override
@@ -399,6 +346,7 @@ private:
     AuxVolumes bus_volumes_ = kFullVolumes;
     int ring_limit_;   // the quiet frames after which the effects have stopped ringing, or 0
     int quiet_frames_; // the frames since the output last had sound, up to ring_limit_
+    int silence_;      // the level within which a frame counts as silent: ±8 after an effect that may ring, or 0
 };
 
 // A change's frame (ChangeFrame) counts the model's frames.

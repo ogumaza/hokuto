@@ -499,6 +499,117 @@ void PlacePitchBend(MidiTrack& track, uint64_t tick, uint8_t data, uint8_t value
     track.Add(tick, Setting(Kind::kPitchBend, steps * (kOne / 128)));
 }
 
+std::vector<Placed> WithUnbentNotes(const std::vector<Placed>& placed, const UnbentNotes& unbent,
+                                    std::optional<uint64_t> loop_start, std::size_t& bent)
+{
+    // Whether a note of program `program` plays without the bend.
+    const auto unbent_note = [&unbent](int64_t program, const Command& note)
+    {
+        const auto found = unbent.find({static_cast<int>(program), int{note.key}});
+        const int64_t velocity = std::clamp<int64_t>(note.velocity / kOne, 0, 127);
+
+        return found != unbent.end() && found->second.test(static_cast<std::size_t>(velocity));
+    };
+    bool any_unbent = false;
+    int64_t program = 0;
+    for (const Placed& command : placed)
+    {
+        program = command.command.kind == Kind::kProgram ? command.command.value.value / kOne : program;
+        any_unbent = any_unbent || (command.command.kind == Kind::kNote && unbent_note(program, command.command));
+    }
+
+    const auto bends = [](const Placed& command)
+    {
+        return command.command.kind == Kind::kPitchBend && command.command.value.value != 0;
+    };
+    if (!any_unbent || std::ranges::none_of(placed, bends))
+    {
+        return placed;
+    }
+
+    // The bend that the MIDI file sets and the bend that the song plays. The note-offs of the notes that sound: the
+    // other notes, and those of `unbent` with whether a bend other than 0 has reached them.
+    int64_t wanted = 0;
+    int64_t played = 0;
+    std::vector<uint64_t> others;
+    std::vector<std::pair<uint64_t, bool>> fixed_notes;
+    const auto end_notes = [&](uint64_t tick)
+    {
+        std::erase_if(others, [tick](uint64_t off) { return off <= tick; });
+        for (const auto& [off, reached] : fixed_notes)
+        {
+            bent += (off <= tick && reached) ? 1 : 0;
+        }
+
+        std::erase_if(fixed_notes, [tick](const std::pair<uint64_t, bool>& note) { return note.first <= tick; });
+    };
+    const auto play_bend = [&](uint64_t tick, int64_t value)
+    {
+        played = value;
+        for (auto& [off, reached] : fixed_notes)
+        {
+            reached = reached || (value != 0 && off > tick);
+        }
+    };
+
+    // Walk the commands in order. `holding` holds the bend at 0, and `loop_set` says whether a bend since the loop's
+    // start sets the bend of its first note.
+    bool holding = false;
+    bool loop_set = false;
+    bool loop_reached = false;
+    std::vector<Placed> held;
+    program = 0;
+    for (const Placed& command : placed)
+    {
+        const uint64_t tick = command.tick;
+        end_notes(tick);
+        if (command.command.kind == Kind::kProgram)
+        {
+            program = command.command.value.value / kOne;
+        }
+        else if (command.command.kind == Kind::kPitchBend)
+        {
+            wanted = command.command.value.value;
+            if (holding)
+            {
+                continue;
+            }
+
+            play_bend(tick, wanted);
+            loop_set = loop_set || (loop_start && tick >= *loop_start);
+        }
+        else if (command.command.kind == Kind::kNote)
+        {
+            const bool fixed = unbent_note(program, command.command);
+            holding = fixed && others.empty();
+            const int64_t needed = holding ? 0 : wanted;
+            const bool first_of_loop = loop_start && tick >= *loop_start && !loop_reached;
+            loop_reached = loop_reached || first_of_loop;
+            if (needed != played || (first_of_loop && !loop_set))
+            {
+                held.push_back({tick, Setting(Kind::kPitchBend, needed), std::nullopt});
+                play_bend(tick, needed);
+            }
+
+            const uint64_t off = command.held ? UINT64_MAX : command.off.value_or(tick);
+            if (fixed)
+            {
+                fixed_notes.emplace_back(off, played != 0);
+            }
+            else
+            {
+                others.push_back(off);
+            }
+        }
+
+        held.push_back(command);
+    }
+
+    end_notes(UINT64_MAX);
+
+    return held;
+}
+
 } // namespace midi_songs_parts
 
 MidiDrums DrumNotesOf(std::span<const uint8_t> midi)

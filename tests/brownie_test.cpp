@@ -49,6 +49,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
 
@@ -542,6 +543,28 @@ void TestClockFollowsArrangement()
     XSFLIB_CHECK(long_runs > 0);
 }
 
+// A cart whose sound 1 plays a held sine on sample channel 8: key 36 plays sample 0 at the mixer's rate, for 192
+// frames (length byte 8F), with the envelope that holds level FF, the most volume (F2 FF) and the sides of EA `pan`.
+// The sine of amplitude 100 takes the place of sample 0, over its 64 points.
+std::vector<uint8_t> HeldNoteCart(uint8_t pan)
+{
+    cart::Cart image(true, agblib::brownie::Revision::kSwordOfMana);
+    image.PutBytes(cart::kSamples, hokuto::testing::SineBytes(100, 64));
+    image.Sound(
+        1, {{8, {0xE1, 0, 0xEA, pan, 0xF0, static_cast<uint8_t>(cart::kSampleHold), 0xF2, 0xFF, 0x8F, 36, 0xFF}, {}}});
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note on both sides at full level and of one on the left alone (CheckLevels).
+void TestLevels()
+{
+    for (const std::vector<uint8_t>& bytes : {HeldNoteCart(0xFF), HeldNoteCart(0xF0)})
+    {
+        hokuto::testing::CheckLevels(bytes, 1);
+    }
+}
+
 } // namespace
 
 int main()
@@ -561,5 +584,6 @@ int main()
                                         TestTracks();
                                         TestRepeatRemoval();
                                         TestExports();
+                                        TestLevels();
                                     });
 }

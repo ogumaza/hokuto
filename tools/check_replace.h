@@ -52,6 +52,7 @@
 #include "seqlib/wav.h"
 #include "xsflib/binary.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "audio/resampler.h"

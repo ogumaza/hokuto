@@ -436,8 +436,8 @@ std::string JoinCheck(const format::File& added, const Choice& choice, std::span
         totals.join_refused++;
         return {};
     }
-    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-    totals.join_slowest = std::max(totals.join_slowest, took.count());
+    const double took = xsflib::SecondsSince(start);
+    totals.join_slowest = std::max(totals.join_slowest, took);
     totals.join_items++;
 
     const std::string problem = JoinProblem(added, joined, chosen, items, before, totals);

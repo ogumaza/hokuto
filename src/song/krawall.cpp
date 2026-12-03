@@ -26,7 +26,12 @@
 #include "agblib/sequence_export/krawall/convert.h"
 #include "agblib/sequence_export/krawall/soundfont.h"
 #include "ntdlib/commands/units.h"
+#include "ntdlib/krawall/commands.h"
+#include "ntdlib/krawall/instruments.h"
+#include "ntdlib/krawall/module.h"
 #include "ntdlib/sequence_export/convert.h"
+#include "ntdlib/sequence_export/krawall/soundfont.h"
+#include "ntdlib/sequence_export/steps/channel_writer.h"
 #include "xsflib/binary.h"
 
 #include "format/krawall.h"
@@ -46,8 +51,8 @@ using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 
 // The row's note of C-4, from 1 for C-0, and the Key Editor's key of a sample's C-4 at its rate.
-constexpr int kRootRowNote = static_cast<int>(agblib::sequence_export::krawall::kRootNote) + 1;
-constexpr int kRootKey = agblib::sequence_export::krawall::kRootKey;
+constexpr int kRootRowNote = static_cast<int>(ntdlib::sequence_export::krawall::kRootNote) + 1;
+constexpr int kRootKey = ntdlib::sequence_export::krawall::kRootKey;
 
 // The rules of Krawall's builds.
 class KrawallDriverRules final : public DriverRules
@@ -66,7 +71,7 @@ public:
 
     std::vector<uint32_t> ItemOffsets(const ntdlib::commands::Sequence& sequence) const override
     {
-        return krawall::ItemOffsets(sequence, {.wide = revision_ != 0});
+        return ntdlib::krawall::ItemOffsets(sequence, {.wide = revision_ != 0});
     }
 
     ntdlib::commands::Sequence Alone(const ntdlib::commands::Command& item) const override
@@ -76,7 +81,7 @@ public:
 
     ntdlib::commands::Scale ScaleOf(Kind kind) const override
     {
-        return krawall::ScaleOf(kind);
+        return ntdlib::krawall::ScaleOf(kind);
     }
 
     // A note has no velocity: the Key Editor shows each note at 127.
@@ -337,7 +342,7 @@ std::optional<krawall::ModuleInfo> ModuleOf(const KrawallRom& rom, uint32_t soun
     }
 
     krawall::ModuleInfo module;
-    if (!krawall::ReadModule(rom.ModulesRom(), rom.info.build, rom.info.songs[sound].module, module))
+    if (!ntdlib::krawall::ReadModule(rom.ModulesRom().View(), rom.info.build, rom.info.songs[sound].module, module))
     {
         return std::nullopt;
     }
@@ -352,7 +357,7 @@ std::set<uint16_t> InstrumentsOf(const KrawallRom& rom, uint32_t sound)
     try
     {
         const krawall::Decoded decoded = krawall::DecodeRomSequence(
-            rom.ModulesRom(), rom.info, krawall::SequenceOfSong(rom.info, static_cast<int>(sound)));
+            rom.ModulesRom(), rom.info, ntdlib::krawall::SequenceOfSong(rom.info, static_cast<int>(sound)));
         for (const Command& command : decoded.sequence.items)
         {
             if ((command.kind == Kind::kNote || command.kind == Kind::kNoteOff) && command.sample.value_or(0) != 0)
@@ -387,7 +392,7 @@ std::set<int> SamplesOf(const KrawallRom& rom, uint32_t sound)
     {
         const std::optional<krawall::Instrument> read =
             krawall::ReadInstrument(rom.ModulesRom(), rom.info, *module, instrument);
-        for (const krawall::Region& region : read ? read->regions : std::vector<krawall::Region>())
+        for (const ntdlib::krawall::Region& region : read ? read->regions : std::vector<ntdlib::krawall::Region>())
         {
             if (region.sample >= 0 && krawall::ReadSample(rom.ModulesRom(), rom.info, region.sample))
             {
@@ -427,7 +432,7 @@ DriverAudition Audition(uint32_t sound, uint16_t instrument, int note)
     }
 
     audition.note.kind = Kind::kNote;
-    audition.note.key = static_cast<uint8_t>(std::clamp(note, 1, krawall::kInstrumentNotes));
+    audition.note.key = static_cast<uint8_t>(std::clamp(note, 1, ntdlib::krawall::kInstrumentNotes));
     audition.note.velocity = 127 * kOne;
 
     return audition;
@@ -453,7 +458,7 @@ const KrawallRom* KrawallOf(const DriverRom* rom)
 
 const agblib::agb::Rom& KrawallRom::ModulesRom() const
 {
-    return info.unpacked ? *info.unpacked : rom;
+    return krawall::ModulesRom(rom, info);
 }
 
 std::optional<int> KrawallRom::SampleOf(uint32_t sound, uint16_t instrument, uint8_t note) const
@@ -476,7 +481,7 @@ std::optional<int> KrawallRom::SampleOf(uint32_t sound, uint16_t instrument, uin
 
 const DriverRules& KrawallRom::Rules() const
 {
-    return KrawallRules(krawall::TraitsOf(info).wide ? 1 : 0);
+    return KrawallRules(ntdlib::krawall::TraitsOf(info.build).wide ? 1 : 0);
 }
 
 std::span<const uint8_t> KrawallRom::Bytes() const
@@ -519,7 +524,8 @@ SoundFields KrawallRom::FieldsOf(uint32_t sound) const
         return fields;
     }
 
-    fields.sequence = uint64_t{info.songs[sound].module} + krawall::ModulePatterns(info.build) - agblib::agb::kRomBase;
+    fields.sequence =
+        uint64_t{info.songs[sound].module} + ntdlib::krawall::ModulePatterns(info.build) - agblib::agb::kRomBase;
 
     return fields;
 }
@@ -544,7 +550,8 @@ std::string KrawallRom::SampleName(int sample) const
 
 double KrawallRom::SampleRate(int sample) const
 {
-    return agblib::sequence_export::krawall::SampleRate(ModulesRom(), info, song::SampleOf(*this, sample).header);
+    return ntdlib::sequence_export::krawall::SampleRate(ModulesRom().View(), info,
+                                                        song::SampleOf(*this, sample).header);
 }
 
 std::vector<uint8_t> KrawallRom::SampleWav(int sample) const
@@ -584,26 +591,30 @@ Sequence KrawallRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion KrawallRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion KrawallRom::Converted(uint32_t sound,
+                                                          agblib::sequence_export::agb::ConvertSettings settings) const
 {
     if (sound >= SoundCount())
     {
         throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
     }
 
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     agblib::sequence_export::krawall::SongFiles converted =
         agblib::sequence_export::krawall::ConvertSongFiles(ModulesRom(), info, static_cast<int>(sound), settings);
 
     return AgbConversion(SoundName(sound), std::move(converted));
 }
 
+double KrawallRom::ReferenceGain() const
+{
+    return ntdlib::sequence_export::steps::ReferenceGain();
+}
+
 ntdlib::sequence_export::BankConversion KrawallRom::ConvertSamples(std::span<const int> numbers,
                                                                    const std::string& program) const
 {
     // The converter's set numbers its programs in the order that they come. Each gets the number of the sample here.
-    agblib::sequence_export::krawall::InstrumentSet set;
+    ntdlib::sequence_export::krawall::InstrumentSet set;
     ntdlib::sequence_export::BankConversion conversion;
     std::map<int, int> numbered;
     for (const int sample : numbers)
@@ -619,7 +630,7 @@ ntdlib::sequence_export::BankConversion KrawallRom::ConvertSamples(std::span<con
         }
     }
 
-    agblib::sequence_export::agb::Sf2File file = set.Build(ModulesRom(), info);
+    agblib::sequence_export::agb::Sf2File file = agblib::sequence_export::krawall::SoundFontOf(set, ModulesRom(), info);
     for (auto& preset : file.presets)
     {
         const auto found = numbered.find(preset.bank * 128 + preset.program);
@@ -656,7 +667,8 @@ DriverAudition KrawallRom::SampleAudition(int sample, int key, int) const
         {
             const std::optional<krawall::Instrument> found =
                 krawall::ReadInstrument(ModulesRom(), info, *module, instrument);
-            for (const krawall::Region& region : found ? found->regions : std::vector<krawall::Region>())
+            for (const ntdlib::krawall::Region& region :
+                 found ? found->regions : std::vector<ntdlib::krawall::Region>())
             {
                 if (region.sample != sample)
                 {
@@ -731,7 +743,7 @@ std::shared_ptr<const DriverRom> KrawallRom::AuditionRom(const DriverAudition& a
     {
         throw std::invalid_argument("The note names no piece of the ROM.");
     }
-    if (audition.note.key < 1 || audition.note.key > krawall::kInstrumentNotes)
+    if (audition.note.key < 1 || audition.note.key > ntdlib::krawall::kInstrumentNotes)
     {
         throw std::invalid_argument("Krawall can't play this key.");
     }

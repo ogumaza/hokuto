@@ -8,7 +8,7 @@
 // The expected ticks, keys and programs come from the modules' rows, worked out by hand by the rules of the player and
 // of ntdlib's conversion. The test modules are S3M modules: a row's instrument n plays sample n - 1 of the game's
 // table. They play at speed 3, the ticks of a row. At the module's one speed, the conversion maps each tick of the
-// player to one MIDI tick (agblib/sequence_export/krawall/performance.h). A row therefore lasts 3 ticks. A note from 1
+// player to one MIDI tick (ntdlib/sequence_export/krawall/performance.h). A row therefore lasts 3 ticks. A note from 1
 // for C-0 plays MIDI key 11 more, with the sample's relative note of 0: C-4, note 49, plays key 60.
 //
 // agblib's ArchivePlayer, run directly, makes the reference output. The model's output has to match it sample for
@@ -20,11 +20,11 @@
 // module's rows: see TwoSpeedImage.
 //
 // The expected notes and ticks of the edits of removals and moves come from the rules of the player in ntdlib's model
-// (Player::PlayEntry, Player::Effect and Player::SetPos in agblib/src/krawall/player.cpp), worked out by hand for each
-// module's rows. A note delay plays the channel's note at its tick, with or without a note in its entry. In a module
-// without instruments (S3M), a row's instrument sets the channel's sample and volume, and a note without one uses
-// them. In a module with instruments (XM), an instrument takes effect only with a note, and a note without one plays
-// the channel's instrument. XmImage returns a module with instruments.
+// (Player::PlayEntry and Player::Effect in ntdlib/src/krawall/, and Player::SetPos in agblib/src/krawall/player.cpp),
+// worked out by hand for each module's rows. A note delay plays the channel's note at its tick, with or without a note
+// in its entry. In a module without instruments (S3M), a row's instrument sets the channel's sample and volume, and a
+// note without one uses them. In a module with instruments (XM), an instrument takes effect only with a note, and a
+// note without one plays the channel's instrument. XmImage returns a module with instruments.
 
 #include "song/krawall.h"
 
@@ -51,9 +51,14 @@
 #include "agblib/sequence_export/krawall/convert.h"
 #include "agblib/testing/krawall_cart.h"
 #include "ntdlib/commands/sequence.h"
+#include "ntdlib/krawall/commands.h"
+#include "ntdlib/krawall/effects.h"
+#include "ntdlib/krawall/instruments.h"
+#include "ntdlib/krawall/module.h"
 #include "ntdlib/sequence_export/convert.h"
-#include "seqlib/wav.h"
+#include "ntdlib/testing/krawall_files.h"
 #include "xsflib/testing/check.h"
+#include "xsflib/wav.h"
 
 #include "driver_test_support.h"
 #include "edit/bytecode.h"
@@ -67,6 +72,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/archive.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
@@ -78,6 +84,7 @@ namespace format = hokuto::format;
 namespace song = hokuto::song;
 namespace edit = hokuto::edit;
 namespace cart = agblib::testing::krawall_cart;
+namespace krawall_files = ntdlib::testing::krawall_files;
 using format::File;
 using hokuto::testing::ClockDrift;
 using hokuto::testing::ClockRun;
@@ -103,7 +110,7 @@ using xsflib::testing::ErrorOf;
 constexpr uint32_t kRomBase = agblib::agb::kRomBase;
 
 // A row's ticks.
-constexpr uint32_t kRowTicks = cart::kSpeed;
+constexpr uint32_t kRowTicks = krawall_files::kSpeed;
 
 // Piece 0, a module of 2 channels and 8 rows:
 //
@@ -120,7 +127,7 @@ std::vector<uint8_t> Image()
                  {{.row = 0, .channel = 0, .note = 49, .instrument = 1},
                   {.row = 2, .channel = 1, .note = 53, .instrument = 2},
                   {.row = 4, .channel = 0, .note = 51, .instrument = 1},
-                  {.row = 6, .channel = 0, .note = agblib::krawall::kNoteOff}});
+                  {.row = 6, .channel = 0, .note = ntdlib::krawall::kNoteOff}});
     image.Module(1, 4, {{.row = 0, .channel = 0, .note = 49, .instrument = 3}});
 
     return RomBytes(image.ToRom());
@@ -139,8 +146,8 @@ std::vector<uint8_t> TwoSpeedImage()
 {
     cart::Cart image;
     image.Module(1, 8,
-                 {{.row = 0, .channel = 0, .note = 49, .instrument = 1, .effect = cart::kSetSpeed, .op = 3},
-                  {.row = 6, .channel = 0, .effect = cart::kSetSpeed, .op = 2}});
+                 {{.row = 0, .channel = 0, .note = 49, .instrument = 1, .effect = krawall_files::kSetSpeed, .op = 3},
+                  {.row = 6, .channel = 0, .effect = krawall_files::kSetSpeed, .op = 2}});
 
     return RomBytes(image.ToRom());
 }
@@ -166,7 +173,7 @@ std::vector<uint8_t> DelayImage()
                   {.row = 2, .channel = 0, .note = 53, .instrument = 1, .effect = kNoteDelay, .op = 1},
                   {.row = 3, .channel = 0, .effect = kNoteDelay, .op = 1},
                   {.row = 5, .channel = 0, .note = 51, .instrument = 1},
-                  {.row = 7, .channel = 0, .note = agblib::krawall::kNoteOff}});
+                  {.row = 7, .channel = 0, .note = ntdlib::krawall::kNoteOff}});
     return RomBytes(image.ToRom());
 }
 
@@ -187,7 +194,7 @@ std::vector<cart::Cell> SlideRows(cart::Cell second)
             {.row = 3, .channel = 0, .note = 54, .effect = kPortaNote, .op = 0x10},
             {.row = 4, .channel = 0, .effect = kNoteDelay, .op = 1},
             {.row = 6, .channel = 0, .note = 51, .instrument = 1},
-            {.row = 7, .channel = 0, .note = agblib::krawall::kNoteOff}};
+            {.row = 7, .channel = 0, .note = ntdlib::krawall::kNoteOff}};
 }
 
 // A module of 1 channel and 8 rows whose third note has no instrument:
@@ -201,7 +208,7 @@ std::vector<cart::Cell> InstrumentRows(int second, int fourth, int effect = -1, 
     return {{.row = 0, .channel = 0, .note = 49, .instrument = 1},
             {.row = 2, .channel = 0, .note = 53, .instrument = second, .effect = effect, .op = op},
             {.row = 4, .channel = 0, .note = 51, .instrument = fourth},
-            {.row = 6, .channel = 0, .note = agblib::krawall::kNoteOff}};
+            {.row = 6, .channel = 0, .note = ntdlib::krawall::kNoteOff}};
 }
 
 std::vector<uint8_t> InstrumentImage(const std::vector<cart::Cell>& cells)
@@ -217,12 +224,12 @@ std::vector<uint8_t> XmImage(const std::vector<cart::Pattern>& patterns)
 {
     cart::Cart image;
     const uint32_t header = image.Module(1, patterns);
-    image.Put8(header + agblib::krawall::kModuleFlags, 1);
+    image.Put8(header + ntdlib::krawall::kModuleFlags, 1);
     for (uint32_t instrument = 0; instrument < 2; instrument++)
     {
-        const uint32_t at = kRomBase + 0x2400 + agblib::krawall::kInstrumentSize * instrument;
+        const uint32_t at = kRomBase + 0x2400 + ntdlib::krawall::kInstrumentSize * instrument;
         image.Put32(cart::kInstrumentTable + 4 * instrument, at);
-        for (uint32_t note = 0; note < agblib::krawall::kInstrumentNotes; note++)
+        for (uint32_t note = 0; note < ntdlib::krawall::kInstrumentNotes; note++)
         {
             image.Put16(at + 2 * note, static_cast<uint16_t>(instrument));
         }
@@ -239,8 +246,8 @@ constexpr uint32_t kSpeedsRows[8] = {0, 3, 6, 9, 12, 15, 18, 24};
 std::vector<uint8_t> SpeedsImage(int volume_row = 3)
 {
     std::vector<cart::Cell> cells = {
-        {.row = 0, .channel = 0, .note = 49, .instrument = 1, .effect = cart::kSetSpeed, .op = 3},
-        {.row = 6, .channel = 0, .volume = 0x20, .effect = cart::kSetSpeed, .op = 6}};
+        {.row = 0, .channel = 0, .note = 49, .instrument = 1, .effect = krawall_files::kSetSpeed, .op = 3},
+        {.row = 6, .channel = 0, .volume = 0x20, .effect = krawall_files::kSetSpeed, .op = 6}};
     if (volume_row == 0)
     {
         cells[0].volume = 0x30;
@@ -338,20 +345,20 @@ void TestRead()
     XSFLIB_CHECK(rom->Samples() == (std::vector<int>{0, 1, 2}));
     XSFLIB_CHECK(rom->SamplesOfSound(0) == (std::vector<int>{0, 1}));
     XSFLIB_CHECK(rom->SamplesOfSound(1) == (std::vector<int>{2}));
-    XSFLIB_CHECK(rom->ShapeOf(0).length == cart::kForwardPoints);
-    XSFLIB_CHECK(rom->ShapeOf(0).loop_start == cart::kForwardPoints - cart::kForwardLoop);
+    XSFLIB_CHECK(rom->ShapeOf(0).length == krawall_files::kForwardPoints);
+    XSFLIB_CHECK(rom->ShapeOf(0).loop_start == krawall_files::kForwardPoints - krawall_files::kForwardLoop);
     XSFLIB_CHECK(!rom->ShapeOf(1).loop_start);
-    XSFLIB_CHECK(static_cast<uint32_t>(rom->SampleRate(1)) == cart::kC4Rate);
+    XSFLIB_CHECK(static_cast<uint32_t>(rom->SampleRate(1)) == krawall_files::kC4Rate);
 
     // A sample's WAV file loops as ShapeOf says. A loop back and forth becomes a forward loop over its points.
-    const seqlib::WavContents forward = seqlib::ReadWav(rom->SampleWav(0));
-    SEQLIB_REQUIRE(forward.pcm.channels.size() == 1 && forward.pcm.channels[0].size() == cart::kForwardPoints);
-    XSFLIB_CHECK(forward.pcm.loop && forward.pcm.loop_start == cart::kForwardPoints - cart::kForwardLoop &&
-                 forward.pcm.loop_end == cart::kForwardPoints);
-    XSFLIB_CHECK(!seqlib::ReadWav(rom->SampleWav(1)).pcm.loop);
-    const seqlib::WavContents both_ways = seqlib::ReadWav(rom->SampleWav(2));
-    XSFLIB_CHECK(both_ways.pcm.loop && both_ways.pcm.loop_start == cart::kBidiPoints - cart::kBidiLoop &&
-                 both_ways.pcm.loop_end == cart::kBidiPoints);
+    const xsflib::WavContents forward = xsflib::ReadWav(rom->SampleWav(0));
+    SEQLIB_REQUIRE(forward.channels.size() == 1 && forward.channels[0].size() == krawall_files::kForwardPoints);
+    XSFLIB_CHECK(forward.loop && forward.loop_start == krawall_files::kForwardPoints - krawall_files::kForwardLoop &&
+                 forward.loop_end == krawall_files::kForwardPoints);
+    XSFLIB_CHECK(!xsflib::ReadWav(rom->SampleWav(1)).loop);
+    const xsflib::WavContents both_ways = xsflib::ReadWav(rom->SampleWav(2));
+    XSFLIB_CHECK(both_ways.loop && both_ways.loop_start == krawall_files::kBidiPoints - krawall_files::kBidiLoop &&
+                 both_ways.loop_end == krawall_files::kBidiPoints);
 
     // In the modified build, a sample's WAV file gets its points from the unpacked copy of the ROM. The copy here
     // contains silence (0x80) in each point of sample 1.
@@ -364,12 +371,12 @@ void TestRead()
     unpacked->Assign(std::move(silenced));
     KrawallRom modified = *rom;
     modified.info.unpacked = unpacked;
-    const auto silent = [](const seqlib::WavContents& wav)
+    const auto silent = [](const xsflib::WavContents& wav)
     {
-        return std::ranges::all_of(wav.pcm.channels[0], [](int16_t point) { return point == 0; });
+        return std::ranges::all_of(wav.channels[0], [](int16_t point) { return point == 0; });
     };
-    XSFLIB_CHECK(!silent(seqlib::ReadWav(rom->SampleWav(1))));
-    XSFLIB_CHECK(silent(seqlib::ReadWav(modified.SampleWav(1))));
+    XSFLIB_CHECK(!silent(xsflib::ReadWav(rom->SampleWav(1))));
+    XSFLIB_CHECK(silent(xsflib::ReadWav(modified.SampleWav(1))));
 
     const Sequence piece0 = rom->ReadSequence(0);
     XSFLIB_CHECK(StartsOf(piece0, 0) == (std::vector<uint32_t>{0, 4 * kRowTicks}));
@@ -455,7 +462,8 @@ void TestTicks()
         frames++;
     }
     const double frame_seconds = static_cast<double>(model.FrameSamples()) / model.SampleRate();
-    const double pass_seconds = static_cast<double>(kTwoSpeedPlayerPass * cart::kTickSamples) / rom->info.mix_rate;
+    const double pass_seconds =
+        static_cast<double>(kTwoSpeedPlayerPass * krawall_files::kTickSamples) / rom->info.mix_rate;
     XSFLIB_CHECK(model.After() >= kTwoSpeedPass);
     XSFLIB_CHECK(std::abs(static_cast<double>(frames) * frame_seconds - pass_seconds) <= 2.0 * frame_seconds);
 }
@@ -584,7 +592,7 @@ void TestSlideRemovals()
         .command = track.notes.at(1).command, .stretch = track.stretches.at(2), .remove = true};
     const File without = edit::EditNotes(file, sequence, std::span(&removed, 1)).file;
     XSFLIB_CHECK(StartsOf(ReadOf(without, 0), 0) == (std::vector<uint32_t>{0, 6 * kRowTicks}));
-    std::vector<cart::Cell> expected = SlideRows({.row = 2, .channel = 0, .note = agblib::krawall::kNoteOff});
+    std::vector<cart::Cell> expected = SlideRows({.row = 2, .channel = 0, .note = ntdlib::krawall::kNoteOff});
     expected.erase(expected.begin() + 3);
     const std::vector<int16_t> played = Rendered(format::ExportArchive(without));
     XSFLIB_CHECK(HasSound(std::span<const int16_t>(played)));
@@ -609,7 +617,7 @@ void TestRemovedInstruments()
     XSFLIB_CHECK(TrackOf(without_piece, 0)->notes.at(1).program == 1);
 
     std::vector<cart::Cell> expected = InstrumentRows(2, 2);
-    expected[1] = {.row = 2, .channel = 0, .note = agblib::krawall::kNoteOff};
+    expected[1] = {.row = 2, .channel = 0, .note = ntdlib::krawall::kNoteOff};
     const std::vector<int16_t> played = Rendered(format::ExportArchive(without));
     XSFLIB_CHECK(HasSound(std::span<const int16_t>(played)));
     XSFLIB_CHECK(played == Rendered(InstrumentImage(expected)));
@@ -663,7 +671,7 @@ void TestRemovedXmInstruments()
                                      [](const ntdlib::commands::Command& command)
                                      {
                                          return command.kind == Kind::kOther &&
-                                                command.encoding.opcode == agblib::krawall::kEffectOpcode + kRetrig;
+                                                command.encoding.opcode == ntdlib::krawall::kEffectOpcode + kRetrig;
                                      });
     };
     for (const bool xm : {true, false})
@@ -835,6 +843,45 @@ void TestClockFollowsArrangement()
     XSFLIB_CHECK(long_runs > 0);
 }
 
+// A cart whose module plays a held sine on channel 0: note 49 (C-4) of instrument 1 at volume 64, the loudest, with the
+// pan effect's argument `pan` (0x40 for the centre), for a pattern of 40 rows, 2.4 s. The sine of amplitude 100 takes
+// the place of sample 0: 128 points, two cycles, with a forward loop over the last 64, at 8,363 Hz at C-4.
+std::vector<uint8_t> HeldNoteCart(int pan)
+{
+    cart::Cart image;
+    const uint32_t at = cart::kSampleData;
+    image.Put32(at, 64);
+    image.Put32(at + 4, at + 0x12 + 128);
+    image.Put32(at + 8, 8363);
+    image.Put8(at + 0xE, 64);
+    image.Put8(at + 0x10, 1);
+    const std::vector<uint8_t> sine = hokuto::testing::SineBytes(100, 64);
+    for (uint32_t i = 0; i < 128; i++)
+    {
+        image.Put8(at + 0x12 + i, static_cast<uint8_t>(sine[i % 64] ^ 0x80));
+    }
+
+    image.Module(1, 40,
+                 {cart::Cell{.row = 0,
+                             .channel = 0,
+                             .note = 49,
+                             .instrument = 1,
+                             .volume = 0x10 + 64,
+                             .effect = ntdlib::krawall::kPan,
+                             .op = pan}});
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note in the centre and of one on the left alone (CheckLevels).
+void TestLevels()
+{
+    for (const std::vector<uint8_t>& bytes : {HeldNoteCart(0x40), HeldNoteCart(0x00)})
+    {
+        hokuto::testing::CheckLevels(bytes, 0);
+    }
+}
+
 } // namespace
 
 int main()
@@ -856,5 +903,6 @@ int main()
                                         TestSettingMoves();
                                         TestTracks();
                                         TestExports();
+                                        TestLevels();
                                     });
 }

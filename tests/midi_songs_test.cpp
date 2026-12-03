@@ -60,14 +60,13 @@ namespace sar = ntdlib::sar;
 using hokuto::edit::MidiSong;
 using hokuto::edit::SongOfMidi;
 using hokuto::testing::OfKind;
+using hokuto::testing::Timed;
+using hokuto::testing::TrackAt;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Sequence;
 using xsflib::testing::ErrorOf;
-
-// A command of a track at its tick: its kind, its index, its key, its value and its velocity.
-using Timed = std::tuple<uint32_t, Kind, uint8_t, uint8_t, int64_t, int64_t>;
 
 // The item of each label of `sequence`, by the label's name.
 std::map<std::string, uint32_t> LabelsOf(const Sequence& sequence)
@@ -79,38 +78,6 @@ std::map<std::string, uint32_t> LabelsOf(const Sequence& sequence)
     }
 
     return labels;
-}
-
-// The commands of the track that starts at label `label` of `sequence`, a song laid out without subroutines, at their
-// ticks, up to the track's jump or end. A wait moves the tick and yields no command. The jump comes last, at its tick.
-std::vector<Timed> TrackAt(const Sequence& sequence, const std::string& label)
-{
-    std::vector<Timed> commands;
-    uint32_t item = 0;
-    for (const auto& known : sequence.labels)
-    {
-        if (known.name == label)
-        {
-            item = known.item;
-        }
-    }
-    uint32_t tick = 0;
-    for (; item < sequence.items.size(); ++item)
-    {
-        const Command& command = sequence.items[item];
-        if (command.kind == Kind::kWait)
-        {
-            tick += static_cast<uint32_t>(command.value.value / kOne);
-            continue;
-        }
-        commands.emplace_back(tick, command.kind, command.index, command.key, command.value.value, command.velocity);
-        if (command.kind == Kind::kJump || command.kind == Kind::kEnd)
-        {
-            break;
-        }
-    }
-
-    return commands;
 }
 
 // A MIDI file at 480 ticks a quarter note and 120 beats a minute. Its first track contains the tempo, a time signature
@@ -579,6 +546,50 @@ void TestStopsSounds()
                  left_out.warnings.end());
 }
 
+// A MIDI file at 480 ticks a quarter note with two notes at tick 0, one at 480 and one at 960, each of an eighth note.
+// MidiOptions::cuts stops the two notes at tick 0 at MIDI tick 480, and the note at 960 at its note-off. A track's
+// release of 0 to 127 replaces the region's at a note's start, 127 falls to silence in a millisecond, and 255 gives the
+// region's release back (ntdlib's SequenceTrack::NoteOn, CurveAdshr::CalcRelease and the consoles' ReplacesEnvelope).
+// The notes at tick 0 have to last to the song's tick 48, after a release command of 127, and one of 255 has to follow
+// the second of them. The note at 480 keeps the region's release. The note at 960 lasts to its note-off, between a
+// release of 127 and one of 255.
+void TestCuts()
+{
+    midi::FileBuilder file(480);
+    midi::TrackBuilder& track = file.AddTrack();
+    track.NoteOn(0, 0, 60, 100);
+    track.NoteOn(0, 0, 64, 100);
+    track.NoteOff(240, 0, 60);
+    track.NoteOff(240, 0, 64);
+    track.NoteOn(480, 0, 62, 100);
+    track.NoteOff(720, 0, 62);
+    track.NoteOn(960, 0, 65, 100);
+    track.NoteOff(1200, 0, 65);
+    track.SetEnd(1440);
+    const std::map<hokuto::edit::MidiNote, uint64_t> cuts = {
+        {{0, 0, 60}, 480}, {{0, 0, 64}, 480}, {{0, 960, 65}, 1200}};
+
+    const MidiSong song = SongOfMidi(file.Encode(), "cuts", {.cuts = &cuts});
+
+    std::vector<Timed> commands;
+    for (const Timed& command : TrackAt(song.timeline, "SMF_cuts_Track_0"))
+    {
+        if (std::get<1>(command) == Kind::kNote || std::get<1>(command) == Kind::kRelease)
+        {
+            commands.push_back(command);
+        }
+    }
+
+    XSFLIB_CHECK(commands == (std::vector<Timed>{{0, Kind::kRelease, 0, 0, 127 * kOne, 0},
+                                                 {0, Kind::kNote, 0, 60, 48 * kOne, 100 * kOne},
+                                                 {0, Kind::kNote, 0, 64, 48 * kOne, 100 * kOne},
+                                                 {0, Kind::kRelease, 0, 0, 255 * kOne, 0},
+                                                 {48, Kind::kNote, 0, 62, 24 * kOne, 100 * kOne},
+                                                 {96, Kind::kRelease, 0, 0, 127 * kOne, 0},
+                                                 {96, Kind::kNote, 0, 65, 24 * kOne, 100 * kOne},
+                                                 {96, Kind::kRelease, 0, 0, 255 * kOne, 0}}));
+}
+
 // A MIDI file that can't be read is refused with seqlib's reason as a sentence. A file without notes, a loop end that
 // doesn't come after the loop start, events for more than 16 tracks and SMPTE time are refused, each with its message.
 void TestRefusals()
@@ -861,6 +872,7 @@ int main()
                                         TestLayers();
                                         TestNonRegistered();
                                         TestStopsSounds();
+                                        TestCuts();
                                         TestRefusals();
                                         TestBank(sar::Flavor::kCafe);
                                         TestBank(sar::Flavor::kNx);

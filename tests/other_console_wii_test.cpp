@@ -6,7 +6,8 @@
 // song's notes on the Wii as before, and ntdlib has to decode the bank's waves as before. The file has to come back
 // from both forms. A song that plays both of its banks goes to the Wii with them as one bank, and the Wii has to play
 // each note with its instrument there. A bank whose waves don't fit in the memory of the Wii's model takes only the
-// instruments that the notes select.
+// instruments that the notes select. A region above volume 127 of a program that the sound selects gives a warning
+// where a note at full velocity passes full level.
 
 #include "other_console_fixtures.h"
 
@@ -623,6 +624,38 @@ void TestWiiTrim(sar::Flavor from)
     }
 }
 
+// `file` with sound `sound` at volume `volume`.
+File WithSoundVolume(const File& file, uint32_t sound, uint32_t volume)
+{
+    return hokuto::edit::ChangeSound(file, sound, {.value = hokuto::edit::SoundValue::kVolume, .to = volume});
+}
+
+// A region above volume 127 of a sound of the Wii U on the Wii. The song of kOneProgramBytecode plays program 1 of bank
+// A at the sound volume 90. The song of kTwoProgramsBytecode also plays program 0 of bank B, which the Wii's bank holds
+// at program 2. The warning gives the loss of a note at velocity 127 on a full-volume track, with the sound volume at
+// most 127 (RegionVolumeWarning). A sound whose volume brings that note to full level or below, and a loud region of a
+// program that the sound doesn't select, give no warning.
+void TestWiiRegionVolumes(sar::Flavor from)
+{
+    const File loud = TestFile(from, kOneProgramBytecode, 8, {{{0, 1}, 200}});
+    const File loud_slot = TestFile(from, kTwoProgramsBytecode, 15, {{{1, 0}, 200}});
+    const File unselected = WithSoundVolume(TestFile(from, kOneProgramBytecode, 8, {{{0, 0}, 200}}), kSong, 127);
+    const File unselected_slot = WithSoundVolume(TestFile(from, kTwoProgramsBytecode, 15, {{{0, 0}, 200}}), kSong, 127);
+
+    const auto warnings = [](const File& file)
+    {
+        return hokuto::edit::ForWii(file, kSong).warnings;
+    };
+
+    XSFLIB_CHECK(Holds(warnings(loud), RegionVolumeWarning(200, 90)));
+    XSFLIB_CHECK(Holds(warnings(WithSoundVolume(loud, kSong, 110)), RegionVolumeWarning(200, 110)));
+    XSFLIB_CHECK(Holds(warnings(WithSoundVolume(loud, kSong, 200)), RegionVolumeWarning(200, 127)));
+    XSFLIB_CHECK(!WarnsOfRegionVolume(warnings(WithSoundVolume(loud, kSong, 80))));
+    XSFLIB_CHECK(Holds(warnings(loud_slot), RegionVolumeWarning(200, 90)));
+    XSFLIB_CHECK(!WarnsOfRegionVolume(warnings(unselected)));
+    XSFLIB_CHECK(!WarnsOfRegionVolume(warnings(unselected_slot)));
+}
+
 } // namespace
 
 int main()
@@ -638,6 +671,7 @@ int main()
                                             TestWiiSettingsLeft(from);
                                             TestWiiBanks(from);
                                             TestWiiTrim(from);
+                                            TestWiiRegionVolumes(from);
                                         }
                                         for (const bool dead : {false, true})
                                         {

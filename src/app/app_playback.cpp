@@ -244,15 +244,26 @@ song::PlaybackClock::CycleRange App::CycleInTicks() const
     return {transport_.Cycle(), ticks(transport_.CycleStart()), ticks(transport_.CycleEnd())};
 }
 
-uint32_t App::PlayedTracks(int number) const
+song::TrackSet App::PlayedTracks(int number) const
 {
-    const auto index = static_cast<std::size_t>(number) & 31;
-    return engine_tracks_ ? (*engine_tracks_)[index] : 1U << index;
+    if (engine_tracks_)
+    {
+        return number >= 0 && number < song::kMostTracks ? (*engine_tracks_)[static_cast<std::size_t>(number)]
+                                                         : song::TrackSet{};
+    }
+
+    song::TrackSet tracks = song::TrackOf(number);
+    for (std::size_t i = 0; sequence_ && i < sequence_->tracks.size(); i++)
+    {
+        tracks |= sequence_->tracks[i].number == number ? song::PlayingTracks(sequence_->tracks[i]) : song::TrackSet{};
+    }
+
+    return tracks;
 }
 
-uint32_t App::MutedTracks() const
+song::TrackSet App::MutedTracks() const
 {
-    uint32_t tracks = 0;
+    song::TrackSet tracks;
     if (!song_)
     {
         return tracks;

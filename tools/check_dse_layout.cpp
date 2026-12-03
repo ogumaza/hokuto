@@ -48,6 +48,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "format/archive.h"
@@ -571,8 +572,8 @@ int main(int argc, char** argv)
         {
             Problem(path, error.what());
         }
-        const std::chrono::duration<double> taken = std::chrono::steady_clock::now() - start;
-        std::printf("  %.1f s\n", taken.count());
+        const double taken = xsflib::SecondsSince(start);
+        std::printf("  %.1f s\n", taken);
     }
 
     std::printf("%d problems\n", problems);

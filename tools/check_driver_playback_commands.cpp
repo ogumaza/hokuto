@@ -158,10 +158,10 @@ void CountKrawallCommand(const ntdlib::commands::Sequence& commands, std::span<c
         {
             continue;
         }
-        if (next.kind == Kind::kOther && next.encoding.opcode >= agblib::krawall::kEffectOpcode &&
-            next.encoding.opcode < agblib::krawall::kPatternOpcode)
+        if (next.kind == Kind::kOther && next.encoding.opcode >= ntdlib::krawall::kEffectOpcode &&
+            next.encoding.opcode < ntdlib::krawall::kPatternOpcode)
         {
-            effect = next.encoding.opcode - agblib::krawall::kEffectOpcode;
+            effect = next.encoding.opcode - ntdlib::krawall::kEffectOpcode;
             operand = next.bytes.empty() ? 0 : next.bytes[0];
         }
         break;
@@ -212,7 +212,7 @@ KrawallCounts KrawallCountsOf(const song::DriverRom& rom, const song::Sequence& 
         }
         krawall_counts.entries = PlayedEntries(*k, sequence.sound, rows);
         krawall_counts.rows_start = agblib::krawall::SequenceAddress(
-            k->ModulesRom(), k->info, agblib::krawall::SequenceOfSong(k->info, static_cast<int>(sequence.sound)));
+            k->ModulesRom(), k->info, ntdlib::krawall::SequenceOfSong(k->info, static_cast<int>(sequence.sound)));
         totals.krawall++;
     }
 

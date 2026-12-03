@@ -21,34 +21,35 @@
 // The tool checks up to `most` sequence sounds, spread evenly over the sound table, or every one with 0. It prints a
 // line for each sound that doesn't convert or whose render has findings, then a summary: the sounds that convert, the
 // reasons of those that don't, the findings by their worst kind, the gains, the sounds that end elsewhere, and the
-// sounds with each kind of warning. A sound ends after its last window above the floor of the windows that the measure
-// counts: 50 dB below the loudest window of either render, and -70 dBFS. A model can run on in silence after that. A
-// sound that the program refuses with a message for the user counts apart from one that fails. It also counts the
-// findings of the sounds whose commands draw random numbers, and of the other sounds that start other notes on the
-// other console, such as a sound that waits for a voice to end. The engines' generator steps once a frame, a voice ends
-// in a frame, and the consoles' frames differ. On the Wii and the DS, a note of another bank slot than the first starts
-// the same note where it plays its program in its slot's range of the sound's one bank (edit::OtherConsoleSong). It
-// counts the sounds whose conversions play their ticks at other times than the game's sound (song::SameTiming). On
-// another console's engine, the program's playhead follows the conversion's ticks over the sound's arrangement. A song
-// of the GBA plays at 24 ticks a quarter note, and its conversion at 48. Its notes count in milliseconds instead, those
-// that start in the first `seconds`: the tool prints a line for each song whose notes start more than 20 ms from the
-// times on the GBA, and prints the largest difference in the summary. It also prints a line for each track of a song or
-// a DS sequence with notes that matches no track of the conversion (song::TracksOfConversion): the mixer's mute and
-// meter of such a track reach nothing. The tool checks the songs that play (song::GbaSongs), and `--sound` takes a
-// song's name, such as "Song 012". MP2K draws no random numbers and sets no biquad filters. A sound of another GBA
-// driver, such as Konami's driver, converts the same way (song::DriverRom::Sounds). With `--midi`, the tool also
-// measures the MIDI export of each song as the Export window does: against the same render on the GBA, for the same
-// `seconds`. On the DS, it measures ntdlib's MIDI export of each sequence with its SoundFont the same way. The MIDI
-// file of the GBA contains two passes of the loop, and that of the DS one. Each ends there. Both measures then end
-// where the shorter render ends. A song whose conversion has a worse kind of finding than the MIDI export there gets a
-// line, and the summary counts the kinds of both. The conversion passes through the MIDI file and the SoundFont, and
-// includes their findings. A sequence of the DS counts its notes in milliseconds too: its conversion uses tempos that
-// keep the timing of the DS. The DS driver and NintendoWare's engines scale the level of a note by the same curve of
-// its velocity, and the velocities compare as they are. The tool doesn't tell the DS's sequences that draw random
-// numbers from those that start other notes. The tool checks the DS's sequences (song::DsSounds) by their names. A DS
-// track that the converter splits over several MIDI channels can join them back into one track (SongOfMidi's
-// `joins_layers`). A sound of DSE (song::DseSounds) converts the same way as a sequence of the DS. The tool returns 1
-// when a sound fails to convert or a file doesn't come back, and 2 when the archive can't be read. It makes no sound.
+// sounds with each kind of warning. Control change 120 left out of a MIDI file counts apart from the other events left
+// out. A sound ends after its last window above the floor of the windows that the measure counts: 50 dB below the
+// loudest window of either render, and -70 dBFS. A model can run on in silence after that. A sound that the program
+// refuses with a message for the user counts apart from one that fails. It also counts the findings of the sounds whose
+// commands draw random numbers, and of the other sounds that start other notes on the other console, such as a sound
+// that waits for a voice to end. The engines' generator steps once a frame, a voice ends in a frame, and the consoles'
+// frames differ. On the Wii and the DS, a note of another bank slot than the first starts the same note where it plays
+// its program in its slot's range of the sound's one bank (edit::OtherConsoleSong). It counts the sounds whose
+// conversions play their ticks at other times than the game's sound (song::SameTiming). On another console's engine,
+// the program's playhead follows the conversion's ticks over the sound's arrangement. A song of the GBA plays at 24
+// ticks a quarter note, and its conversion at 48. Its notes count in milliseconds instead, those that start in the
+// first `seconds`: the tool prints a line for each song whose notes start more than 20 ms from the times on the GBA,
+// and prints the largest difference in the summary. It also prints a line for each track of a song or a DS sequence
+// with notes that matches no track of the conversion (song::TracksOfConversion): the mixer's mute and meter of such a
+// track reach nothing. The tool checks the songs that play (song::GbaSongs), and `--sound` takes a song's name, such as
+// "Song 012". MP2K draws no random numbers and sets no biquad filters. A sound of another GBA driver, such as Konami's
+// driver, converts the same way (song::DriverRom::Sounds). With `--midi`, the tool also measures the MIDI export of
+// each song as the Export window does: against the same render on the GBA, for the same `seconds`. On the DS, it
+// measures ntdlib's MIDI export of each sequence with its SoundFont the same way. The MIDI file of the GBA contains two
+// passes of the loop, and that of the DS one. Each ends there. Both measures then end where the shorter render ends. A
+// song whose conversion has a worse kind of finding than the MIDI export there gets a line, and the summary counts the
+// kinds of both. The conversion passes through the MIDI file and the SoundFont, and includes their findings. A sequence
+// of the DS counts its notes in milliseconds too: its conversion uses tempos that keep the timing of the DS. The DS
+// driver and NintendoWare's engines scale the level of a note by the same curve of its velocity, and the velocities
+// compare as they are. The tool doesn't tell the DS's sequences that draw random numbers from those that start other
+// notes. The tool checks the DS's sequences (song::DsSounds) by their names. A DS track that the converter splits over
+// several MIDI channels can join them back into one track (SongOfMidi's `joins_layers`). A sound of DSE
+// (song::DseSounds) converts the same way as a sequence of the DS. The tool returns 1 when a sound fails to convert or
+// a file doesn't come back, and 2 when the archive can't be read. It makes no sound.
 //
 // With `--part k/n`, the tool checks only part k of n of the chosen sounds: those whose places among them leave k - 1
 // over when divided by n. n runs side by side cover a large archive faster than one run. With `--mono on`, the stereo
@@ -71,8 +72,19 @@
 // there. With `--enhanced`, the DS's model plays the new file in enhanced mixing, without that cut. A finding that
 // stays then doesn't come from the 10 bits. The option requires `--to ds`.
 //
+// On the DS, a loud track of the GBA's other drivers plays on two channels, through a copy track at a lower priority
+// (CheckCopies). The tool removes the copies and reads the sound again: every track has to start the same notes. It
+// prints the counts in the summary, with the copies' notes that the DS finds no channel for. A copy's note may take the
+// channel of another track's release. The tool renders the sound with the copies muted and without them, and no window
+// of 50 ms may lie more than 1 dB lower with the copies muted.
+//
+// A GBA ROM can hold MusicPlayer2000 beside another driver, such as A Link to the Past & Four Swords (AZLE) beside
+// Nintendo R&D2's driver. The tool then checks the other driver's songs. `--driver <engine>` picks the driver by its
+// engine's name, as hok's option does: gba for MusicPlayer2000, or konami, rd2, brownie, ubimilan, rare, quintet or
+// krawall.
+//
 // usage: hokuto_check_other_console [--part <k>/<n>] [--to <console>] [--mono <on|off>] [--sound <name>]...
-//        [--biquads] [--midi] [--enhanced] <archive or ROM> [most] [seconds]
+//        [--driver <engine>] [--biquads] [--midi] [--enhanced] <archive or ROM> [most] [seconds]
 
 #include "check_other_console.h"
 
@@ -90,7 +102,7 @@ struct WarningKind
     const char* within;
 };
 
-constexpr std::array<WarningKind, 53> kWarningKinds = {{
+constexpr std::array<WarningKind, 57> kWarningKinds = {{
     {"times of settings left behind on the DS", "The DS applies settings at once", ""},
     {"values past what the DS's commands hold", "", "out of range for the DS"},
     {"timebases that change", "The sequence changes its ticks per quarter note", ""},
@@ -106,6 +118,8 @@ constexpr std::array<WarningKind, 53> kWarningKinds = {{
     {"waves that go in at the DS's mix rate", "The DS mixes at ", ""},
     {"waves at lower rates", "The waves don't fit in Hokuto's DS model", ""},
     {"more notes at once than the DS plays", "The sound has up to ", "The DS has 16 channels"},
+    {"tracks on two DS channels", "", " on two channels, through a copy track"},
+    {"loud tracks left on one DS channel", "", " has no track left for "},
     {"banks left behind", "Bank ", " is left out"},
     {"banks with only the instruments that the sound selects", "The banks keep only", ""},
     {"banks of an older version", "Bank ", "is written as version"},
@@ -123,6 +137,7 @@ constexpr std::array<WarningKind, 53> kWarningKinds = {{
     {"more notes at once than the 3DS plays", "The 3DS plays ", " notes and "},
     {"stereo waves in as mono", "", " converted to mono. "},
     {"volumes above 127 in as 127", "The sound's volume is lowered", ""},
+    {"regions above volume 127 on builds before September 2009", "Some bank regions have a volume above 127", ""},
     {"pans of the build of October 2006", "The sound is set to the dual pan mode", ""},
     {"remote filters and user parameters that stay behind", "The sound's remote filter", ""},
     {"effects of the Wii that stay behind", "The ", "Hokuto plays Wii effects only on the Wii"},
@@ -141,6 +156,7 @@ constexpr std::array<WarningKind, 53> kWarningKinds = {{
     {"effects that stay behind for the Wii's AXFX", "The ", "The Wii uses AXFX effects instead"},
     {"biquad filters at the other console's rate", "The Switch runs biquad filter types", ""},
     {"tempos that move between whole tempos", "", " tempos must be whole BPM values"},
+    {"stops of the MIDI file left out (control change 120)", "", " left out: control change 120."},
     {"events of the MIDI file left out", "", " left out: "},
     {"parts of the SoundFont left out", "Ignored at ", ""},
     {"reverbs that send to bus A without an effect", "The song sends reverb to bus A", ""},
@@ -221,10 +237,11 @@ std::size_t Total(const std::map<std::string, std::size_t>& reasons)
 void CheckMutesReach(const song::Sequence& before, const song::Sequence& after, FILE* out, const std::string& name,
                      const std::string& sound_name, const std::string& target, std::size_t& found, std::size_t& lost)
 {
-    const std::array<uint32_t, 32> tracks = song::TracksOfConversion(before, after);
+    const song::TracksOfNumbers tracks = song::TracksOfConversion(before, after);
     for (const song::Track& track : before.tracks)
     {
-        const bool reached = tracks[static_cast<std::size_t>(track.number) & 31] != 0;
+        const bool reached = track.number >= 0 && track.number < song::kMostTracks &&
+                             tracks[static_cast<std::size_t>(track.number)].any();
         found += !track.notes.empty() && reached ? 1 : 0;
         if (!track.notes.empty() && !reached)
         {
@@ -248,6 +265,7 @@ struct Options
     bool to_wii = false;
     bool to_ds = false;
     std::optional<sar::Flavor> named;
+    std::optional<format::Engine> driver; // the driver of a GBA ROM with more than one (--driver)
     std::filesystem::path path;
     std::size_t most = 64;
     double seconds = 10.0;
@@ -290,6 +308,14 @@ std::optional<Options> ParseOptions(const std::vector<std::string>& arguments)
         {
             o.names.insert(arguments[at + 1]);
         }
+        else if (arguments[at] == "--driver")
+        {
+            o.driver = format::EngineNamed(arguments[at + 1]);
+            if (!o.driver || format::FactsOf(*o.driver).platform != format::Platform::kGba)
+            {
+                o.part.reset();
+            }
+        }
         else
         {
             o.part.reset();
@@ -306,7 +332,8 @@ std::optional<Options> ParseOptions(const std::vector<std::string>& arguments)
     {
         std::fprintf(stderr,
                      "usage: hokuto_check_other_console [--part <k>/<n>] [--to <console>] [--mono <on|off>] "
-                     "[--sound <name>]... [--biquads] [--midi] [--enhanced] <archive or ROM> [most] [seconds]\n");
+                     "[--sound <name>]... [--driver <engine>] [--biquads] [--midi] [--enhanced] <archive or ROM> "
+                     "[most] [seconds]\n");
         return std::nullopt;
     }
     o.path = xsflib::PathFromUtf8(arguments[at]);
@@ -338,7 +365,21 @@ OpenedArchive OpenArchive(const Options& o, const std::string& name)
     OpenedArchive a;
     std::vector<uint8_t> bytes;
     xsflib::ReadFile(o.path, bytes);
-    if (const format::Driver* found = format::IsGbaRom(bytes) ? format::DriverOfRom(bytes) : nullptr)
+    if (o.driver && !format::IsGbaRom(bytes))
+    {
+        throw std::runtime_error("--driver picks a driver of a GBA ROM.");
+    }
+
+    // A ROM with MusicPlayer2000 beside another driver opens with the other driver, unless --driver names gba.
+    const format::Driver* found = !format::IsGbaRom(bytes) ? nullptr
+                                  : !o.driver              ? format::DriverOfRom(bytes)
+                                                           : format::DriverOf(*o.driver);
+    if (found && o.driver && !found->Holds(bytes))
+    {
+        throw std::runtime_error("The ROM holds no " + std::string(format::DriverTitle(*o.driver)) + ".");
+    }
+
+    if (found)
     {
         a.file = found->Import(bytes);
         a.driver_name = found->Facts().engine_name;
@@ -542,6 +583,25 @@ struct Tallies
     std::size_t lost = 0;
     std::array<std::size_t, kWarningKinds.size() + 1> warned{};
     double slowest = 0.0;
+
+    // On the DS, the sounds whose tracks copies play on a second channel, the copies, the notes of those sounds'
+    // tracks, and those notes that the DS starts without the copies but not with them (CheckCopies).
+    std::size_t copied_sounds = 0;
+    std::size_t copies = 0;
+    std::size_t notes_of_copied_sounds = 0;
+    std::size_t notes_lost_to_copies = 0;
+
+    // The notes of the copied tracks, those of their copies that the DS never starts for want of a channel, and the
+    // sounds with such notes (CheckCopies).
+    std::size_t notes_of_copied_tracks = 0;
+    std::size_t dropped_copy_notes = 0;
+    std::size_t sounds_dropping_copies = 0;
+
+    // The windows of 50 ms that lie more than 0.1 dB lower with the copies muted than without the copies, the sounds
+    // with such a window, and the lowest window (CheckCopies).
+    std::size_t windows_of_tails = 0;
+    std::size_t sounds_cutting_tails = 0;
+    double most_taken = 0.0;
 };
 
 // The sounds of `a`, `name`, that the check selects by `o`, or nothing after a line about names that name no sequence
@@ -621,8 +681,7 @@ std::optional<Sent> SendSound(const Options& o, const OpenedArchive& a, const st
         sent.other = o.to_ds    ? edit::ForDs(a.file, sound)
                      : o.to_wii ? edit::ForWii(a.file, sound)
                                 : edit::ForOtherConsole(a.file, sound, a.to, *o.mono);
-        tallies.slowest =
-            std::max(tallies.slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        tallies.slowest = std::max(tallies.slowest, xsflib::SecondsSince(start));
         if (o.to_ds)
         {
             sent.built_ds = song::LoadDsArchive(format::ExportArchive(sent.other.file));
@@ -689,6 +748,124 @@ void CompareMidiExport(const hokuto::measure::Renders& renders, const song::DryR
     }
 }
 
+// The first `seconds` of sequence `sequence` of `played`, dry in `mixing`, with the tracks of `mutes` muted.
+song::DryRender MutedRender(const song::Played& played, const std::shared_ptr<const song::Sequence>& sequence,
+                            uint32_t mutes, double seconds, song::Mixing mixing)
+{
+    const auto model =
+        std::make_shared<song::SequenceModel>(played, sequence, song::ModelOptions{.mixing = mixing, .dry = true});
+    std::size_t limit = 0;
+    const song::MixdownProgress progress = [&limit](std::size_t frames) { return frames < limit; };
+    limit = static_cast<std::size_t>(seconds * model->SampleRate());
+    song::Mixdown mixdown =
+        song::RenderMixdown(model, song::SongRange(*sequence, 1, 0.0), {.mutes = mutes}, progress);
+    mixdown.samples.resize(std::min(mixdown.samples.size(), 2 * limit));
+
+    return {mixdown.sample_rate, std::move(mixdown.samples)};
+}
+
+// Checks the copies of the tracks of `after`, the sequence of `sent` on the DS, that play them on a second channel
+// (song::Track::copies). A copy plays at priority 63, below the other tracks. Each track of the sound has to start as
+// many of its notes as in the new file without the copies: the DS drops a copy's notes before any other. It also
+// counts the notes of the copies that the DS never starts, from ntdlib's performer run directly: the reader folds the
+// copies away. When the channels run out, a copy's note can take the channel of another track's note in its release.
+// The sound then renders with the copies muted and without the copies, in windows of 50 ms, with neither a gain nor a
+// lag (song::CountedDifferences). No window may lie more than 1 dB lower with the copies muted. The bar is one-sided:
+// ntdlib's model leaks about 5 ms of a muted track's note where another track takes its channel. Counts in `tallies`,
+// with a line for each sound that loses notes or level.
+void CheckCopies(const Options& o, const Sent& sent, const std::shared_ptr<const song::Sequence>& after,
+                 const std::string& name, const std::string& sound_name, Tallies& tallies)
+{
+    uint32_t copies = 0;
+    for (const song::Track& track : after->tracks)
+    {
+        copies |= track.copies;
+    }
+    if (copies == 0)
+    {
+        return;
+    }
+
+    // The new file without the copies, and the notes that each track starts in both.
+    format::File without = sent.other.file;
+    const std::vector<std::optional<edit::SoundPlace>> places =
+        edit::DsSoundPlaces(format::DsSoundSequences(without, format::ExportArchive(without)));
+    for (int track = 0; track < 32; track++)
+    {
+        without = (copies >> track & 1) != 0 ? edit::RemoveTrack(without, places, 0, track) : without;
+    }
+
+    const std::shared_ptr<const song::DsArchive> built_alone = song::LoadDsArchive(format::ExportArchive(without));
+    const auto alone_read = std::make_shared<const song::Sequence>(song::ReadSequence(*built_alone, 0));
+    const song::Sequence& alone = *alone_read;
+    if (std::ranges::any_of(alone.tracks, [](const song::Track& track) { return track.copies != 0; }))
+    {
+        throw std::runtime_error("The copies of " + sound_name + "'s tracks stay after their removal.");
+    }
+
+    std::size_t lost = 0;
+    for (const song::Track& track : after->tracks)
+    {
+        const auto same = std::ranges::find(alone.tracks, track.number, &song::Track::number);
+        if (same == alone.tracks.end())
+        {
+            continue;
+        }
+
+        tallies.notes_of_copied_sounds += track.notes.size() + track.unstarted.size();
+        lost += track.unstarted.size() > same->unstarted.size() ? track.unstarted.size() - same->unstarted.size() : 0;
+    }
+
+    // The copies' notes that find no channel.
+    namespace ntr_export = ntdlib::sequence_export::ntr;
+    ntr_export::PerformOptions options = song::DsPerformOptions(*sent.built_ds, 0, {});
+    options.loops = 1;
+    const ntr_export::Performance performance =
+        ntr_export::Perform(sent.built_ds->archive, sent.built_ds->sounds.at(0).value(), options);
+    const auto dropped = static_cast<std::size_t>(std::ranges::count_if(performance.unstarted,
+                                                                        [copies](const ntr_export::UnstartedNote& note)
+                                                                        { return (copies >> note.track & 1) != 0; }));
+    for (const song::Track& track : after->tracks)
+    {
+        tallies.notes_of_copied_tracks += track.copies != 0 ? track.notes.size() + track.unstarted.size() : 0;
+    }
+
+    tallies.dropped_copy_notes += dropped;
+    tallies.sounds_dropping_copies += dropped > 0 ? 1 : 0;
+    tallies.copied_sounds++;
+    tallies.copies += static_cast<std::size_t>(std::popcount(copies));
+    tallies.notes_lost_to_copies += lost;
+    if (lost > 0)
+    {
+        std::fprintf(kOut, "%s: %s's tracks start %zu fewer notes on the DS than without the copies.\n", name.c_str(),
+                     sound_name.c_str(), lost);
+        tallies.result = 1;
+    }
+
+    // The level that the copies take from the other tracks' releases.
+    const song::DryRender muted =
+        MutedRender(song::Played(sent.built_ds), after, copies, o.seconds, o.ds_mixing);
+    const song::DryRender plain = MutedRender(song::Played(built_alone), alone_read, 0, o.seconds, o.ds_mixing);
+    std::size_t taken = 0;
+    std::optional<song::WindowDifference> lowest;
+    for (const song::WindowDifference& window : song::CountedDifferences(plain.samples, muted.samples, plain.rate))
+    {
+        taken += window.db < -0.1 ? 1 : 0;
+        lowest = !lowest || window.db < lowest->db ? window : lowest;
+    }
+
+    tallies.windows_of_tails += taken;
+    tallies.sounds_cutting_tails += taken > 0 ? 1 : 0;
+    tallies.most_taken = lowest ? std::min(tallies.most_taken, lowest->db) : tallies.most_taken;
+    if (lowest && lowest->db < -song::kSpanFindingDb)
+    {
+        std::fprintf(kOut,
+                     "%s: %s's other tracks play %.2f dB lower at %.2f s with the copies muted than without them.\n",
+                     name.c_str(), sound_name.c_str(), lowest->db, lowest->start);
+        tallies.result = 1;
+    }
+}
+
 // Checks `sent`, sound `sound_name` of `a` on `target`: the new file's round trip, the notes, the mutes, the timing
 // and the levels of the renders. Counts in `tallies`. Throws when a step fails.
 void CheckSentSound(const Options& o, const OpenedArchive& a, const std::string& name, const std::string& target,
@@ -711,6 +888,11 @@ void CheckSentSound(const Options& o, const OpenedArchive& a, const std::string&
                                                 format::BuildOfWiiArchive(*sent.other.file.native)),
                              o.seconds)
                    : PlayDry(sent.built, song::ReadSequence(*sent.built, 0), o.seconds);
+    if (o.to_ds)
+    {
+        CheckCopies(o, sent, played_after.sequence, name, sound_name, tallies);
+    }
+
     const int rate = std::max(played_before.render.rate, played_after.render.rate);
     const song::DryRender before = song::AtRate(played_before.render, rate);
     const song::DryRender after = song::AtRate(played_after.render, rate);
@@ -810,7 +992,7 @@ void PrintSummary(const Options& o, const OpenedArchive& a, const std::string& n
                   std::size_t chosen, std::chrono::steady_clock::time_point began, Tallies& tallies)
 {
     std::ranges::sort(tallies.gains);
-    const double taken = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double taken = xsflib::SecondsSince(began);
     std::fprintf(
         kOut,
         "%s: %zu of %zu sequence sounds went to the %s. %zu were refused, and %zu failed. %zu are silent on both. "
@@ -857,6 +1039,23 @@ void PrintSummary(const Options& o, const OpenedArchive& a, const std::string& n
     }
     std::fprintf(kOut, "%zu new files don't come back. The slowest conversion took %.2f s. %.1f s.\n", tallies.lost,
                  tallies.slowest, taken);
+    if (o.to_ds)
+    {
+        std::fprintf(kOut,
+                     "%s: %zu sounds play tracks on two DS channels, with %zu copies. Of their tracks' %zu notes, "
+                     "%zu start without the copies but not with them.\n",
+                     name.c_str(), tallies.copied_sounds, tallies.copies, tallies.notes_of_copied_sounds,
+                     tallies.notes_lost_to_copies);
+        std::fprintf(
+            kOut,
+            "%s: In %zu sounds, the DS finds no channel for notes of the copies: %zu of the copied tracks' %zu "
+            "notes.\n",
+            name.c_str(), tallies.sounds_dropping_copies, tallies.dropped_copy_notes, tallies.notes_of_copied_tracks);
+        std::fprintf(kOut,
+                     "%s: With the copies muted, %zu windows of 50 ms in %zu sounds play more than 0.1 dB lower than "
+                     "without the copies. The lowest plays %+.2f dB.\n",
+                     name.c_str(), tallies.windows_of_tails, tallies.sounds_cutting_tails, tallies.most_taken);
+    }
     if (o.midi)
     {
         std::fprintf(kOut,

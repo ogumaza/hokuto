@@ -33,6 +33,7 @@
 #include "ntdlib/wave/decode.h"
 #include "seqlib/midi/reader.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "app/item_views.h"

@@ -2,8 +2,11 @@
 
 #include "song/track_flow.h"
 
+#include <cstdint>
 #include <map>
 #include <set>
+
+#include "ntdlib/commands/units.h"
 
 namespace hokuto::song
 {
@@ -208,6 +211,19 @@ std::map<uint32_t, std::vector<uint32_t>> ReturnTargets(const Sequence& sequence
 }
 
 } // namespace
+
+uint32_t AllocatedAt(const Sequence& sequence, uint32_t item)
+{
+    if (item >= sequence.items.size())
+    {
+        return 0;
+    }
+
+    const Command& command = sequence.items[item];
+    const bool decided =
+        command.kind == Kind::kAllocateTracks && command.value.source == ntdlib::commands::Source::kValue;
+    return decided ? static_cast<uint32_t>(command.value.value / ntdlib::commands::kOne) : 0;
+}
 
 TrackPaths TrackPathsOf(const Sequence& sequence, std::span<const uint32_t> starts)
 {

@@ -22,7 +22,8 @@
 namespace hokuto::app
 {
 
-// A note of a part: its start and length in ticks, its key, and whether a later note cut it short on the GBA or the DS.
+// A note of a part: its start and length in ticks, its key, and whether it lost its channel on the GBA or the DS: a
+// later note or a lock of the game's code cut it short.
 struct NoteView
 {
     int32_t start = 0; // from the part's start
@@ -101,12 +102,17 @@ struct TrackView
     ImU32 colour = 0; // the colour that the zones show
 
     // On the GBA and the DS: bit c - 1 for each PSG channel c that the track's notes play (song::Note::psg), and the
-    // notes that a later note cut short or that the driver never started (song::Note::cut and song::Track::unstarted).
-    // `ds` is set for a track of NITRO-Composer or DSE.
+    // notes that a later note cut short, that a lock of the game's code cut short, or that the driver never started
+    // (song::Note::cut, song::Note::cut_by_lock and song::Track::unstarted). `ds` is set for a track of NITRO-Composer
+    // or DSE.
     uint8_t psg_channels = 0;
     bool ds = false;
     std::size_t cut_notes = 0;
+    std::size_t locked_notes = 0;
     std::size_t unstarted_notes = 0;
+
+    // On the DS, the number of tracks that copy this track on another channel (song::Track::copies).
+    int copies = 0;
 
     // The track's colour while the tracks' colours are Rainbow. While they are Custom, a track that the user hasn't
     // given a colour shows it too.

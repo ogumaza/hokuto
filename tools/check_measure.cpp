@@ -9,23 +9,26 @@
 // worst place, and a summary: the sounds that measured without a finding, with places that may be audible, and with
 // audible places, the windows within 1 dB and within 3 dB, the spread of the gains, and the time that the measures
 // took. A sound that draws random numbers plays other notes in the export than in Hokuto (edit::DrawsRandom). Its line
-// says so, and the summary counts such sounds apart. --most n measures the first n sequence sounds alone, and --jobs n
-// measures n sounds at a time. With sounds' names, the tool measures those sounds alone, one after another. It prints
-// every place that the measure finds, and the level of both renders in each half second, lined up. A Wii archive
-// measures every sound at the Wii's 32 kHz, in strict mixing. The sounds play by the rules of the build of NW4R SND
-// that the archive's version gives: the tool reads no main.dol. A 3DS archive measures on ntdlib's model of the DSP's
-// audio firmware: at the 3DS's 32,728 Hz in strict mixing, and at about 48,070 Hz in enhanced mixing. A GBA ROM
-// measures the songs that play (song::GbaSongs), with the export's MIDI file and SoundFont 2 file, against the GBA's
-// dry render at the rate that the game sets. A song's name is its name in the browser, such as "Song 012". A song that
-// plays no notes counts as silent: the program refuses its export. MusicPlayer2000 draws no random numbers. A GBA ROM
-// with another GBA driver, such as Konami's driver, measures each of its sounds the same way, against the output of the
-// driver without its echo (song::DriverRom::Sounds). Such a ROM accepts --sfz where the converter of its driver writes
-// SFZ files. A DS cartridge image measures its largest sound archive, the one that the program imports, with the build
-// of the driver that the ARM7 binary of the image contains. A sound archive of the DS alone uses the default build. A
-// DS sequence measures at the model's rate: 32,728 Hz in strict mixing, and about 47,989 Hz in enhanced mixing. As the
-// model does, ntdlib's converter of the DS draws the driver's random numbers from the driver's starting state. The tool
-// counts no DS sequence apart for them. A DS cartridge image without a sound archive measures each of its DSE sounds
-// the same way (song::DseSounds), with the build of the driver that the image contains. The tool makes no sound.
+// says so, and the summary counts such sounds apart. In enhanced mixing on the DS, Hokuto plays notes that the console
+// cuts short or never plays (measure::ConsoleNoteWindows). A line whose place holds such notes says so. For a sound
+// archive or an image of NITRO-Composer, the summary counts the sounds with such a place. --most n measures the first n
+// sequence sounds alone, and --jobs n measures n sounds at a time. With sounds' names, the tool measures those sounds
+// alone, one after another. It prints every place that the measure finds, and the level of both renders in each half
+// second, lined up. A Wii archive measures every sound at the Wii's 32 kHz, in strict mixing. The sounds play by the
+// rules of the build of NW4R SND that the archive's version gives: the tool reads no main.dol. A 3DS archive measures
+// on ntdlib's model of the DSP's audio firmware: at the 3DS's 32,728 Hz in strict mixing, and at about 48,070 Hz in
+// enhanced mixing. A GBA ROM measures the songs that play (song::GbaSongs), with the export's MIDI file and SoundFont 2
+// file, against the GBA's dry render at the rate that the game sets. A song's name is its name in the browser, such as
+// "Song 012". A song that plays no notes counts as silent: the program refuses its export. MusicPlayer2000 draws no
+// random numbers. A GBA ROM with another GBA driver, such as Konami's driver, measures each of its sounds the same way,
+// against the output of the driver without its echo (song::DriverRom::Sounds). Such a ROM accepts --sfz where the
+// converter of its driver writes SFZ files. A DS cartridge image measures its largest sound archive, the one that the
+// program imports, with the build of the driver that the ARM7 binary of the image contains. A sound archive of the DS
+// alone uses the default build. A DS sequence measures at the model's rate: 32,728 Hz in strict mixing, and about
+// 47,989 Hz in enhanced mixing. As the model does, ntdlib's converter of the DS draws the driver's random numbers from
+// the driver's starting state. The tool counts no DS sequence apart for them. A DS cartridge image without a sound
+// archive measures each of its DSE sounds the same way (song::DseSounds), with the build of the driver that the image
+// contains. The tool makes no sound.
 //
 // usage: hokuto_check_measure [--sfz] [--enhanced] [--most n] [--jobs n] <archive, ROM or DS image> [sound]...
 
@@ -50,6 +53,7 @@
 #include "ntdlib/rvl/snd/rsar_options.h"
 #include "ntdlib/sar/formats.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "checked_archive.h"
@@ -107,6 +111,12 @@ struct Result
     double seconds = 0.0;
     double elapsed = 0.0;
     bool random = false;
+
+    // Whether a place holds notes that Hokuto plays and the console cuts short or never plays (Measure::console_notes).
+    bool console_notes = false;
+
+    // Whether the worst place holds such notes.
+    bool worst_console = false;
 };
 
 // The measure of the sound `name` that `measure_sound` fills in, and the time that the measure took. An exception from
@@ -124,7 +134,7 @@ Result Timed(std::string name, const std::function<void(Result&)>& measure_sound
     {
         result.error = error.what();
     }
-    result.elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    result.elapsed = xsflib::SecondsSince(start);
 
     return result;
 }
@@ -138,6 +148,8 @@ void MeasureInto(Result& result, const ntdlib::sequence_export::Conversion& conv
     const measure::Measure found = measure::MeasureExport(conversion, instruments, dry, never_cancel);
     result.comparison = found.comparison;
     result.seconds = found.seconds;
+    result.console_notes = found.console_notes;
+    result.worst_console = !found.places.empty() && found.places.front().console_notes;
 }
 
 // Whether `sequence` plays a note. A song that plays no notes counts as silent. Its MIDI file would be empty, and the
@@ -241,10 +253,12 @@ Result MeasureDseSound(const std::shared_ptr<const song::DseSet>& set, uint32_t 
     return Timed(song::DseSoundName(*set, sound), measure_sound);
 }
 
-// Prints the measure of `renders` of sound `name`: its places, and the level of both renders in each half second.
+// Prints the measure of `renders` of sound `name`: its places, and the level of both renders in each half second. A
+// place where Hokuto plays notes that the console cuts short or never plays says so (measure::ConsoleNoteWindows).
 void PrintRenders(const std::string& name, const measure::Renders& renders, bool random)
 {
     const measure::Measure result = measure::MeasureRenders(renders);
+    const std::vector<song::WindowDifference> console_windows = measure::ConsoleNoteWindows(renders);
     const song::LevelComparison& comparison = result.comparison;
     std::fprintf(kOut,
                  "%s: %.1f s compared, a gain of %.1f dB, a lag of %.1f ms. Of %zu windows, %zu are within 1 dB, %zu "
@@ -255,22 +269,45 @@ void PrintRenders(const std::string& name, const measure::Renders& renders, bool
     {
         std::fprintf(kOut, "The sound draws random numbers.\n");
     }
+    if (!renders.console.empty())
+    {
+        // The counted window where the console render lies furthest from Hokuto's.
+        song::WindowDifference furthest;
+        for (const song::WindowDifference& window :
+             song::CountedDifferences(renders.console, renders.hokuto, renders.rate))
+        {
+            furthest = std::abs(window.db) > std::abs(furthest.db) ? window : furthest;
+        }
+        std::fprintf(kOut, "The console render lies up to %.2f dB from Hokuto's, at %.2f s.%s\n", furthest.db,
+                     furthest.start,
+                     result.console_notes ? " Hokuto plays notes that the console cuts short or never plays." : "");
+    }
     for (const song::LevelPlace& place : comparison.places)
     {
-        std::fprintf(kOut, "%s of %.1f dB from %.2f s for %.2f s\n", place.run ? "A run" : "A span", place.db,
-                     place.start, place.seconds);
+        std::fprintf(kOut, "%s of %.1f dB from %.2f s for %.2f s%s\n", place.run ? "A run" : "A span", place.db,
+                     place.start, place.seconds,
+                     measure::WindowInPlace(console_windows, place)
+                         ? ", where Hokuto plays notes that the console cuts short or never plays"
+                         : "");
     }
 
-    // Each half second's level in Hokuto's render and in the export's, lined up.
+    // Each half second's level in Hokuto's render and in the export's, lined up, and in the console render where there
+    // is one.
     const auto half = static_cast<std::size_t>(renders.rate / 2);
     const auto lag = static_cast<int64_t>(std::lround(comparison.lag * renders.rate));
     const std::size_t frames = std::min(renders.hokuto.size(), renders.exported.size()) / 2;
     for (std::size_t from = 0; from < frames; from += half)
     {
-        std::fprintf(kOut, "%6.1f s: Hokuto %6.1f dBFS, the export %6.1f dBFS\n",
+        std::fprintf(kOut, "%6.1f s: Hokuto %6.1f dBFS, the export %6.1f dBFS",
                      static_cast<double>(from) / renders.rate,
                      hokuto::tools::WindowDb(renders.hokuto, static_cast<int64_t>(from), half),
                      hokuto::tools::WindowDb(renders.exported, static_cast<int64_t>(from) + lag, half));
+        if (!renders.console.empty())
+        {
+            std::fprintf(kOut, ", the console render %6.1f dBFS",
+                         hokuto::tools::WindowDb(renders.console, static_cast<int64_t>(from), half));
+        }
+        std::fprintf(kOut, "\n");
     }
 }
 
@@ -474,12 +511,15 @@ std::vector<uint32_t> SoundsToMeasure(const Opened& opened,
 }
 
 // Prints the results of the measures of `sounds`, made with `instruments` in `mixing` by `jobs` jobs in `elapsed`
-// seconds. Returns the tool's exit status.
+// seconds. `nitro_composer` tells whether the sounds play on NITRO-Composer, whose measure in enhanced mixing marks the
+// notes that the console cuts short or never plays. Returns the tool's exit status.
 int PrintResults(const std::vector<Result>& results, const std::vector<uint32_t>& sounds,
-                 measure::Instruments instruments, song::Mixing mixing, std::size_t jobs, double elapsed)
+                 measure::Instruments instruments, song::Mixing mixing, bool nitro_composer, std::size_t jobs,
+                 double elapsed)
 {
     // A line for each sound that failed or has an audible place, then the summary.
     std::size_t failed = 0, silent = 0, clean = 0, maybe = 0, audible = 0, random = 0, audible_random = 0;
+    std::size_t console_notes = 0, worst_console = 0;
     std::size_t windows = 0, within_1db = 0, within_3db = 0;
     std::vector<double> gains;
     double measured = 0.0, slowest = 0.0;
@@ -495,6 +535,8 @@ int PrintResults(const std::vector<Result>& results, const std::vector<uint32_t>
 
         const song::LevelComparison& comparison = result.comparison;
         random += result.random ? 1 : 0;
+        console_notes += result.console_notes ? 1 : 0;
+        worst_console += result.worst_console ? 1 : 0;
         measured += result.seconds;
         windows += comparison.windows;
         within_1db += comparison.within_1db;
@@ -515,10 +557,11 @@ int PrintResults(const std::vector<Result>& results, const std::vector<uint32_t>
         {
             audible++;
             audible_random += result.random ? 1 : 0;
-            std::fprintf(kOut, "%s: %s %.1f dB at %.2f s for %.2f s (gain %.1f dB, lag %.1f ms)%s\n",
-                         result.name.c_str(), worst[0].run ? "run" : "span", worst[0].db, worst[0].start,
-                         worst[0].seconds, comparison.gain_db, comparison.lag * 1000.0,
-                         result.random ? ", draws random numbers" : "");
+            std::fprintf(
+                kOut, "%s: %s %.1f dB at %.2f s for %.2f s (gain %.1f dB, lag %.1f ms)%s%s\n", result.name.c_str(),
+                worst[0].run ? "run" : "span", worst[0].db, worst[0].start, worst[0].seconds, comparison.gain_db,
+                comparison.lag * 1000.0, result.random ? ", draws random numbers" : "",
+                result.worst_console ? ", where Hokuto plays notes that the console cuts short or never plays" : "");
         }
         else
         {
@@ -547,6 +590,13 @@ int PrintResults(const std::vector<Result>& results, const std::vector<uint32_t>
             gains[gains.size() / 2]);
     }
     std::fprintf(kOut, "%zu sounds draw random numbers, %zu of them with audible places.\n", random, audible_random);
+    if (mixing == song::Mixing::kEnhanced && nitro_composer)
+    {
+        std::fprintf(kOut,
+                     "In %zu sounds, a place holds notes that Hokuto plays and the console cuts short or never plays. "
+                     "In %zu, the worst place holds them.\n",
+                     console_notes, worst_console);
+    }
     std::fprintf(kOut, "%.0f s of sound in %.0f s, %zu at a time. The slowest sound took %.1f s.\n", measured, elapsed,
                  jobs, slowest);
 
@@ -763,7 +813,7 @@ int main(int argc, char** argv)
     {
         worker.get();
     }
-    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double elapsed = xsflib::SecondsSince(start);
 
-    return PrintResults(results, sounds, instruments, mixing, jobs, elapsed);
+    return PrintResults(results, sounds, instruments, mixing, m.ds != nullptr, jobs, elapsed);
 }

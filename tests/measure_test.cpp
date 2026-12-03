@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "agblib/agb/rom.h"
@@ -513,6 +514,100 @@ void TestDs()
     }
 }
 
+// A DS sound archive whose sequence plays `commands` on channel 0 alone (DsMeasureArchive), its sequence and the
+// sequence's export to MIDI.
+struct OneChannelSong
+{
+    std::shared_ptr<const song::DsArchive> archive;
+    std::shared_ptr<const song::Sequence> sequence;
+    ntdlib::sequence_export::Conversion conversion;
+};
+
+OneChannelSong OneChannelSongOf(const std::vector<uint8_t>& commands)
+{
+    const std::shared_ptr<const song::DsArchive> archive = DsMeasureArchive(commands, 0x0001);
+    auto sequence = std::make_shared<const song::Sequence>(song::ReadSequence(*archive, 0));
+
+    return {archive, std::move(sequence), song::ConvertToMidi(*archive, 0, {}, "Hokuto")};
+}
+
+// The sequence's player may take channel 0 alone. Key 72 plays for three seconds, at 288 ticks. With the note wait off,
+// keys 60 and 67 then start in one tick for a second each. On the DS, key 67 takes the channel of key 60 at once, and
+// the export plays key 67 alone. Enhanced mixing grows a channel for key 60, and Hokuto plays both there, about 3 dB
+// louder. In enhanced mixing, the measure has to mark that place, and the measure as a whole, as a place where Hokuto
+// plays notes that the console cuts short or never plays. A console render that matches Hokuto's marks nothing. Where
+// the console render differs from Hokuto's but no place lies there, the measure names no such notes either. In strict
+// mixing, Hokuto plays key 67 alone, and the measure has no console render and no finding.
+void TestConsoleNotes()
+{
+    const auto [archive, sequence, conversion] =
+        OneChannelSongOf({0x48, 100, 0x82, 0x20, 0xC7, 0x00, 0x3C, 100, 0x60, 0x43, 100, 0x60, 0x80, 0x60, 0xFF});
+    const std::atomic<bool> kGo{false};
+    SEQLIB_REQUIRE(song::CollisionsOf(*sequence) != song::Collisions{});
+
+    const measure::Renders renders = measure::RenderExport(
+        conversion, measure::Instruments::kSoundFont, song::DryOf(archive, sequence, song::Mixing::kEnhanced), kGo);
+    measure::Renders same = renders;
+    same.console = same.hokuto;
+    measure::Renders unplaced = renders;
+    unplaced.exported = unplaced.hokuto;
+    const measure::Measure enhanced = measure::MeasureRenders(renders);
+    const measure::Measure unmarked = measure::MeasureRenders(same);
+    const measure::Measure without_places = measure::MeasureRenders(unplaced);
+    const measure::Measure strict = measure::MeasureExport(conversion, measure::Instruments::kSoundFont,
+                                                           song::DryOf(archive, sequence, song::Mixing::kStrict), kGo);
+
+    SEQLIB_CHECK(enhanced.console_notes);
+    SEQLIB_REQUIRE(!enhanced.places.empty());
+    SEQLIB_CHECK(enhanced.places[0].place.db < -2.0 && enhanced.places[0].place.db > -4.0);
+    SEQLIB_CHECK(
+        std::ranges::all_of(enhanced.places, [](const measure::PlaceClips& place) { return place.console_notes; }));
+    SEQLIB_CHECK(renders.console.size() == renders.hokuto.size());
+    SEQLIB_CHECK(!unmarked.console_notes && unmarked.places.size() == enhanced.places.size());
+    SEQLIB_CHECK(
+        std::ranges::none_of(unmarked.places, [](const measure::PlaceClips& place) { return place.console_notes; }));
+    SEQLIB_CHECK(!measure::ConsoleNoteWindows(unplaced).empty() && without_places.places.empty());
+    SEQLIB_CHECK(!without_places.console_notes);
+    SEQLIB_CHECK(!strict.console_notes);
+    SEQLIB_CHECK(strict.places.empty());
+}
+
+// The sequence's player may take channel 0 alone. With the note wait off, key 60 at velocity 40 and key 67 at 100
+// start in one tick for half a second each, and the sequence ends. Key 60 takes a slow release (0xD3 20), and key 67 a
+// quick one (0xD3 120). On the DS, key 67 takes the channel of key 60 at once. The console render then ends once key
+// 67's release ends, and the export plays key 67 alone. Its release in the SoundFont rings a little longer. Enhanced
+// mixing grows a channel for key 60, and its release rings on past the end of the console render. The console render
+// has to take silence up to the length of Hokuto's, and the windows past its end have to compare. The measure's place
+// of the release runs past the end, and has to be marked.
+void TestConsoleNotesPastEnd()
+{
+    const auto [archive, sequence, conversion] =
+        OneChannelSongOf({0xC7, 0x00, 0xD3, 20, 0x3C, 40, 0x30, 0xD3, 120, 0x43, 100, 0x30, 0x80, 0x30, 0xFF});
+    const std::atomic<bool> kGo{false};
+    const song::DrySource source = song::DryOf(archive, sequence, song::Mixing::kEnhanced);
+    SEQLIB_REQUIRE(source.console);
+
+    const std::size_t console_end = source.console(measure::kMostSeconds, kGo).samples.size();
+    const measure::Renders renders = measure::RenderExport(conversion, measure::Instruments::kSoundFont, source, kGo);
+    const measure::Measure found = measure::MeasureRenders(renders);
+
+    const double end_seconds = static_cast<double>(console_end / 2) / renders.rate;
+    const auto past_end = [end_seconds](const measure::PlaceClips& place)
+    {
+        return place.place.start + place.place.seconds > end_seconds + song::kWindowSeconds;
+    };
+    SEQLIB_REQUIRE(console_end < renders.hokuto.size() && console_end < renders.exported.size());
+    SEQLIB_CHECK(renders.console.size() == renders.hokuto.size());
+    SEQLIB_CHECK(std::all_of(renders.console.begin() + static_cast<std::ptrdiff_t>(console_end), renders.console.end(),
+                             [](float sample) { return sample == 0.0f; }));
+    SEQLIB_CHECK(std::ranges::any_of(measure::ConsoleNoteWindows(renders),
+                                     [end_seconds](const auto& window) { return window.start >= end_seconds; }));
+    SEQLIB_REQUIRE(std::ranges::any_of(found.places, past_end));
+    SEQLIB_CHECK(
+        std::ranges::all_of(found.places, [](const measure::PlaceClips& place) { return place.console_notes; }));
+    SEQLIB_CHECK(found.console_notes);
+}
+
 // DSE's export measures without a finding against the DS's model, at the model's rate: 32,728 Hz in strict mixing, and
 // 47,989 Hz in enhanced mixing.
 void TestDse()
@@ -699,6 +794,8 @@ int main()
                                         TestToWii();
                                         TestGba();
                                         TestDs();
+                                        TestConsoleNotes();
+                                        TestConsoleNotesPastEnd();
                                         TestDse();
                                         TestToDs();
                                         TestCancel();

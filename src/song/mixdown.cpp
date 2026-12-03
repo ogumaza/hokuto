@@ -147,9 +147,14 @@ double MixdownSeconds(const Sequence& sequence, const MixdownRange& range)
     return seconds < kMixdownLimitSeconds ? seconds + fade : kMixdownLimitSeconds + range.fade_seconds;
 }
 
-MixdownMix StemMix(int track, const MixdownMix& mix, StemEffects effects)
+MixdownMix StemMix(const Sequence& sequence, int track, const MixdownMix& mix, StemEffects effects)
 {
-    const uint32_t alone = track >= 0 && track < 32 ? 1u << track : 0u;
+    TrackSet alone = TrackOf(track);
+    for (const Track& played : sequence.tracks)
+    {
+        alone |= played.number == track ? PlayingTracks(played) : TrackSet{};
+    }
+
     return {.mutes = ~alone | mix.mutes,
             .bus_volumes = effects == StemEffects::kDry ? AuxVolumes{} : mix.bus_volumes,
             .gain = effects == StemEffects::kStereoOut ? mix.gain : 1.0f};

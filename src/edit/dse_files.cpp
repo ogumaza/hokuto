@@ -33,6 +33,7 @@
 #include "format/archive.h"
 #include "format/kinds.h"
 #include "song/archive.h"
+#include "song/dse.h"
 
 namespace hokuto::edit
 {
@@ -59,8 +60,10 @@ constexpr uint16_t kKeyBend = ntdlib::dse::kKeyBend;
 // WithBanks replaces it with a select of the first bank of the sound where the sound plays no bank 0.
 constexpr uint16_t kStandInBank = 0;
 
-// The driver's channels.
-constexpr std::size_t kDseChannels = 16;
+// The channels whose notes Hokuto reads (song::kDseReadChannels), and the tracks of a song of NintendoWare's MIDI
+// converter.
+constexpr std::size_t kDseChannels = song::kDseReadChannels;
+constexpr std::size_t kConverterTracks = 16;
 
 bool SelectsBank(const Command& command)
 {
@@ -265,7 +268,7 @@ const ntdlib::sequence_export::dse::SequenceInput& SoundAt(const song::DseSet& s
 }
 
 // The tracks' starts of `song`, by their numbers. Throws std::invalid_argument with a message for the user for more
-// tracks than DSE's channels.
+// tracks than a song of NintendoWare's MIDI converter has.
 std::map<uint8_t, uint32_t> TrackStarts(const Sequence& song)
 {
     // The tracks' starts: track 0 at the song's start, and the others where it opens them.
@@ -282,7 +285,7 @@ std::map<uint8_t, uint32_t> TrackStarts(const Sequence& song)
             break;
         }
     }
-    if (starts.size() > kDseChannels)
+    if (starts.size() > kConverterTracks)
     {
         throw std::invalid_argument("The song has more than 16 tracks.");
     }
@@ -617,8 +620,8 @@ format::File ReplaceDseSound(const format::File& file, const song::DseSet& set, 
         throw std::invalid_argument("Hokuto can't edit the tracks of " + name + ".");
     }
 
-    // The new tracks, with the sound's banks and the chosen programs. A sound effect plays at most 4 tracks, and Hokuto
-    // plays at most 32.
+    // The new tracks, with the sound's banks and the chosen programs. A sound effect plays at most 4 tracks, and a song
+    // at most 255.
     Sequence tracks = WithDsePrograms(WithBanks(song.tracks, IdsOf(input.banks)), programs);
     const TrackCount count = TracksOf(tracks);
     const std::size_t most = input.effects ? kDseEffectTracks : static_cast<std::size_t>(dse::Player::kHostTracks);
@@ -630,7 +633,9 @@ format::File ReplaceDseSound(const format::File& file, const song::DseSet& set, 
     }
     if (count.channels > kDseChannels)
     {
-        throw std::invalid_argument("The file's tracks play channels past the driver's 16.");
+        throw std::invalid_argument(
+            "The file's tracks play channels past 15, and Hokuto shows the notes of no "
+            "later channel.");
     }
 
     try

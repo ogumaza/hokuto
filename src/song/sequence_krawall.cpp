@@ -5,7 +5,9 @@
 #include "agblib/krawall/commands.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/krawall/performance.h"
+#include "ntdlib/krawall/commands.h"
 #include "ntdlib/sequence_export/instruments.h"
+#include "ntdlib/sequence_export/krawall/performance.h"
 
 #include "song/krawall.h"
 #include "song/sequence_parts.h"
@@ -73,11 +75,10 @@ std::map<std::pair<uint32_t, uint32_t>, uint16_t> KrawallInstruments(const ntdli
 std::map<uint32_t, uint32_t> ItemsOfModule(const agblib::krawall::DriverInfo& info,
                                            const agblib::krawall::Decoded& decoded)
 {
-    namespace krawall = agblib::krawall;
     std::map<uint32_t, uint32_t> items;
     if (!decoded.opaque)
     {
-        items = ItemsByOffset(krawall::ItemOffsets(decoded.sequence, krawall::TraitsOf(info)));
+        items = ItemsByOffset(ntdlib::krawall::ItemOffsets(decoded.sequence, ntdlib::krawall::TraitsOf(info.build)));
     }
 
     return items;
@@ -127,7 +128,7 @@ Sequence ReadSequence(const KrawallRom& rom, uint32_t sound)
     settings.loops = 1;
     try
     {
-        const agblib::sequence_export::krawall::Performance performance = agblib::sequence_export::krawall::PerformSong(
+        const ntdlib::sequence_export::krawall::Performance performance = agblib::sequence_export::krawall::PerformSong(
             rom.ModulesRom(), rom.info, static_cast<int>(sound), settings);
         if (!performance.warnings.empty() &&
             std::ranges::all_of(performance.stretches, [](const auto& stretches) { return stretches.empty(); }))
@@ -140,7 +141,7 @@ Sequence ReadSequence(const KrawallRom& rom, uint32_t sound)
 
         // The module's patterns, for the notes' instruments.
         const krawall::Decoded decoded = krawall::DecodeRomSequence(
-            rom.ModulesRom(), rom.info, krawall::SequenceOfSong(rom.info, static_cast<int>(sound)));
+            rom.ModulesRom(), rom.info, ntdlib::krawall::SequenceOfSong(rom.info, static_cast<int>(sound)));
         const std::map<uint32_t, uint32_t> items = ItemsOfModule(rom.info, decoded);
 
         const auto bank_name = [](uint32_t)

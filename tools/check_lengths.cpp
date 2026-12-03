@@ -43,6 +43,7 @@
 #include "ntdlib/rvl/snd/rsar_options.h"
 #include "ntdlib/sar/formats.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 #include "xsflib/rip/length.h"
 
@@ -68,12 +69,6 @@ constexpr double kPastEndMs = 10000.0;
 
 // How long the tool listens to a silent sound past the silence that ends a busy sequence in the length analysis.
 constexpr double kPastSilenceMs = 10000.0;
-
-// The seconds since `start`.
-double SecondsSince(std::chrono::steady_clock::time_point start)
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-}
 
 // What the model played of a sound: the frames that it ran, whether its output ended within them, the last frame with
 // sound, the first frame with sound from frame `from` on, and the first frame whose position reached tick `ticks`.
@@ -500,7 +495,7 @@ int main(int argc, char** argv)
         "loop without ticks. The run took %.1f s.\n",
         name.c_str(), counts.sounds, part, parts, counts.ends, counts.loops, counts.limits, counts.silent,
         counts.failed, counts.idle_ends, counts.idle_ms, counts.at_second_pass, counts.after_second_pass,
-        counts.before_second_pass, counts.without_ticks, SecondsSince(start));
+        counts.before_second_pass, counts.without_ticks, xsflib::SecondsSince(start));
 
     return counts.failed > 0 ? 1 : 0;
 }

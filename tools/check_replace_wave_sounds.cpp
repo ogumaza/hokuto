@@ -107,8 +107,8 @@ std::pair<format::File, NewWaveSounds> WithWaveSounds(const format::File& file, 
 
     const auto timed = [&slowest](std::chrono::steady_clock::time_point start)
     {
-        const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-        slowest = std::max(slowest, took.count());
+        const double took = xsflib::SecondsSince(start);
+        slowest = std::max(slowest, took);
     };
 
     // The wave archives that the file's waves name.

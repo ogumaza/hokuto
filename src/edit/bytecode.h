@@ -102,13 +102,15 @@ struct OpeningInsertion
 // Another sound or track may run on into `first`. Where the player can run on from the item before `first`
 // (RunsInto), a jump before the new commands takes that path past them. Every other target, label and start that leads
 // to `first` or past it moves with the items. On track 0, a label at `first` stays with the sound's start, unless a
-// jump or a call reaches it: it then goes on naming the command that they reach. On the DS, track 0 runs the
-// allocation of tracks at the sequence's first command before `first`. The new commands then go after the allocation
-// without a jump. Throws std::invalid_argument with a message for the user there for a target at the allocation. A
-// sound's start counts from the bytecode's first item, whichever command that is. In a timeline (edit/timelines.h), the
-// commands go in where NintendoWare's converter writes the first settings of the song's track that the player runs from
-// `first` instead (TrackRunFrom, TrackOpening), and need no jump. Returns where the new items went: the commands, and
-// the jump before them.
+// jump or a call reaches it: it then goes on naming the command that they reach. On the DS, track 0 runs its opening
+// before its first command: the allocation of tracks at the sound's start, then its track starts, tempos and jumps
+// (song::DsOpening). The new commands of track 0 go at its first command, past the opening, and need no jump where the
+// opening runs on into them. The opening's jumps lead to them. Throws std::invalid_argument with a message for the user
+// there for a target in the opening from outside it. On the DS, the jumps of the track's copies (song::DsTrackCopies)
+// lead to the new commands too. A sound's start counts from the bytecode's first item, whichever command that is. In a
+// timeline (edit/timelines.h), the commands go in where NintendoWare's converter writes the first settings of the
+// song's track that the player runs from `first` instead (TrackRunFrom, TrackOpening), and need no jump. Returns where
+// the new items went: the commands, and the jump before them.
 OpeningInsertion InsertAtOpening(format::File& file, uint32_t sequence, uint32_t first, int track,
                                  std::vector<ntdlib::commands::Command> commands);
 

@@ -22,9 +22,14 @@ bool TableEntry(const File& file, const Command& item)
     return driver != nullptr && hokuto::edit::EditsOf(*driver).IsTableEntry(item);
 }
 
-bool PastEnd(const hokuto::song::Sequence& song, uint32_t tick)
+bool PastEnd(const hokuto::song::Sequence& song, uint32_t tick, bool dse)
 {
-    return !song.loop && tick > song.length;
+    if (song.loop)
+    {
+        return dse && tick >= song.loop->end;
+    }
+
+    return tick > song.length;
 }
 
 bool UbiMilanConsole(const hokuto::song::Console& console)

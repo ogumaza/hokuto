@@ -118,9 +118,15 @@ void PrintTempoTotals(const std::string& name, const Totals& totals, bool gba, b
         totals.tempo_farthest, totals.tempo_moves, totals.tempo_move_sounds, totals.tempo_move_random,
         totals.tempo_move_waits, totals.tempo_move_short, totals.tempo_repeats, totals.tempo_move_repeats);
     std::printf(
-        "%s: %zu points of the tempo rows lay past the end of a sound without a loop, and %zu after the new "
+        "%s: %zu points of the tempo rows lay past the end of a sound, and %zu after the new "
         "tempos. The performer records no tempo there (PastEnd).\n",
         name.c_str(), totals.tempo_past_end, totals.tempo_drag_past_end);
+    if (!gba && (totals.tempo_channels != 0 || totals.tempo_move_channels != 0))
+    {
+        std::printf("%s: apart: %zu sounds whose notes differ only by notes that the driver never started after the "
+                    "new tempos, and %zu after the moves (SameNoteCommands).\n",
+                    name.c_str(), totals.tempo_channels, totals.tempo_move_channels);
+    }
     if (gba)
     {
         std::printf(
@@ -201,7 +207,7 @@ TempoExcuse TempoExcuseOf(const File& file, uint32_t sequence, const CheckedArch
     {
         return TempoExcuse::kShort;
     }
-    if (!same && (archive.gba || archive.ds) && SameNoteCommands(before, read, moved))
+    if (!same && (archive.gba || archive.ds || archive.dse) && SameNoteCommands(before, read, moved))
     {
         return TempoExcuse::kChannels;
     }
@@ -467,7 +473,7 @@ void CheckRowPoints(const std::string& name, const CheckedArchive& archive, cons
             totals.tempo_overridden += points[i].bpm && Overridden(points, i) ? 1 : 0;
             totals.tempo_conditional += points[i].conditional ? 1 : 0;
             const auto tick = static_cast<uint32_t>(points[i].tick);
-            if (Decides(points, i) && PastEnd(view.song, tick))
+            if (Decides(points, i) && PastEnd(view.song, tick, archive.dse != nullptr))
             {
                 ++totals.tempo_past_end;
                 continue;
@@ -650,7 +656,7 @@ void CheckFirstSounds(const std::string& name, const File& file, const CheckedAr
                 {
                     continue;
                 }
-                if (PastEnd(read, static_cast<uint32_t>(point.tick)))
+                if (PastEnd(read, static_cast<uint32_t>(point.tick), archive.dse != nullptr))
                 {
                     ++totals.tempo_drag_past_end;
                     continue;

@@ -84,14 +84,14 @@ MixdownRange LocatorRange(uint32_t left, uint32_t right, double fade_seconds = 0
 // arrangement's. A render stops at kMixdownLimitSeconds and its fade.
 double MixdownSeconds(const Sequence& sequence, const MixdownRange& range);
 
-// What the program's playback sets on the player: the muted tracks, a bit for each track's number, and the aux
-// buses' volumes (PlaybackClock::SetMutes and SetBusVolumes). Playback then sets the Stereo Out fader's gain on the
-// output. A render applies it last, after the fade.
+// What the program's playback sets on the player: the muted tracks and the aux buses' volumes (PlaybackClock::SetMutes
+// and SetBusVolumes). Playback then sets the Stereo Out fader's gain on the output. A render applies it last, after the
+// fade.
 struct MixdownMix
 {
     friend bool operator==(const MixdownMix&, const MixdownMix&) = default;
 
-    uint32_t mutes = 0;
+    TrackSet mutes;
     AuxVolumes bus_volumes = kFullVolumes;
     float gain = 1.0f;
 };
@@ -108,10 +108,12 @@ enum class StemEffects
     kStereoOut,
 };
 
-// The mix of the stem of track `track`, from the whole mix `mix`: the track plays alone, every other track muted. A
+// The mix of the stem of track `track` of `sequence`, from the whole mix `mix`: the track plays alone, every other
+// track muted. On the DS, the track's copies play with it (PlayingTracks), and the stems add up to the whole mix. A
 // muted track goes on playing and keeps its voices. Each track therefore sounds in its stem as it does in the whole
 // mix. A track that `mix` mutes stays muted.
-MixdownMix StemMix(int track, const MixdownMix& mix = {}, StemEffects effects = StemEffects::kEffects);
+MixdownMix StemMix(const Sequence& sequence, int track, const MixdownMix& mix = {},
+                   StemEffects effects = StemEffects::kEffects);
 
 // A loop in a render, in stereo frames: from `start` to the frame before `end`.
 struct MixdownLoop

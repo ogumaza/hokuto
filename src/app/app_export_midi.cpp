@@ -221,9 +221,11 @@ void App::StartGbaMidiWork(Export& job, uint32_t song)
     {
         return GbaRomOf(version);
     };
-    const auto convert = [song](const song::GbaRom& rom)
+    // The refusal of a song that is silent on the GBA follows the mode in which the user hears it.
+    const song::Mixing mixing = edit::PlayedMixing(*history_->Current(), song);
+    const auto convert = [song, mixing](const song::GbaRom& rom)
     {
-        return song::ConvertToMidi(rom, static_cast<int>(song), "Hokuto");
+        return song::ConvertToMidi(rom, static_cast<int>(song), "Hokuto", song::FilesFor::kPlayers, false, mixing);
     };
     const auto read = [song](const song::GbaRom& rom)
     {

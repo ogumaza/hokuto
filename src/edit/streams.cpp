@@ -23,9 +23,9 @@
 #include "ntdlib/wave/adpcm.h"
 #include "ntdlib/wave/decode.h"
 #include "ntdlib/wave/encode.h"
-#include "seqlib/wav.h"
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
+#include "xsflib/wav.h"
 
 #include "edit/files_internal.h"
 #include "edit/streams_parts.h"
@@ -123,16 +123,16 @@ WavStream ReadWavStream(std::span<const uint8_t> bytes, sar::WaveEncoding encodi
     }
 
     // The WAV file's samples as 16 bits.
-    seqlib::WavContents wav = ReadWavFile(bytes);
+    xsflib::WavContents wav = ReadWavFile(bytes);
 
-    const std::size_t channels = wav.pcm.channels.size();
+    const std::size_t channels = wav.channels.size();
     if (channels > kMostChannels)
     {
         throw std::invalid_argument("It has " + std::to_string(channels) + " channels. A stream can have up to " +
                                     std::to_string(kMostChannels) + ".");
     }
 
-    const std::size_t total = wav.pcm.channels[0].size();
+    const std::size_t total = wav.channels[0].size();
     if (total == 0)
     {
         throw std::invalid_argument("It has no samples.");
@@ -141,18 +141,18 @@ WavStream ReadWavStream(std::span<const uint8_t> bytes, sar::WaveEncoding encodi
     // A stream plays up to the end of its loop.
     WavStream stream;
     IncomingStream& incoming = stream.incoming;
-    incoming.loop = wav.pcm.loop;
-    incoming.frames = wav.pcm.loop ? wav.pcm.loop_end : total;
+    incoming.loop = wav.loop;
+    incoming.frames = wav.loop ? wav.loop_end : total;
     incoming.after_loop = total - incoming.frames;
     TakeWavDetails(wav, incoming);
-    for (std::vector<int16_t>& channel : wav.pcm.channels)
+    for (std::vector<int16_t>& channel : wav.channels)
     {
         channel.resize(incoming.frames);
     }
 
     stream.rate = wav.rate;
-    stream.channels = std::move(wav.pcm.channels);
-    stream.loop_start = wav.pcm.loop ? std::optional<uint32_t>(wav.pcm.loop_start) : std::nullopt;
+    stream.channels = std::move(wav.channels);
+    stream.loop_start = wav.loop ? std::optional<uint32_t>(wav.loop_start) : std::nullopt;
 
     return stream;
 }

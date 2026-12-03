@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <span>
 
+#include "xsflib/wav.h"
+
 #include "audio/resampler.h"
 #include "edit/sound_exports.h"
 #include "song/batch.h"
@@ -229,9 +231,9 @@ void TestSeamless()
 
     const hokuto::song::Mixdown rendered = RenderMixdown(ModelOf(archive, sequence), SeamlessRange(*sequence));
     SEQLIB_REQUIRE(rendered.loop.has_value());
-    const seqlib::WavContents file = seqlib::ReadWav(MixdownWav(rendered.samples, kRate, {}, rendered.loop));
-    const seqlib::WavContents moved =
-        seqlib::ReadWav(MixdownWav(rendered.samples, kRate, {.rate = 32000}, rendered.loop));
+    const xsflib::WavContents file = xsflib::ReadWav(MixdownWav(rendered.samples, kRate, {}, rendered.loop));
+    const xsflib::WavContents moved =
+        xsflib::ReadWav(MixdownWav(rendered.samples, kRate, {.rate = 32000}, rendered.loop));
 
     const std::size_t loop_end = rendered.loop->end;
     SEQLIB_CHECK(FadesFrom(rendered.samples, played, loop_end, 0));
@@ -245,11 +247,11 @@ void TestSeamless()
     SEQLIB_REQUIRE(played.size() >= loop_end * 2 + kRepeated);
     SEQLIB_CHECK(std::ranges::equal(std::span<const float>(played).subspan(loop_end * 2, kRepeated),
                                     std::span<const float>(rendered.samples).subspan(pass_end * 2, kRepeated)));
-    SEQLIB_CHECK(file.pcm.loop && file.pcm.loop_start == pass_end && file.pcm.loop_end == loop_end);
+    SEQLIB_CHECK(file.loop && file.loop_start == pass_end && file.loop_end == loop_end);
     const std::size_t moved_start = hokuto::audio::ResampledPlace(pass_end, kRate, 32000);
     const std::size_t moved_end = hokuto::audio::ResampledPlace(loop_end, kRate, 32000);
-    SEQLIB_CHECK(moved.rate == 32000 && moved.pcm.loop && moved.pcm.loop_start == moved_start);
-    SEQLIB_CHECK(moved.pcm.loop_end == moved_end && moved.pcm.channels[0].size() == moved_end);
+    SEQLIB_CHECK(moved.rate == 32000 && moved.loop && moved.loop_start == moved_start);
+    SEQLIB_CHECK(moved.loop_end == moved_end && moved.channels[0].size() == moved_end);
 }
 
 // Every file of a seamless loop ends where the whole mix ends, a silent stem included, and with stems alone too.
@@ -272,8 +274,8 @@ void TestSeamlessStems()
     std::vector<uint32_t> ends;
     const auto write = [&](const std::string&, std::span<const uint8_t> bytes)
     {
-        const seqlib::WavContents file = seqlib::ReadWav(std::vector<uint8_t>(bytes.begin(), bytes.end()));
-        ends.push_back(file.pcm.loop ? file.pcm.loop_end : 0);
+        const xsflib::WavContents file = xsflib::ReadWav(std::vector<uint8_t>(bytes.begin(), bytes.end()));
+        ends.push_back(file.loop ? file.loop_end : 0);
     };
     const auto make_model = [&](bool)
     {
@@ -313,12 +315,13 @@ void TestStems()
     const MixdownRange range = SongRange(*sequence, 1, kFadeSeconds);
 
     const hokuto::song::Mixdown whole = RenderMixdown(ModelOf(archive, sequence), range);
-    const hokuto::song::Mixdown stem = RenderMixdown(ModelOf(archive, sequence), range, StemMix(0));
-    const hokuto::song::Mixdown other = RenderMixdown(ModelOf(archive, sequence), range, StemMix(5));
+    const hokuto::song::Mixdown stem = RenderMixdown(ModelOf(archive, sequence), range, StemMix(*sequence, 0));
+    const hokuto::song::Mixdown other = RenderMixdown(ModelOf(archive, sequence), range, StemMix(*sequence, 5));
 
     const MixdownMix mix = {.mutes = 2, .bus_volumes = {0.5f, 0.25f, 1.0f}, .gain = 0.5f};
-    const hokuto::song::Mixdown muted = RenderMixdown(ModelOf(archive, sequence), range, StemMix(0, {.mutes = 1}));
-    const hokuto::song::Mixdown quiet = RenderMixdown(ModelOf(archive, sequence), range, StemMix(0, mix));
+    const hokuto::song::Mixdown muted =
+        RenderMixdown(ModelOf(archive, sequence), range, StemMix(*sequence, 0, {.mutes = 1}));
+    const hokuto::song::Mixdown quiet = RenderMixdown(ModelOf(archive, sequence), range, StemMix(*sequence, 0, mix));
     std::vector<float> halved = whole.samples;
     for (float& sample : halved)
     {
@@ -326,13 +329,15 @@ void TestStems()
     }
 
     SEQLIB_CHECK(StemTracks(*sequence) == std::vector<int>{0});
-    SEQLIB_CHECK(StemMix(3).mutes == ~(1u << 3));
-    SEQLIB_CHECK(StemMix(3, mix, StemEffects::kDry) == (MixdownMix{.mutes = ~(1u << 3), .bus_volumes = {}}));
-    SEQLIB_CHECK(StemMix(3, mix) == (MixdownMix{.mutes = ~(1u << 3), .bus_volumes = mix.bus_volumes}));
-    SEQLIB_CHECK(StemMix(3, mix, StemEffects::kStereoOut) ==
-                 (MixdownMix{.mutes = ~(1u << 3), .bus_volumes = mix.bus_volumes, .gain = 0.5f}));
+    SEQLIB_CHECK(StemMix(*sequence, 3).mutes == ~hokuto::song::TrackSet(1u << 3));
+    SEQLIB_CHECK(StemMix(*sequence, 3, mix, StemEffects::kDry) ==
+                 (MixdownMix{.mutes = ~hokuto::song::TrackSet(1u << 3), .bus_volumes = {}}));
+    SEQLIB_CHECK(StemMix(*sequence, 3, mix) ==
+                 (MixdownMix{.mutes = ~hokuto::song::TrackSet(1u << 3), .bus_volumes = mix.bus_volumes}));
+    SEQLIB_CHECK(StemMix(*sequence, 3, mix, StemEffects::kStereoOut) ==
+                 (MixdownMix{.mutes = ~hokuto::song::TrackSet(1u << 3), .bus_volumes = mix.bus_volumes, .gain = 0.5f}));
     SEQLIB_CHECK(quiet.samples == whole.samples);
-    SEQLIB_CHECK(StemMix(0, {.mutes = 1}).mutes == ~0u);
+    SEQLIB_CHECK(StemMix(*sequence, 0, {.mutes = 1}).mutes.all());
     SEQLIB_CHECK(muted.samples.size() == whole.samples.size() && !HasSound(std::span<const float>(muted.samples)));
     SEQLIB_CHECK(RenderMixdown(ModelOf(archive, sequence), range, {.gain = 0.5f}).samples == halved);
     SEQLIB_CHECK(HasSound(std::span<const float>(whole.samples)));
@@ -463,16 +468,16 @@ void TestWav()
     const std::vector<uint8_t> looped_floats =
         MixdownWav(samples, kRate, {.format = SampleFormat::kFloat32}, MixdownLoop{.start = 1, .end = 3});
 
-    const seqlib::WavContents read16 = seqlib::ReadWav(pcm16);
-    const seqlib::WavContents read24 = seqlib::ReadWav(pcm24);
-    const seqlib::WavContents read_floats = seqlib::ReadWav(floats);
-    const seqlib::WavContents read_resampled = seqlib::ReadWav(resampled);
+    const xsflib::WavContents read16 = xsflib::ReadWav(pcm16);
+    const xsflib::WavContents read24 = xsflib::ReadWav(pcm24);
+    const xsflib::WavContents read_floats = xsflib::ReadWav(floats);
+    const xsflib::WavContents read_resampled = xsflib::ReadWav(resampled);
     SEQLIB_CHECK(read16.rate == kRate && read16.bits == 16 && !read16.floating);
-    SEQLIB_CHECK(read16.pcm.channels.size() == 2 && read16.pcm.channels[0] == left16);
-    SEQLIB_CHECK(read16.pcm.channels.size() == 2 && read16.pcm.channels[1] == right16);
+    SEQLIB_CHECK(read16.channels.size() == 2 && read16.channels[0] == left16);
+    SEQLIB_CHECK(read16.channels.size() == 2 && read16.channels[1] == right16);
     SEQLIB_CHECK(read24.rate == kRate && read24.bits == 24 && !read24.floating);
     SEQLIB_CHECK(read_floats.rate == kRate && read_floats.bits == 32 && read_floats.floating);
-    SEQLIB_CHECK(read_resampled.rate == 48000 && read_resampled.pcm.channels[0].size() == 48000);
+    SEQLIB_CHECK(read_resampled.rate == 48000 && read_resampled.channels[0].size() == 48000);
 
     // The 24-bit samples: 0.5 is 0x400000, -2.0 clamps to -0x800000, and 3/65536 is 384.
     const std::size_t data24 = pcm24.size() - samples.size() * 3;
@@ -485,17 +490,17 @@ void TestWav()
     SEQLIB_CHECK_EQ(LittleAt(normalised, data32 + 3 * 4, 4), std::bit_cast<uint32_t>(0.75f));
     SEQLIB_CHECK_EQ(LittleAt(normalised, data32 + 4 * 4, 4), std::bit_cast<uint32_t>(-1.0f));
 
-    const seqlib::WavContents read_dithered = seqlib::ReadWav(dithered);
+    const xsflib::WavContents read_dithered = xsflib::ReadWav(dithered);
     SEQLIB_CHECK(dithered == MixdownWav(samples, kRate, {.dither = true}));
     for (std::size_t i = 0; i < left16.size(); i++)
     {
-        SEQLIB_CHECK(std::abs(read_dithered.pcm.channels[0][i] - left16[i]) <= 1);
-        SEQLIB_CHECK(std::abs(read_dithered.pcm.channels[1][i] - right16[i]) <= 1);
+        SEQLIB_CHECK(std::abs(read_dithered.channels[0][i] - left16[i]) <= 1);
+        SEQLIB_CHECK(std::abs(read_dithered.channels[1][i] - right16[i]) <= 1);
     }
 
-    const seqlib::WavContents read_looped = seqlib::ReadWav(looped_floats);
-    SEQLIB_CHECK(read_looped.floating && read_looped.pcm.loop);
-    SEQLIB_CHECK(read_looped.pcm.loop_start == 1 && read_looped.pcm.loop_end == 3);
+    const xsflib::WavContents read_looped = xsflib::ReadWav(looped_floats);
+    SEQLIB_CHECK(read_looped.floating && read_looped.loop);
+    SEQLIB_CHECK(read_looped.loop_start == 1 && read_looped.loop_end == 3);
 }
 
 // The names of a batch's files are safe on every system, unique whatever their case and against files that are there

@@ -17,8 +17,8 @@
 
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/stream_file.h"
-#include "seqlib/read_error.h"
-#include "seqlib/wav.h"
+#include "xsflib/binary.h"
+#include "xsflib/wav.h"
 
 #include "audio/resampler.h"
 #include "edit/streams.h"
@@ -97,21 +97,21 @@ namespace
 sar::Pcm WavPcm(std::span<const uint8_t> bytes)
 {
     sar::Pcm pcm;
-    seqlib::WavContents wav;
+    xsflib::WavContents wav;
     try
     {
-        wav = seqlib::ReadWav(bytes);
+        wav = xsflib::ReadWav(bytes);
     }
-    catch (const seqlib::ReadError& error)
+    catch (const xsflib::FormatError& error)
     {
-        throw std::invalid_argument("Can't read this file as a WAV file: " + error.Reason() +
+        throw std::invalid_argument("Can't read this file as a WAV file: " + std::string(error.what()) +
                                     ". An AAC stream can be replaced with an AAC, WAV or stream file.");
     }
 
-    pcm.channels = std::move(wav.pcm.channels);
-    pcm.loop = wav.pcm.loop;
-    pcm.loop_start = wav.pcm.loop_start;
-    pcm.loop_end = wav.pcm.loop_end;
+    pcm.channels = std::move(wav.channels);
+    pcm.loop = wav.loop;
+    pcm.loop_start = wav.loop_start;
+    pcm.loop_end = wav.loop_end;
     pcm.sample_rate = wav.rate;
     if (!pcm.loop)
     {

@@ -47,6 +47,11 @@
 namespace hokuto::song
 {
 
+// The channels of a DSE song whose notes the reads, the arrangement and the MIDI export show: ntdlib's performer of DSE
+// records channels 0 to 15, the channels of a MIDI port. A song's settings count up to 255 channels, and the model
+// plays them all. No game is known to use a channel past 15.
+inline constexpr int kDseReadChannels = 16;
+
 // A wave bank of a set, the main bank that contains the waves of a bank without samples, or null, where the bank's file
 // starts in the bytes that LoadDseSet read, and the length of the driver's tick for the bank's file. The tick sets
 // the steps of the envelopes and the LFOs. `oldest` holds the bytes of a bank file of version 0x402, and is null for
@@ -81,6 +86,10 @@ struct DseSet
     // The length of the driver's tick in microseconds, by the sounds' numbers.
     std::vector<int> ticks;
 
+    // The driver's voices that the game holds from its start-up on, a bit for each (ntdlib::dse::HeldVoicesOf): Ni no
+    // Kuni's player of streams holds voices 10 to 15. No note plays on them.
+    uint16_t held_voices = 0;
+
     std::vector<ntdlib::dse::SongState> states; // the state in which each sound starts, by the sounds' numbers
     std::vector<DseBank> banks;                 // every wave bank of the files, in their order
     std::vector<std::string> warnings;          // the files that can't be read, and the songs without their banks
@@ -102,10 +111,12 @@ std::shared_ptr<const DseSet> LoadDseSet(std::span<const uint8_t> set, ntdlib::d
 
 // The build of the driver in the code of the cartridge image `image`: its ARM9 binary and its overlays
 // (ntdlib::dse::BuildOf). Bytes that aren't such an image, and a build that no model covers, give the later build. The
-// image can leave out the bytes of 0xFF at its end (format::Cartridge).
+// image can leave out the bytes of 0xFF at its end (format::Cartridge): files past its end read as zeros
+// (ntdlib::ntr::Rom::ParsePartial).
 ntdlib::dse::Build DseBuildOf(std::span<const uint8_t> image);
 
-// The game code in the header of the cartridge image `image`, or an empty string for bytes that aren't such an image.
+// The game code in the header of the cartridge image `image`, or an empty string for bytes shorter than a header. The
+// image can leave out the bytes of 0xFF at its end (format::Cartridge).
 std::string DseGameCodeOf(std::span<const uint8_t> image);
 
 // The notes for the user when the cartridge image `image` opens with its sounds `set`, one for each guess that the

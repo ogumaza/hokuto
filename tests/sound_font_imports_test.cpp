@@ -42,6 +42,7 @@
 #include "song/ds.h"
 #include "song/preview.h"
 #include "song/sequence.h"
+#include "test_math.h"
 
 namespace
 {
@@ -129,24 +130,13 @@ double PeriodOf(const std::vector<float>& samples, std::size_t from)
     return static_cast<double>(last - *first) / static_cast<double>(rises - 1);
 }
 
-float PeakOf(const std::vector<float>& samples)
-{
-    float peak = 0;
-    for (const float sample : samples)
-    {
-        peak = std::max(peak, std::abs(sample));
-    }
-
-    return peak;
-}
-
 // Checks that the note of `preview` sounds, with the saw's period at `output_rate`. The note's key 60 plays the saw at
 // its rate.
 void CheckNote(hokuto::audio::Renderer& preview, double output_rate)
 {
     const std::vector<float> left = LeftOf(preview, 16384);
     XSFLIB_CHECK(left.size() >= 8192);
-    XSFLIB_CHECK(PeakOf(left) > 0.01F);
+    XSFLIB_CHECK(hokuto::testing::Peak(left) > 0.01F);
     const double expected = output_rate * static_cast<double>(kPeriod) / kRate;
     XSFLIB_CHECK(std::abs(PeriodOf(left, 2048) - expected) < expected * 0.01);
 }

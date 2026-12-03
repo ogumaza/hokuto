@@ -49,9 +49,11 @@ struct QuintetRom final : DriverRom
     std::vector<int> SamplesOfSound(uint32_t sound) const override;
     std::vector<uint32_t> TrackPrograms(int track) const override;
     Sequence ReadSequence(uint32_t sound) const override;
-    ntdlib::sequence_export::Conversion ConvertToMidi(uint32_t sound, const std::string& program) const override;
+    ntdlib::sequence_export::Conversion Converted(
+        uint32_t sound, agblib::sequence_export::agb::ConvertSettings settings) const override;
     ntdlib::sequence_export::BankConversion ConvertSamples(std::span<const int> samples,
                                                            const std::string& program) const override;
+    double ReferenceGain() const override;
     std::unique_ptr<DriverPlayer> MakePlayer() const override;
 
     // An audition plays a note on a channel of a song, with the instrument that the program of the Key Editor selects

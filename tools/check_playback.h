@@ -149,12 +149,11 @@ std::vector<NoteStart> NotesStarted(Player& player, const Channels& channels,
 
 // The model's output, the sequence player's tick count before and after each frame, the position before and after each
 // frame, whether a sound still played or a channel still sounded before each frame, and the notes that each frame
-// started. The position is the tick count until the sequence ends. It then goes on at the tempo at the end. With one of
-// nn::atk's effects, `ring_frames` gives the frames that the effects may ring for after the output last had sound, and
-// a frame within ±`silence` counts as silent (song::SwitchRingingFrames). Otherwise only a frame of zeros does.
+// started. The position is the tick count until the sequence ends. It then goes on at the tempo at the end. `ringing`
+// gives whether the effects may still ring before each frame (ntdlib::nx::atk::Engine::EffectsRinging). With one of
+// nn::atk's effects, the output ends within ±`silence` (song::HasAtkEffects). Otherwise it ends at 0.
 struct ModelRun
 {
-    int ring_frames = 0;
     int silence = 0;
     std::vector<int16_t> samples;
     std::vector<float> floats; // the enhanced mode's output in floating point, or none
@@ -163,6 +162,7 @@ struct ModelRun
     std::vector<double> position_before;
     std::vector<double> position_after;
     std::vector<bool> busy;
+    std::vector<bool> ringing;
     std::vector<std::vector<NoteStart>> notes;
 };
 

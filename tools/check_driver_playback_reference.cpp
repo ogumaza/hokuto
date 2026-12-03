@@ -150,9 +150,9 @@ std::pair<ntdlib::commands::Sequence, std::vector<uint32_t>> DecodedCommands(con
     if (const song::KrawallRom* krawall = song::KrawallOf(&rom))
     {
         agblib::krawall::Decoded decoded = agblib::krawall::DecodeRomSequence(
-            krawall->rom, krawall->info, agblib::krawall::SequenceOfSong(krawall->info, static_cast<int>(sound)));
+            krawall->rom, krawall->info, ntdlib::krawall::SequenceOfSong(krawall->info, static_cast<int>(sound)));
         std::vector<uint32_t> offsets =
-            agblib::krawall::ItemOffsets(decoded.sequence, agblib::krawall::TraitsOf(krawall->info));
+            ntdlib::krawall::ItemOffsets(decoded.sequence, ntdlib::krawall::TraitsOf(krawall->info.build));
         return {std::move(decoded.sequence), std::move(offsets)};
     }
     if (const song::BrownieRom* brownie = song::BrownieOf(&rom))

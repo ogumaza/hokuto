@@ -95,8 +95,8 @@ format::EditorView ViewOf(uint32_t sound, std::span<const int> numbers, const Tr
         {
             view.selected_track = track;
         }
-        view.muted |= song.tracks[i].mute ? uint32_t{1} << *track : 0;
-        view.soloed |= song.tracks[i].solo ? uint32_t{1} << *track : 0;
+        view.muted |= song.tracks[i].mute ? format::ViewTracks().set(*track) : format::ViewTracks();
+        view.soloed |= song.tracks[i].solo ? format::ViewTracks().set(*track) : format::ViewTracks();
     }
 
     // The editors.
@@ -131,8 +131,8 @@ OpenEditors ApplyView(const format::EditorView& view, std::span<const int> numbe
     for (std::size_t i = 0; i < numbers.size() && i < song.tracks.size(); i++)
     {
         const std::optional<uint8_t> track = ViewTrack(numbers[i]);
-        song.tracks[i].mute = track && (view.muted >> *track & 1) != 0;
-        song.tracks[i].solo = track && (view.soloed >> *track & 1) != 0;
+        song.tracks[i].mute = track && view.muted.test(*track);
+        song.tracks[i].solo = track && view.soloed.test(*track);
         if (track && view.selected_track == track)
         {
             arrangement.selected_track = static_cast<int>(i);

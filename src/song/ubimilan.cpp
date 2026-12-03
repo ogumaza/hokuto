@@ -423,14 +423,18 @@ Sequence UbiMilanRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion UbiMilanRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion UbiMilanRom::Converted(uint32_t sound,
+                                                           agblib::sequence_export::agb::ConvertSettings settings) const
 {
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     agblib::sequence_export::ubimilan::SongFiles files =
         agblib::sequence_export::ubimilan::ConvertSongFiles(rom, info, static_cast<int>(sound), settings);
 
     return AgbConversion(SoundName(sound), std::move(files));
+}
+
+double UbiMilanRom::ReferenceGain() const
+{
+    return agblib::sequence_export::ubimilan::ReferenceGain();
 }
 
 ntdlib::sequence_export::BankConversion UbiMilanRom::ConvertSamples(std::span<const int> samples,

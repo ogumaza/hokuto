@@ -525,15 +525,19 @@ Sequence RareRom::ReadSequence(uint32_t sound) const
     return song::ReadSequence(*this, sound);
 }
 
-ntdlib::sequence_export::Conversion RareRom::ConvertToMidi(uint32_t sound, const std::string& program) const
+ntdlib::sequence_export::Conversion RareRom::Converted(uint32_t sound,
+                                                       agblib::sequence_export::agb::ConvertSettings settings) const
 {
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
     settings.version = VersionOf(sound);
     agblib::sequence_export::rare::SongFiles files =
         agblib::sequence_export::rare::ConvertSongFiles(rom, info, SongOf(sound), settings);
 
     return AgbConversion(SoundName(sound), std::move(files));
+}
+
+double RareRom::ReferenceGain() const
+{
+    return agblib::sequence_export::rare::ReferenceGain();
 }
 
 ntdlib::sequence_export::BankConversion RareRom::ConvertSamples(std::span<const int> samples,

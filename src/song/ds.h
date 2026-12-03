@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "ntdlib/commands/sequence.h"
 #include "ntdlib/ntr/archive_player.h"
 #include "ntdlib/ntr/game_profiles.h"
 #include "ntdlib/ntr/snd/driver.h"
@@ -141,6 +142,54 @@ std::vector<uint32_t> DsSounds(const DsArchive& archive);
 // The sounds of both archives that can take other channels in `after` than in `before`: those whose sequence, bank,
 // channel priority or player changed, or whose bank uses a wave archive that changed. Each file counts by its bytes.
 std::vector<uint32_t> DsSoundsThatChange(const DsArchive& before, const DsArchive& after);
+
+// A track of a DS sequence that copies another: it opens at a priority command, item `priority`, and an unconditional
+// jump to the first command of track `original`, item `jump`. It then plays the commands of that track on a second
+// channel. Another Console gives a track such a copy where a driver of the GBA plays a voice louder than one DS
+// channel can. The two channels together play the voice at the driver's level. When the channels run out, a new note
+// first takes the channel of the quietest note in its release. That note can belong to another track. After that, the
+// DS drops the copy's notes before any other: the copy plays at priority 63, below the 64 of the other tracks.
+struct DsTrackCopy
+{
+    friend bool operator==(const DsTrackCopy&, const DsTrackCopy&) = default;
+
+    int copy = 0;
+    int original = 0;
+    uint32_t priority = 0;
+    uint32_t jump = 0;
+};
+
+// The opening of the DS sound that starts at item `start` of `sequence`: the commands that track 0 runs before its
+// first command, all in the first tick. They are the allocation of tracks at `start`, then the track starts, tempos and
+// unconditional jumps that follow. Track 0's first command is the first item past them. The copies of track 0 jump
+// there (DsTrackCopy), and the edits put new commands of track 0's opening there (edit::InsertAtOpening). New track
+// starts go after the opening's last start.
+struct DsOpening
+{
+    std::vector<uint32_t> items;    // the items of the opening, in the order that track 0 runs them
+    std::map<int, uint32_t> starts; // the item that each track's first start names, by track
+    uint32_t allocated = 1;         // the tracks that the sound allocates, a bit each: track 0 alone without one
+    uint32_t first = 0;             // track 0's first command
+    bool runs_into_first = false;   // the opening's last item runs on into `first`, without a jump
+};
+
+DsOpening DsOpeningOf(const ntdlib::commands::Sequence& sequence, uint32_t start);
+
+// The opening of the DS sound whose track 0 opens at item `first` of `sequence` (DsOpeningOf). Where the item before
+// `first` allocates tracks, the sound starts at the allocation. Otherwise it starts at `first`.
+DsOpening DsOpeningBefore(const ntdlib::commands::Sequence& sequence, uint32_t first);
+
+// The copies among the tracks that the opening of the sound at item `start` of `sequence` starts (DsOpeningOf), by
+// their track numbers. A track that copies a copy is no copy, and neither is a track that the allocation leaves out or
+// whose original it leaves out.
+std::vector<DsTrackCopy> DsTrackCopies(const ntdlib::commands::Sequence& sequence, uint32_t start);
+
+// The copies among the tracks that `opening`, an opening of `sequence`, starts (DsTrackCopies).
+std::vector<DsTrackCopy> DsTrackCopiesOf(const ntdlib::commands::Sequence& sequence, const DsOpening& opening);
+
+// The item whose commands a track whose first command is item `opening` of `sequence` copies: the target of the jump,
+// where the track opens at a priority command and an unconditional jump. Nothing for a track that opens otherwise.
+std::optional<uint32_t> DsCopiedItem(const ntdlib::commands::Sequence& sequence, uint32_t opening);
 
 // The name of sound `sound`: the label of its sequence (ntdlib::ntr::Label). A number past the sounds names the number.
 std::string DsSoundName(const DsArchive& archive, uint32_t sound);

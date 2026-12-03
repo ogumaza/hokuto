@@ -367,7 +367,7 @@ int Run(std::vector<std::string> arguments)
     RunEdits(banks, bytes, part, items, streams_only, wave_sounds_only, name, totals);
 
     // The summary, with the part where the run edits one.
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double seconds = xsflib::SecondsSince(began);
     const std::string heading =
         part.n > 1 ? name + " (part " + std::to_string(part.k) + " of " + std::to_string(part.n) + ")" : name;
     PrintSummary(heading, totals, seconds);

@@ -8,10 +8,12 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,28 @@
 
 namespace hokuto::song
 {
+
+// The most tracks of a sequence on any console: DSE's 255. A song's settings count its tracks in a byte that DSE's
+// driver reads unsigned (ntdlib::dse::Player::kHostTracks).
+inline constexpr int kMostTracks = 255;
+
+// Tracks of a model, a bit for each track's number.
+using TrackSet = std::bitset<kMostTracks>;
+
+// A set of tracks for each track's number.
+using TracksOfNumbers = std::array<TrackSet, kMostTracks>;
+
+// The set of track `number` alone, or no track for a number past the tracks.
+inline TrackSet TrackOf(int number)
+{
+    TrackSet tracks;
+    if (number >= 0 && number < kMostTracks)
+    {
+        tracks.set(static_cast<std::size_t>(number));
+    }
+
+    return tracks;
+}
 
 class DriverRom;
 class DriverRules;
@@ -67,9 +91,12 @@ struct Note
     // On the GBA: the PSG channel that the note's voice plays on, 1 to 4, or 0 for a sample. On the DS: the channel
     // that plays the note's PSG voice, less 7: 1 to 6 for the square waves of channels 8 to 13, and 7 and 8 for the
     // noise of channels 14 and 15. Another note has 0. On the GBA, the DS and DSE: whether a later note took the note's
-    // channel, or on DSE its last voice, while the driver still held the note. The note then ends there.
+    // channel, or on DSE its last voice, while the driver still held the note. The note then ends there. On the DS, a
+    // lock of the channel by the game's code can take the channel too (DsProfile::channel_locks). `cut_by_lock` then
+    // says so, and `cut` is set as well.
     uint8_t psg = 0;
     bool cut = false;
+    bool cut_by_lock = false;
 
     // On the DS: the driver's channel that plays the note, or -1.
     int16_t channel = -1;
@@ -125,6 +152,10 @@ struct Track
     std::vector<Stretch> stretches;                     // in the order that they ran
     int channel = -1; // on DSE, the driver's channel that plays the track: tracks of one channel share their settings
 
+    // On the DS, the tracks that copy this track, a bit each (DsTrackCopies in song/ds.h). Each plays the track's
+    // commands on a second channel at a lower priority. The sequence lists no copy among its tracks.
+    uint32_t copies = 0;
+
     // On the GBA, the DS and DSE, the notes that the driver never started, in the order of their ticks. On the GBA, no
     // channel took them, their voice plays nothing, or a later note took their channel before they sounded. On the DS,
     // no channel took them, or their program plays nothing at their key. On DSE, no voice took them, or their program
@@ -132,6 +163,13 @@ struct Track
     // DS, so does a note of length 0. Such a note lasts until its track releases it.
     std::vector<Note> unstarted;
 };
+
+// The tracks of the model that play `track`: the track's number, and on the DS its copies (Track::copies). Mute, solo,
+// the meters and the stems take them all.
+inline TrackSet PlayingTracks(const Track& track)
+{
+    return TrackOf(track.number) | TrackSet(track.copies);
+}
 
 struct Tempo
 {
@@ -456,7 +494,7 @@ std::optional<Loop> FirstLoopOfConversion(const Sequence& shown, const Sequence&
 // wait before a change of the tempo or the loop's end, moves the time of the ticks after it.
 bool SameTiming(const Sequence& a, const Sequence& b);
 
-// For each number of `shown`, a mask of the numbers of the tracks of `played` that play that track of `shown`. `played`
+// For each number of `shown`, the tracks of `played` that play that track of `shown`. `played`
 // is another console's conversion of a song of the GBA or a sequence of the DS or of DSE. Its tracks don't keep the
 // numbers of the source: a track of the source without notes gets no number, and a track that plays several voices can
 // get one for each. Each track of `played` is matched with the track of `shown` that plays most of its notes with the
@@ -464,8 +502,9 @@ bool SameTiming(const Sequence& a, const Sequence& b);
 // of DSE starts a tick's notes at the start of the driver's tick that runs it. The place comes from the map of the
 // ticks (Sequence::arrangement_ticks, or else TickMap). Of two tracks that play as many, the one nearer the notes wins.
 // A track that plays them as another plays them too is matched with the one that has no track yet, and then with the
-// lower number. A track of `played` that shares no note matches none. A song of DSE can number its tracks up to 31.
-std::array<uint32_t, 32> TracksOfConversion(const Sequence& shown, const Sequence& played);
+// lower number. A track of `played` that shares no note matches none. A song of DSE can number its tracks up to 254. A
+// matched track of a conversion for the DS brings its copies along (PlayingTracks).
+TracksOfNumbers TracksOfConversion(const Sequence& shown, const Sequence& played);
 
 // Runs sequence sound `sound` of `archive` through ntdlib's performer, with the settings of the archive's console
 // (SettingsOf), the variables' starting values `values`, the game's `changes` and the rest of the game's start `start`
@@ -486,6 +525,26 @@ Sequence ReadSequence(const ntdlib::rsar::SoundArchive& archive, uint32_t sound,
 // (agblib::mp2k::DecodeSong). Every note plays the song's voice group: a note's program is its voice there. A song has
 // no labels and no variables. Throws std::runtime_error with a message for the user if the song can't be read.
 Sequence ReadSequence(const GbaRom& rom, int song);
+
+// A note of a GBA song's MIDI file whose sound the GBA stops: a later note takes the driver's channel that plays it,
+// held or in its release. `midi_track` is the track of the MIDI file that holds it, from 0, `tick` the MIDI tick of its
+// note-on and `take` the MIDI tick of the take. `fall_db` says how far its release has fallen at the take, at the pace
+// of its SoundFont zone's release (agblib::sequence_export::mp2k::NoteChannel::taken_fall_db).
+struct TakenNote
+{
+    std::size_t midi_track = 0;
+    uint64_t tick = 0;
+    uint8_t key = 0;
+    uint64_t take = 0;
+    double fall_db = 0.0;
+};
+
+// The notes of song `song` of the GBA's `rom` whose channels later notes take, in `midi`, the MIDI file of the song's
+// conversion (ConvertToMidi in song/midi_export.h). agblib's performer plays the song as the conversion does, and gives
+// the tick of each take (agblib::sequence_export::mp2k::NoteChannel). Each MIDI track takes its name from the
+// performance's track. A file that can't be read, or whose ticks aren't a whole number of the performance's, gives
+// none.
+std::vector<TakenNote> TakenNotesOf(const GbaRom& rom, int song, std::span<const uint8_t> midi);
 
 // Runs sound `sound` of `rom` through agblib's performer of Konami's driver, with one pass of its loop (song/konami.h).
 // One tick is one of the driver's frames. The performer sets the timebase to the number of frames nearest a quarter
@@ -546,7 +605,7 @@ Sequence ReadSequence(const RareRom& rom, uint32_t sound);
 // be read.
 Sequence ReadSequence(const QuintetRom& rom, uint32_t sound);
 
-// Runs sound `sound` of `rom` through agblib's performer of Krawall, with one pass of its loop (song/krawall.h). The
+// Runs sound `sound` of `rom` through ntdlib's performer of Krawall, with one pass of its loop (song/krawall.h). The
 // performer counts the ticks of the MIDI file of ntdlib's conversion. A tick of the player lasts the MIDI ticks that
 // the timing of the conversion sets for it. Each of the module's first 16 channels is a track. Each note leads to the
 // entry of its row, at its offset from the module's first pattern (agblib::krawall::DecodeRomSequence). Every note has
@@ -574,18 +633,19 @@ Sequence ReadSequence(const DsArchive& archive, uint32_t sound, const StartValue
 // are those of its channel, from 0 to 127 and from -64 to 63: tracks that share a channel show the same settings. DSE
 // has no sends. A note's bank slot is the place among the sound's wave banks of the bank that its channel selects, and
 // its program is a program of that bank. DSE has no labels, no calls and no variables. Throws std::runtime_error with a
-// message for the user if the sound can't be read, or if it has more tracks than a model mutes and meters
-// (SequenceModel::kTracks).
+// message for the user if the sound can't be read.
 Sequence ReadSequence(const DseSet& set, uint32_t sound);
 
 // The notes of a GBA song, a DS sound or a sound of DSE that collide on the console's channels: those that a later
-// note cuts short (Note::cut), and those that the driver never starts (Track::unstarted).
+// note cuts short (Note::cut), those that the driver never starts (Track::unstarted), and on the DS those that a lock
+// of the channel by the game's code cuts short (Note::cut_by_lock). `cut` leaves out the notes of `locked`.
 struct Collisions
 {
     friend bool operator==(const Collisions&, const Collisions&) = default;
 
     std::size_t cut = 0;
     std::size_t unstarted = 0;
+    std::size_t locked = 0;
 };
 
 // The collisions of `sequence`, a GBA song, a DS sound or a sound of DSE that ReadSequence returns.
@@ -605,8 +665,8 @@ struct AddedCollisions
 std::vector<AddedCollisions> AddedGbaCollisions(const GbaRom& before, const GbaRom& after,
                                                 const std::vector<int>& songs);
 
-// The same for the DS's sounds. AddedCollisions::song contains the number of a sound. A sound that either archive can't
-// read stays out.
+// The same for the DS's sounds, with the notes that a lock of the channel by the game's code cuts short.
+// AddedCollisions::song contains the number of a sound. A sound that either archive can't read stays out.
 std::vector<AddedCollisions> AddedDsCollisions(const DsArchive& before, const DsArchive& after,
                                                const std::vector<uint32_t>& sounds);
 

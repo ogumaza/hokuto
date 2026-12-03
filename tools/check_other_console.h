@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -33,6 +34,7 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sound_build.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_part.h"
@@ -43,6 +45,7 @@
 #include "edit/ds_files.h"
 #include "edit/other_console.h"
 #include "edit/replace.h"
+#include "edit/tracks.h"
 #include "format/archive.h"
 #include "format/codes.h"
 #include "format/drivers.h"
@@ -59,6 +62,7 @@
 #include "song/items.h"
 #include "song/konami.h"
 #include "song/midi_export.h"
+#include "song/mixdown.h"
 #include "song/played.h"
 #include "song/sequence.h"
 #include "song/streams.h"
@@ -91,7 +95,8 @@ Played PlayDry(const song::Played& source, song::Sequence sequence, double secon
 // order of their times, with their keys and levels. The two performers read other numbers of passes of a loop: `sent`
 // counts as many notes as `gba`. MP2K's velocity scales a note's level, and NintendoWare's engines scale it by the
 // square of the velocity. With `squared`, a note of `sent` compares with the velocity whose square comes nearest the
-// velocity on the GBA. The DS's velocities compare as they are.
+// velocity on the GBA, but for a note of the GBA's PSG: its velocity stays out, and only its key and time count. agblib
+// scales such a velocity to the level of the PSG's 16 steps. The DS's velocities compare as they are.
 std::optional<double> GbaNotesOff(const song::Sequence& gba, const song::Sequence& sent, double seconds, bool squared);
 
 // Whether `a` and `b` start the same notes: each track's notes at their ticks, with their keys, velocities and

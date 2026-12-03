@@ -45,14 +45,15 @@ struct KeyNote
     uint32_t command = 0; // the offset of the note's command (song::Note::command)
     int bank_slot = 0;
     uint32_t program = 0;
-    int psg = 0;      // on the GBA and the DS, the PSG channel of the note's voice, or 0 (song::Note::psg)
-    bool cut = false; // on the GBA and the DS, a later note took the note's channel while it sounded (song::Note::cut)
+    int psg = 0;              // on the GBA and the DS, the PSG channel of the note's voice, or 0 (song::Note::psg)
+    bool cut = false;         // on the GBA and the DS, the note lost its channel while it sounded (song::Note::cut)
+    bool cut_by_lock = false; // on the DS, a lock of the game's code took the channel, not a later note
     std::optional<int8_t> sample_semitones = {}; // on Konami's driver, a sample's note (song::Note::sample_semitones)
 };
 
 // A note of any track of the song on a PSG channel of the console, for the lane of channels in the Key Editor: the
 // channel (song::Note::psg), the ticks and the key of the note, the name and the colour of its track, and whether it
-// belongs to the shown track, a later note cut it short, or the driver never started it.
+// belongs to the shown track, a later note or a lock of the game's code cut it short, or the driver never started it.
 struct ChannelBar
 {
     int channel = 1;
@@ -63,6 +64,7 @@ struct ChannelBar
     ImU32 colour = 0;
     bool shown = false;
     bool cut = false;
+    bool cut_by_lock = false;
     bool unstarted = false;
 };
 

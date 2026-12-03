@@ -19,6 +19,7 @@
 #include "edit/drivers.h"
 #include "edit/notes.h"
 #include "song/archive.h"
+#include "song/ds.h"
 
 namespace hokuto::edit
 {
@@ -104,6 +105,55 @@ void CheckInsertable(const format::File& file, const ntdlib::commands::Sequence&
     }
 }
 
+// The item where track 0 of a DS sound runs the stretch `stretch` from, where the stretch opens track 0 with an
+// opening that starts copies of tracks (song::DsOpening, song::DsTrackCopies) and `command`, before item `at` of
+// `commands`, would go into that opening (InsertCommand). The command then goes at track 0's first command, as
+// InsertAtOpening puts it. A track start, a tempo or a jump keeps the opening together and goes where it is put. An
+// allocation goes where it is put too: CheckInsertable refuses one anywhere but the sequence's first command. Any other
+// command with a target, such as a call or a conditional jump or track start, would end the opening before the copies'
+// starts. The copies would then play as tracks of their own, and the insert is refused. At track 0's first command,
+// such a command goes where it is put. Nothing for a command put outside the opening, and for a sound without copies:
+// a command goes where it is put.
+std::optional<uint32_t> DsOpeningInsert(const ntdlib::commands::Sequence& commands,
+                                        const std::vector<uint32_t>& offsets, const song::Stretch& stretch, uint32_t at,
+                                        const Command& command)
+{
+    const bool keeps = command.kind == Kind::kAllocateTracks ||
+                       (!command.conditional && (command.kind == Kind::kOpenTrack || command.kind == Kind::kTempo ||
+                                                 command.kind == Kind::kJump));
+    const std::optional<uint32_t> first = ItemAtOffset(offsets, stretch.first);
+    if (keeps || !first || stretch.entry != ntdlib::sequence_export::Entry::kOpen)
+    {
+        return std::nullopt;
+    }
+
+    // A track start names the first command of each track but track 0.
+    const auto names_first = [&first](const Command& item)
+    {
+        return item.kind == Kind::kOpenTrack && !item.target_outside && item.target == *first;
+    };
+    const song::DsOpening opening = song::DsOpeningBefore(commands, *first);
+    const bool inside = std::ranges::find(opening.items, at) != opening.items.end();
+    if (std::ranges::any_of(commands.items, names_first) || (!inside && at != opening.first) ||
+        song::DsTrackCopiesOf(commands, opening).empty())
+    {
+        return std::nullopt;
+    }
+    if (ntdlib::commands::HasTarget(command.kind))
+    {
+        if (inside)
+        {
+            throw std::invalid_argument(
+                "Track 0's opening starts copy tracks, and this command would end the opening before them. Can't "
+                "insert it here.");
+        }
+
+        return std::nullopt;
+    }
+
+    return *first;
+}
+
 } // namespace
 
 Edited InsertCommand(const format::File& file, uint32_t sequence, const CommandPlace& place, bool entered,
@@ -121,6 +171,27 @@ Edited InsertCommand(const format::File& file, uint32_t sequence, const CommandP
     if (console.driver)
     {
         EditsOf(*console.driver).PrepareInsert(file, sequence, commands, at, command);
+    }
+
+    // On the DS, a command in track 0's opening goes at track 0's first command. The track starts stay together there,
+    // and the copies of track 0 play the command too (song::DsTrackCopies).
+    const std::optional<uint32_t> opening =
+        console.engine == format::Engine::kDs
+            ? DsOpeningInsert(commands, Offsets(commands, console), place.stretch, at, command)
+            : std::nullopt;
+    if (opening)
+    {
+        Edited edited{file, {}, {}};
+        const OpeningInsertion added =
+            InsertAtOpening(edited.file, sequence, *opening, 0, {Nearest(console, std::move(command))});
+        CheckedOffsets(*edited.file.sequences[sequence], console);
+        edited.added.push_back(added.first + added.count - 1);
+        for (uint32_t item = 0; item < commands.items.size(); item++)
+        {
+            edited.items.emplace_back(item < added.first ? item : item + added.count);
+        }
+
+        return Held(file, std::move(edited), sequence);
     }
 
     if (ntdlib::commands::HasTarget(command.kind) && !command.target_outside && command.target > commands.items.size())

@@ -29,6 +29,7 @@
 #include "edit/engine_loops.h"
 #include "format/archive.h"
 #include "song/archive.h"
+#include "song/ds.h"
 #include "song/track_flow.h"
 
 namespace hokuto::edit
@@ -336,6 +337,61 @@ uint32_t AfterDseBankSelects(const ntdlib::commands::Sequence& edited, uint32_t 
     return first;
 }
 
+// Throws std::invalid_argument with a message for the user where a command of `edited` outside `opening`, track 0's
+// opening on the DS, leads into the opening (InsertAtOpening). Such a command would run on into new commands at track
+// 0's first command. NITRO-Composer reads an allocation of tracks as no command away from a sound's start, and its
+// mask's bytes as commands.
+void CheckOpeningEntries(const ntdlib::commands::Sequence& edited, const song::DsOpening& opening)
+{
+    using ntdlib::commands::Kind;
+    if (!opening.runs_into_first)
+    {
+        return;
+    }
+
+    for (uint32_t item = 0; item < edited.items.size(); item++)
+    {
+        const ntdlib::commands::Command& command = edited.items[item];
+        const auto into = std::ranges::find(opening.items, command.target);
+        if (!ntdlib::commands::HasTarget(command.kind) || command.target_outside || into == opening.items.end() ||
+            std::ranges::find(opening.items, item) != opening.items.end())
+        {
+            continue;
+        }
+
+        const Kind kind = edited.items[*into].kind;
+        const std::string target = kind == Kind::kAllocateTracks ? "the track allocation"
+                                   : kind == Kind::kOpenTrack    ? "a track start"
+                                   : kind == Kind::kTempo        ? "the tempo"
+                                                                 : "a jump";
+        throw std::invalid_argument("A command in the sequence jumps to " + target +
+                                    " at its start. Can't add a command at the start of track 0.");
+    }
+}
+
+// Track 0's opening on the DS before item `first` of `sequence`, which InsertAtOpening keeps whole: the walk from the
+// sound's start (song::DsOpeningBefore) where it starts copies of tracks. A copy opens at a jump to track 0's first
+// command, past the opening, and a new command anywhere in the opening would end the walk before the copies' starts.
+// Without a copy, nothing needs to stay together. The new commands then go at `first` itself, right after the
+// allocation where there is one, and before the track starts: only track 0 runs them. Only the allocation then runs on
+// into them.
+song::DsOpening KeptOpening(const ntdlib::commands::Sequence& sequence, uint32_t first)
+{
+    using ntdlib::commands::Kind;
+    song::DsOpening opening = song::DsOpeningBefore(sequence, first);
+    if (song::DsTrackCopiesOf(sequence, opening).empty())
+    {
+        // DsOpeningBefore starts at the allocation before `first`, where there is one.
+        const bool allocated = !opening.items.empty() && opening.items.front() < first &&
+                               sequence.items[opening.items.front()].kind == Kind::kAllocateTracks;
+        opening.items = allocated ? std::vector<uint32_t>{opening.items.front()} : std::vector<uint32_t>{};
+        opening.first = first;
+        opening.runs_into_first = allocated;
+    }
+
+    return opening;
+}
+
 // The new place of an item after InsertAtOpening puts `count` commands and `jumps` jumps past them at item `first`.
 struct OpeningMove
 {
@@ -357,9 +413,10 @@ struct OpeningMove
 
 // Moves the targets and the labels of `edited` by `moved` for the new commands at the opening of track `track`. `edits`
 // is the class of the engine family of the track. With `opening_labels`, the labels at the opening go on naming the new
-// commands (InsertAtOpening).
+// commands (InsertAtOpening). The jumps of `entries`, items of `edited`, lead to the new commands too: on the DS, the
+// jumps of track 0's opening and those that open copies of the track.
 void MoveTargetsAndLabels(ntdlib::commands::Sequence& edited, const EngineEdits& edits, int track, bool opening_labels,
-                          const OpeningMove& moved)
+                          const OpeningMove& moved, std::span<const uint32_t> entries)
 {
     using ntdlib::commands::Command;
 
@@ -368,9 +425,10 @@ void MoveTargetsAndLabels(ntdlib::commands::Sequence& edited, const EngineEdits&
     // A command that opens the track leads to the new commands. On the GBA's other drivers, the driver defines the
     // commands that open a track (DriverEdits::OpensTrack). The song header of Nintendo R&D2's driver opens track 0
     // too, and an entry of a sound effects' sequence opens a sound effect's track 0.
-    const auto opens = [track, &edits, &edited](const Command& item)
+    const auto opens = [track, &edits, &edited, entries](const Command& item)
     {
-        return edits.OpensTrack(edited, item, track);
+        const auto index = static_cast<uint32_t>(&item - edited.items.data());
+        return edits.OpensTrack(edited, item, track) || std::ranges::find(entries, index) != entries.end();
     };
 
     // A label at `first` that a jump or a call reaches goes on naming the command that they reach, past the new
@@ -438,22 +496,37 @@ OpeningInsertion InsertAtOpening(format::File& file, uint32_t sequence, uint32_t
         first = TimelineOpening(file, sequence, edited, first, track);
         opening_labels = false;
     }
-    // On the DS, track 0 runs the allocation of tracks at the sequence's first command, and then its first command. The
-    // new commands go after the allocation and require no jump. Elsewhere, NITRO-Composer reads 0xFE as no command, and
-    // the mask's bytes as commands. A target at the allocation would then run the new commands, and the edit refuses
-    // it.
-    const bool after_allocation = console.engine == format::Engine::kDs && track == 0 && first == 1 &&
-                                  !edited.items.empty() && edited.items[0].kind == Kind::kAllocateTracks;
-    const auto at_allocation = [](const Command& item)
+    // On the DS, track 0 opens with its opening: the allocation of tracks at the sound's start, then its track starts,
+    // tempos and jumps (song::DsOpening). Where the opening starts copies of tracks, the new commands go at track 0's
+    // first command, past it. The opening runs on into them without a jump, and its jumps lead to them. A copy of the
+    // track opens at a jump to the track's first command (song::DsCopiedItem), and the jump leads to the new commands
+    // too: the copy plays them as well. A sound without copies keeps only the allocation before the new commands
+    // (KeptOpening): its track starts, and a loop back to a tempo at its start, then skip them. A command that leads
+    // into the kept opening would run on into the new commands, and the edit refuses it.
+    std::vector<uint32_t> entries;
+    bool opening_runs_in = false;
+    if (console.engine == format::Engine::kDs && !timeline)
     {
-        return ntdlib::commands::HasTarget(item.kind) && !item.target_outside && item.target == 0;
-    };
-    if (after_allocation && std::any_of(edited.items.begin(), edited.items.end(), at_allocation))
-    {
-        throw std::invalid_argument(
-            "A command in the sequence jumps to the track allocation at its start. Can't add a command at the "
-            "start of track 0.");
+        if (track == 0)
+        {
+            const song::DsOpening opening = KeptOpening(edited, first);
+            CheckOpeningEntries(edited, opening);
+            first = opening.first;
+            opening_runs_in = opening.runs_into_first;
+            std::ranges::copy_if(opening.items, std::back_inserter(entries),
+                                 [&edited](uint32_t item) { return edited.items[item].kind == Kind::kJump; });
+        }
+
+        for (const Command& item : edited.items)
+        {
+            if (item.kind == Kind::kOpenTrack && !item.conditional && !item.target_outside &&
+                song::DsCopiedItem(edited, item.target) == first)
+            {
+                entries.push_back(item.target + 1);
+            }
+        }
     }
+
     // A channel of a DSE sound effect starts without a bank, and a program selected then stays at 0 (the driver's
     // SelectProgram). The new commands go after the bank's selects at the track's opening. DSE has no jumps.
     const bool dse = console.engine == format::Engine::kDse;
@@ -464,10 +537,10 @@ OpeningInsertion InsertAtOpening(format::File& file, uint32_t sequence, uint32_t
     // A call of Konami's driver counts its commands, and its tracks take no jumps (DriverEdits::JumpsPastOpenings).
     const bool driver_jumps = EditsOf(console).JumpsPastOpenings();
     const uint32_t jumps =
-        !timeline && !after_allocation && !dse && driver_jumps && RunsInto(file, sequence, first) ? 1 : 0;
+        !timeline && !opening_runs_in && !dse && driver_jumps && RunsInto(file, sequence, first) ? 1 : 0;
     const auto count = static_cast<uint32_t>(commands.size());
     const OpeningMove moved{first, jumps, count};
-    MoveTargetsAndLabels(edited, EditsOf(console), track, opening_labels, moved);
+    MoveTargetsAndLabels(edited, EditsOf(console), track, opening_labels, moved, entries);
 
     // The new commands, after the jump past them.
     std::vector<Command> added;

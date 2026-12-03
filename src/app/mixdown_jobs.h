@@ -29,7 +29,7 @@ struct MixdownSources
     edit::BatchSource source;
     song::MixdownMix mix;          // the FX channels' volumes and the Stereo Out fader's gain
     std::optional<uint32_t> shown; // the shown song, with
-    uint32_t shown_mutes = 0;      // the tracks that mute and solo silence there
+    song::TrackSet shown_mutes;    // the tracks that mute and solo silence there
     std::string project;
 };
 
@@ -51,11 +51,12 @@ struct MixdownJobProgress
 std::size_t MixdownThreads();
 
 // Runs `job` with `sources`, and writes its progress to `progress`. A song that fails is counted, and the others go on.
-// A song that plays no notes counts as failed in a MIDI export. `stop` ends the export after the frame that each render
-// is on. A song stopped after some of its files keeps them, and the status counts it apart. The export creates its
-// folder. Its files get unique names unless the job overwrites: a MIDI file's name is free only while its SoundFont 2
-// file, or its folder of SFZ files, is free too. The status names the songs that fade at 10 minutes and the songs whose
-// tails were cut.
+// A song that makes no sound on its console counts as failed in a MIDI export. The reason of song::EmptyConversion
+// follows the mode in which the job plays the song. `stop` ends the export after the frame that each render is on. A
+// song stopped after some of its files keeps them, and the status counts it apart. The export creates its folder. Its
+// files get unique names unless the job overwrites: a MIDI file's name is free only while its SoundFont 2 file, or its
+// folder of SFZ files, is free too. The status names the songs that fade at 10 minutes and the songs whose tails were
+// cut.
 void RunMixdownJob(const MixdownSources& sources, const MixdownJob& job, MixdownJobProgress& progress,
                    const std::atomic<bool>& stop);
 

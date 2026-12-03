@@ -62,6 +62,9 @@ int ChannelRows(const song::Console& console)
 namespace
 {
 
+// What a tooltip says of a note whose channel a lock of the game's code took (song::Note::cut_by_lock).
+constexpr const char* kLockedText = "Cut short: the game locks the channel, such as for a stream.";
+
 // The name of PSG channel `channel` of `console` (song::Note::psg).
 std::string PsgChannelName(const song::Console& console, int channel)
 {
@@ -90,6 +93,10 @@ namespace key_canvas
 
 std::string CutText(const song::Console& console, const KeyNote& note)
 {
+    if (note.cut_by_lock)
+    {
+        return kLockedText;
+    }
     if (console.engine == format::Engine::kDse)
     {
         return "Cut short: a later note steals the voice.";
@@ -124,7 +131,11 @@ std::string UnstartedText(const song::Console& console, const KeyNote& note)
 std::string ChannelBarText(const song::Console& console, const ChannelBar& bar)
 {
     std::string text = bar.track + ": " + KeyName(bar.key) + " on " + PsgChannelName(console, bar.channel);
-    if (bar.cut)
+    if (bar.cut_by_lock)
+    {
+        text += std::string("\n") + kLockedText;
+    }
+    else if (bar.cut)
     {
         text += "\nCut short: a later note steals the channel.";
     }

@@ -27,7 +27,6 @@
 
 #include "agblib/agb/gba.h"
 #include "agblib/konami/commands.h"
-#include "agblib/krawall/commands.h"
 #include "agblib/mp2k/commands.h"
 #include "agblib/mp2k/sequencer.h"
 #include "agblib/quintet/song.h"
@@ -35,6 +34,7 @@
 #include "agblib/rare/song.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
+#include "ntdlib/krawall/commands.h"
 #include "ntdlib/ntr/snd/driver.h"
 #include "ntdlib/ntr/sound.h"
 #include "ntdlib/nwsnd/units.h"
@@ -173,7 +173,7 @@ struct Totals
     std::size_t tempo_move_channels = 0;
     std::size_t tempo_psg = 0;
     std::size_t tempo_overtaken = 0;
-    // The points past the end of a sound without a loop (PastEnd), before the drags and after them.
+    // The points past the end of a sound (PastEnd), before the drags and after them.
     std::size_t tempo_past_end = 0;
     std::size_t tempo_drag_past_end = 0;
     std::size_t tempo_move_psg = 0;
@@ -250,10 +250,12 @@ TempoRules TempoRulesOf(const CheckedArchive& archive, uint32_t sound);
 // Whether `archive` plays on Quintet's driver, whose performer counts a quarter note in ticks (TempoRules).
 bool CountsQuintetTicks(const CheckedArchive& archive);
 
-// Whether tick `tick` is past the end of `song`, a sound without a loop. A sound whose last change comes more than 10 s
-// after its last sound has died away ends where that sound dies away (ntdlib's EndsAtLastSound). The performer records
-// no tempo after that end.
-bool PastEnd(const hokuto::song::Sequence& song, uint32_t tick);
+// Whether tick `tick` is past the end of `song`. A sound whose last change comes more than 10 s after its last sound
+// has died away ends where that sound dies away (ntdlib's EndsAtLastSound). The performer records no tempo after that
+// end. On DSE (`dse`), a sound with a loop ends at the loop's end. There a new tempo can move the loop a whole number
+// of passes earlier: the notes that the driver never starts follow where the driver's ticks fall. A point from the
+// loop's end on then lies past the end. On the other engines, a sound with a loop has no point past its end.
+bool PastEnd(const hokuto::song::Sequence& song, uint32_t tick, bool dse);
 
 // The place of item `item` of sequence `sequence` of `file`.
 CommandPlace PlaceOf(const File& file, uint32_t sequence, uint32_t item);
@@ -403,7 +405,7 @@ bool QuintetFramesDecide(const hokuto::song::Sequence& before, const hokuto::son
 bool CutByVolume(const File& edited, uint32_t sequence, const hokuto::song::Sequence& before,
                  const hokuto::song::Sequence& after, const hokuto::tools::NotesApart& apart);
 
-// Whether `before` and `after`, songs of the GBA or sounds of the DS, run the same note commands. Their notes compare
+// Whether `before` and `after`, songs of the GBA or sounds of the DS or DSE, run the same note commands. Their notes compare
 // as in SamePlaying. The notes that the driver never started count too (song::Track::unstarted). A new tempo moves the
 // frames where earlier notes end and release, and a note can then find a channel that it didn't find before, or lose
 // one. With `psg_apart`, the notes of the PSG channels stay out. A new tempo changes how many frames a note lasts. The
@@ -486,8 +488,8 @@ void PrintTempoTotals(const std::string& name, const Totals& totals, bool gba, b
 // channels (SameNoteCommands), and a sound of Nintendo R&D2's driver whose voices take other notes (VoicesDecide). Each
 // other sound of an edited sequence that plays otherwise has to be among the sounds that the tempo row lists for an
 // edited command. `places` gives where each sound plays (edit::SoundPlaces). The points then move in time (TempoMoves).
-// A song of Konami's driver has no tempo, and the round checks nothing there. A point past the end of a sound without a
-// loop counts apart (PastEnd), before the drags and after them.
+// A song of Konami's driver has no tempo, and the round checks nothing there. A point past the end of a sound counts
+// apart (PastEnd), before the drags and after them.
 void TempoRow(const std::string& name, const File& file, const CheckedArchive& archive,
               const std::vector<std::optional<uint32_t>>& sequences,
               std::span<const std::optional<hokuto::edit::SoundPlace>> places, const std::set<uint32_t>& checked,

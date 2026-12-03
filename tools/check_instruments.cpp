@@ -24,7 +24,9 @@
 // channels 8 to 13, noise on 14 and 15, and a sample on any. The driver assigns a note the quietest of the channels of
 // the lowest priority, and a note without a channel doesn't start. A track can therefore gain or lose notes. The tool
 // counts it apart when each note that is missing from one read is a note that the other read lists among the notes that
-// the driver never started (DsChannelsDecide).
+// the driver never started (DsChannelsDecide). On DSE, a program's key groups give its notes their voices and their
+// priority. A note of a higher priority takes the voice of another track's note, and a note whose voices go in the
+// driver's tick that starts it never plays. The same rule counts such a track apart.
 //
 // A GBA ROM that fills its 32 MiB without free space has no room for a song that grows (tools::Roomless). On such a
 // ROM, the tool leaves out the edits whose songs outgrow their places, and counts them apart.
@@ -224,8 +226,8 @@ std::optional<edit::Reach> ReachOf(Archive& archive, uint32_t sound, std::size_t
             std::printf("%s: %s: the reach can't be found: %s\n", archive.name.c_str(),
                         archive.songs.at(sound).name.c_str(), error.what());
         }
-        const std::chrono::duration<double> taken = std::chrono::steady_clock::now() - start;
-        totals.slowest_reach = std::max(totals.slowest_reach, taken.count());
+        const double taken = xsflib::SecondsSince(start);
+        totals.slowest_reach = std::max(totals.slowest_reach, taken);
         found = archive.reaches.emplace(sound, std::move(reach)).first;
     }
 
@@ -294,7 +296,8 @@ std::vector<Comparison> CompareTracks(const Archive& archive, const InstrumentEd
         comparison.channels = comparison.played != comparison.expected &&
                               ChannelsDecide(archive, change.voices, change.channels, comparison);
         comparison.ds_channels =
-            comparison.played != comparison.expected && archive.archive.ds && DsChannelsDecide(comparison);
+            comparison.played != comparison.expected && (archive.archive.ds || archive.archive.dse) &&
+            DsChannelsDecide(comparison);
         const std::optional<uint32_t> end = MovedEnd(comparison);
         moved = end && (!moved || *end < *moved) ? end : moved;
     }
@@ -422,8 +425,8 @@ void CountTrackChanges(const Archive& archive, const InstrumentEdit& change, con
             continue;
         }
 
-        // On the DS, the new instrument can play on other channels. A note can then take a channel from another
-        // note, or leave it one.
+        // On the DS, the new instrument can play on other channels. On DSE, it can take voices at another priority.
+        // A note can then take a channel or a voice from another note, or leave it one.
         if (comparison.ds_channels)
         {
             ++totals.ds_channels;
@@ -694,10 +697,10 @@ void PrintTotals(const Archive& archive, const Totals& totals)
             "notes weren't compared: their programs give other LFOs, or their banks lack their programs.\n",
             archive.name.c_str(), totals.dse_settings, totals.dse_lfos);
     }
-    if (archive.archive.ds)
+    if (archive.archive.ds || archive.archive.dse)
     {
-        std::printf("%s: apart on the DS: %zu tracks gained or lost notes that the driver never started.\n",
-                    archive.name.c_str(), totals.ds_channels);
+        std::printf("%s: apart on %s: %zu tracks gained or lost notes that the driver never started.\n",
+                    archive.name.c_str(), archive.archive.ds ? "the DS" : "DSE", totals.ds_channels);
     }
     std::printf(
         "%s: %zu sequences, %zu sounds read, %zu unreadable, %zu taking part. %zu edits of the program, %zu tracks "

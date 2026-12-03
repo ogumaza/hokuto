@@ -285,7 +285,8 @@ SoundFiles RenderSoundFiles(const MakeMixdownModel& make_model, const Sequence& 
     }
     for (const MixdownFile& file : files)
     {
-        const MixdownMix mix = file.track ? StemMix(*file.track, settings.mix, settings.stem_effects) : settings.mix;
+        const MixdownMix mix =
+            file.track ? StemMix(sequence, *file.track, settings.mix, settings.stem_effects) : settings.mix;
         const bool dry = file.track && settings.stem_effects == StemEffects::kDry;
         const Mixdown mixdown = RenderMixdown(make_model(dry), range, mix, progress);
         if (mixdown.cancelled)

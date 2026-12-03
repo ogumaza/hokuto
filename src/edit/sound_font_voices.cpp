@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "seqlib/sf2/soundfont.h"
+
 namespace hokuto::edit
 {
 namespace
@@ -154,6 +156,26 @@ double SoundFontAttenuation(const synth::VoiceSetup& voice)
     }
 
     return attenuation;
+}
+
+bool SoundFontFollowsPitchWheel(const synth::VoiceSetup& voice)
+{
+    // A source names a general controller by its low 7 bits when its CC flag is clear (section 8.2.1). Bit 15 of a
+    // destination makes it a link to another modulator (section 8.2.2).
+    constexpr uint16_t kSourceIndex = 0x7F;
+    constexpr uint16_t kLinkedDestination = 0x8000;
+    const auto from_wheel = [](uint16_t source)
+    {
+        return (source & seqlib::sf2::kController) == 0 && (source & kSourceIndex) == seqlib::sf2::kPitchWheel;
+    };
+    const auto bends = [&from_wheel](const synth::ModulatorRecord& modulator)
+    {
+        const bool pitch = modulator.destination == kFineTune || modulator.destination == kCoarseTune ||
+                           (modulator.destination & kLinkedDestination) != 0;
+        return modulator.amount != 0 && pitch && (from_wheel(modulator.source) || from_wheel(modulator.amount_source));
+    };
+
+    return std::ranges::any_of(voice.modulators, bends);
 }
 
 int SoundFontRootKey(const synth::VoiceSetup& voice)

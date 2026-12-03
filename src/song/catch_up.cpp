@@ -72,7 +72,7 @@ void ModelCatchUp::Start(std::shared_ptr<SequenceModel> model, std::shared_ptr<c
         // The model takes the playback's mutes and buses' volumes before each frame.
         const auto follow = [&run_model, &run_clock]
         {
-            run_model->SetMutes(run_clock ? run_clock->Mutes() : 0);
+            run_model->SetMutes(run_clock ? run_clock->Mutes() : TrackSet{});
             if (run_clock)
             {
                 run_model->SetBusVolumes(run_clock->BusVolumes());

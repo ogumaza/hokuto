@@ -345,6 +345,62 @@ std::vector<Command> PastedCommands(const std::vector<Command>& commands, int64_
     return track;
 }
 
+// The copies of track `track` of the DS sound that starts at item `start` of `sequence` (song::DsTrackCopies).
+std::vector<song::DsTrackCopy> DsCopiesOfTrack(const Sequence& sequence, uint32_t start, int track)
+{
+    std::vector<song::DsTrackCopy> copies = song::DsTrackCopies(sequence, start);
+    std::erase_if(copies, [track](const song::DsTrackCopy& copy) { return copy.original != track; });
+
+    return copies;
+}
+
+// A new DS track and its copies: the commands that go after the sequence's items, their labels, and the track starts
+// that go in among the sequence's items (WithNewTrack).
+struct NewTrack
+{
+    std::vector<Command> commands;
+    std::vector<Label> labels;
+    std::vector<Insertion> insertions;
+};
+
+// Gives new track `number` of sound `sound` of `file` a copy at each priority command of `copies`, after its commands
+// in `added` (song::DsTrackCopy). Each copy opens at the priority and a jump to item `entry` of `added.commands`, where
+// the new track enters, and takes a free track and a track start at item `place` of the sequence. The sequence has
+// `count` items. Returns the copies' tracks, a bit each. Throws std::invalid_argument with a message for the user where
+// no track is left for a copy.
+uint32_t AddDsCopies(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
+                     int number, std::span<const Command> copies, uint32_t entry, uint32_t place, uint32_t count,
+                     NewTrack& added)
+{
+    uint32_t taken = 1u << number;
+    for (const Command& priority : copies)
+    {
+        int copy = 0;
+        try
+        {
+            copy = FreeTrack(file, places, sound, std::array{place}, taken);
+        }
+        catch (const std::invalid_argument&)
+        {
+            throw std::invalid_argument(
+                "The track plays on two DS channels through a copy track, and the sound has no free track left for "
+                "the copy.");
+        }
+
+        const auto stub = static_cast<uint32_t>(added.commands.size());
+        added.labels.push_back({TrackLabel(file, sound, copy), stub});
+        added.commands.push_back(priority);
+        added.commands.push_back(Command{.kind = Kind::kJump, .target = entry});
+        Command opening = CommandOf(Kind::kOpenTrack, 0);
+        opening.index = static_cast<uint8_t>(copy);
+        opening.target = count + stub;
+        added.insertions.push_back({place, opening, false});
+        taken |= 1u << copy;
+    }
+
+    return taken & ~(1u << number);
+}
+
 } // namespace
 
 namespace track_detail
@@ -362,14 +418,17 @@ TrackEdit DuplicateArchiveTrack(const format::File& file, std::span<const std::o
         throw std::invalid_argument("The sound has no such track.");
     }
 
-    // Track 0 starts where the sound starts. The track starts that the sound reaches open the others. The copy's track
+    // Track 0 starts where the sound starts, and on the DS at its first command, past the opening (song::DsOpening). A
+    // copy of the opening's jumps would stand before the copy's first command, and a copy track of the track would
+    // then jump past the copy's start. The track starts that the sound reaches open the others. The copy's track
     // starts go in after them.
+    const bool on_ds = ConsoleOf(file).engine == format::Engine::kDs;
     std::vector<uint32_t> targets;
     std::vector<Insertion> insertions;
     if (track == 0)
     {
-        targets.push_back(start.item);
-        const uint32_t place = TrackStartPlace(sequence, start.item);
+        targets.push_back(on_ds ? song::DsOpeningOf(sequence, start.item).first : start.item);
+        const uint32_t place = TrackStartPlace(sequence, start.item, on_ds);
         insertions.push_back({place, CommandOf(Kind::kOpenTrack, 0), place == start.item});
     }
     else
@@ -407,17 +466,41 @@ TrackEdit DuplicateArchiveTrack(const format::File& file, std::span<const std::o
 
     // The copy's labels: the track's name at its first start, and the others' names with a number after them.
     const std::string name = TrackLabel(file, sound, number);
-    std::vector<Label> labels = {{name, moved.at(targets.front())}};
+    NewTrack added{copy, {{name, moved.at(targets.front())}}, std::move(insertions)};
     for (const Label& label : sequence.labels)
     {
         const auto found = moved.find(label.item);
-        if (found != moved.end() && label.item < count && found->second != labels.front().item)
+        if (found != moved.end() && label.item < count && found->second != added.labels.front().item)
         {
-            labels.push_back({label.name, found->second});
+            added.labels.push_back({label.name, found->second});
         }
     }
 
-    return WithNewTrack(file, start, sound, number, copy, labels, std::move(insertions));
+    // On the DS, the new track takes a copy for each copy of the track. Each copy's jump leads where the jump of the
+    // track's copy leads, in the new track's commands.
+    const std::vector<song::DsTrackCopy> copies =
+        on_ds ? DsCopiesOfTrack(sequence, start.item, track) : std::vector<song::DsTrackCopy>();
+    uint32_t copy_tracks = 0;
+    if (!copies.empty())
+    {
+        const auto entry = moved.find(sequence.items[copies.front().jump].target);
+        if (entry == moved.end())
+        {
+            throw std::invalid_argument("The track's copy track jumps to a command that the track doesn't run.");
+        }
+
+        std::vector<Command> priorities;
+        for (const song::DsTrackCopy& of_track : copies)
+        {
+            priorities.push_back(sequence.items[of_track.priority]);
+        }
+
+        copy_tracks = AddDsCopies(file, places, sound, number, priorities, entry->second,
+                                  TrackStartPlace(sequence, start.item, on_ds), count, added);
+    }
+
+    return WithNewTrack(file, start, sound, number, added.commands, added.labels, std::move(added.insertions),
+                        copy_tracks);
 }
 
 } // namespace track_detail
@@ -490,6 +573,10 @@ CopiedTrack CopyArchiveTrack(const format::File& file, std::span<const std::opti
         const std::optional<uint32_t> bank = DsBankOfSound(file, sound);
         copied.banks = bank ? std::vector<uint32_t>{*bank} : std::vector<uint32_t>{};
         copied.ds = true;
+        for (const song::DsTrackCopy& copy : DsCopiesOfTrack(sequence, start.item, track))
+        {
+            copied.copies.push_back(sequence.items[copy.priority]);
+        }
     }
 
     copied.sound = sound;
@@ -518,7 +605,7 @@ TrackEdit PasteArchiveTrack(const format::File& file, std::span<const std::optio
     const SoundStart start = StartOf(file, places, sound);
     const Sequence& sequence = SequenceToEdit(file, start.sequence);
     CheckRoom(file, sequence, sound);
-    const uint32_t place = TrackStartPlace(sequence, start.item);
+    const uint32_t place = TrackStartPlace(sequence, start.item, ds);
     const int number = FreeTrack(file, places, sound, std::array{place});
 
     // The track's times take the sound's ticks.
@@ -530,22 +617,26 @@ TrackEdit PasteArchiveTrack(const format::File& file, std::span<const std::optio
     const std::vector<Command> track = PastedCommands(*commands, tick, copied.entry, slots);
     const auto lead = static_cast<uint32_t>(track.size() - commands->size());
 
-    // The track's name labels its first command. The copied labels name theirs.
-    const std::string name = TrackLabel(file, sound, number);
-    std::vector<Label> labels = {{name, 0}};
+    // Track 0 opens it where a new track starts. The track's name labels its first command, and the copied labels name
+    // theirs.
+    const auto count = static_cast<uint32_t>(sequence.items.size());
+    Command opening = CommandOf(Kind::kOpenTrack, 0);
+    opening.index = static_cast<uint8_t>(number);
+    opening.target = count;
+    NewTrack added{track, {{TrackLabel(file, sound, number), 0}}, {{place, opening, place == start.item}}};
     for (const Label& label : copied.labels)
     {
         if (label.item + lead != 0)
         {
-            labels.push_back({label.name, label.item + lead});
+            added.labels.push_back({label.name, label.item + lead});
         }
     }
 
-    // Track 0 opens it where a new track starts, and the sound's entry takes the banks.
-    Command opening = CommandOf(Kind::kOpenTrack, 0);
-    opening.index = static_cast<uint8_t>(number);
-    opening.target = static_cast<uint32_t>(sequence.items.size());
-    TrackEdit edit = WithNewTrack(file, start, sound, number, track, labels, {{place, opening, place == start.item}});
+    // On the DS, the new track takes a copy for each copy of the copied track, and each copy's jump leads to the new
+    // track's first command. The sound's entry takes the banks.
+    const uint32_t copies = ds ? AddDsCopies(file, places, sound, number, copied.copies, 0, place, count, added) : 0;
+    TrackEdit edit =
+        WithNewTrack(file, start, sound, number, added.commands, added.labels, std::move(added.insertions), copies);
     if (!ds && slots.banks != file.native->tables->sounds[sound].banks)
     {
         const auto take = [sound, &slots](format::NativeArchive& native)

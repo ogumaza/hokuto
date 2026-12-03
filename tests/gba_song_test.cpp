@@ -3,6 +3,8 @@
 // Tests the songs of the GBA (src/song/gba.cpp and gba_samples.cpp).
 
 #include "cart_bytes.h"
+#include "quiet_gba_cart.h"
+#include "song/dry_render.h"
 #include "song_runs.h"
 
 namespace
@@ -164,6 +166,49 @@ void TestGbaExport()
 
     const std::string refusal = ErrorOf<std::runtime_error>([&] { ConvertToMidi(*rom, 1, "Hokuto"); });
     SEQLIB_CHECK(refusal == "Can't convert Song 01. Its header can't be read.");
+}
+
+// The refusals of the songs of QuietGbaCart. Song 0 is silent on the GBA, and enhanced mixing plays it very quietly.
+// Song 1 is silent in both modes. The refusal of song 0's conversion in enhanced mixing says that enhanced mixing plays
+// it. Every other refusal keeps the GBA's text. The list of a batch takes the short reason.
+void TestGbaQuietSongRefusal()
+{
+    using hokuto::song::EmptyConversion;
+    using hokuto::song::FilesFor;
+    using hokuto::testing::QuietRefusal;
+    using hokuto::testing::SilentRefusal;
+
+    const std::shared_ptr<const hokuto::song::GbaRom> rom = hokuto::song::LoadGbaRom(hokuto::testing::QuietGbaCart());
+    const std::atomic<bool> cancel = false;
+    const auto sounds = [&](int song, Mixing mixing)
+    {
+        const auto sequence = std::make_shared<const Sequence>(ReadSequence(*rom, song));
+        const std::vector<float> samples = hokuto::song::RenderDry(rom, sequence, mixing, 2.0, cancel).samples;
+        return std::ranges::any_of(samples, [](float sample) { return sample != 0.0f; });
+    };
+    const auto refusal = [&](int song, Mixing mixing)
+    {
+        try
+        {
+            ConvertToMidi(*rom, song, "Hokuto", FilesFor::kPlayers, false, mixing);
+        }
+        catch (const EmptyConversion& error)
+        {
+            return std::pair<std::string, std::string>(error.what(), error.Reason());
+        }
+        return std::pair<std::string, std::string>();
+    };
+    SEQLIB_REQUIRE(!sounds(0, Mixing::kStrict) && sounds(0, Mixing::kEnhanced));
+    SEQLIB_REQUIRE(!sounds(1, Mixing::kStrict) && !sounds(1, Mixing::kEnhanced));
+
+    const std::pair<std::string, std::string> quiet = refusal(0, Mixing::kEnhanced);
+    const std::pair<std::string, std::string> strict = refusal(0, Mixing::kStrict);
+    const std::pair<std::string, std::string> silent = refusal(1, Mixing::kEnhanced);
+
+    SEQLIB_CHECK(quiet.first == QuietRefusal("Song 00"));
+    SEQLIB_CHECK(quiet.second == "silent on the GBA, very quiet in enhanced mixing");
+    SEQLIB_CHECK(strict.first == SilentRefusal("Song 00") && strict.second == "silent");
+    SEQLIB_CHECK(silent.first == SilentRefusal("Song 01") && silent.second == "silent");
 }
 
 // A GBA ROM with four songs on two voice groups. Group A contains a saw sample at voice 0, PSG channel 2's square wave
@@ -490,6 +535,80 @@ std::vector<Sample> DirectGba(const hokuto::song::GbaRom& rom, bool enhanced, in
     return out;
 }
 
+// The times in seconds of the first and the last pair of `samples`, left then right at `rate`, with a sample at `floor`
+// or above.
+template <typename Sample>
+std::pair<double, double> SoundingSpan(const std::vector<Sample>& samples, int rate, Sample floor)
+{
+    const auto loud = [&](std::size_t frame)
+    {
+        return std::abs(samples[2 * frame]) >= floor || std::abs(samples[2 * frame + 1]) >= floor;
+    };
+    std::size_t first = 0;
+    std::size_t last = samples.size() / 2;
+    while (first < last && !loud(first))
+    {
+        first++;
+    }
+
+    while (last > first && !loud(last - 1))
+    {
+        last--;
+    }
+
+    return {static_cast<double>(first) / rate, static_cast<double>(last) / rate};
+}
+
+// The dry render of a game with Camelot's mixer leaves out the mixer's echo. In a later version of the mixer, each
+// side's echo takes 32/128 of the side's old output and -6/128 of the other side's. A note of a looped sine at full
+// volume plays for 12 ticks, about 0.2 s, with a release of 0, and the track then waits. On agblib's
+// mp2k::ArchivePlayer run directly, the echo sounds on after the note. The dry render has to start where the direct
+// output starts, and fall silent (-60 dBFS) at least two of the console's frames before the direct output does: about
+// 13 frames before it, against none with the echo.
+void TestGbaCamelotDryRender()
+{
+    namespace mp2k_cart = agblib::testing::mp2k_cart;
+    using enum agblib::mp2k::Command;
+
+    std::vector<int8_t> sine(64);
+    for (std::size_t i = 0; i < sine.size(); i++)
+    {
+        sine[i] =
+            static_cast<int8_t>(std::lround(100.0 * std::sin(2.0 * std::numbers::pi * static_cast<double>(i) / 64.0)));
+    }
+
+    mp2k_cart::Cart cart(mp2k_cart::kLaterCamelotMode, {10, 3}, true, false);
+    cart.WriteCamelot();
+    cart.WriteLaterCamelot(88, 32, -6);
+    const uint32_t voices =
+        cart.VoiceGroup({{0, mp2k_cart::Cart::Voice(0, cart.Wave(sine, 13379, 0), 60, {255, 0, 255, 0})}});
+    mp2k_cart::Track track;
+    track.Cmd(kCmdTempo, 75).Cmd(kCmdVoice, 0).Cmd(kCmdVol, 127).Note(12, 60, 127).Wait(84).Fine();
+    cart.Song({track}, voices);
+    const agblib::agb::Rom placed = cart.ToRom();
+    const std::shared_ptr<const hokuto::song::GbaRom> rom = hokuto::song::LoadGbaRom(hokuto::testing::RomBytes(placed));
+    SEQLIB_REQUIRE(rom->info.camelot_mixer && rom->info.camelot_echo == 32 && rom->info.camelot_cross_echo == -6);
+    constexpr int kFrames = 40;
+    agblib::mp2k::ArchivePlayer player(rom->rom, rom->info);
+    player.Start(0, agblib::mp2k::ArchivePlayerOptions{});
+    std::vector<int16_t> direct;
+    for (int frame = 0; frame < kFrames; frame++)
+    {
+        player.RunFrame(direct);
+    }
+
+    const std::atomic<bool> cancel = false;
+    const auto sequence = std::make_shared<const hokuto::song::Sequence>(hokuto::song::ReadSequence(*rom, 0));
+    const hokuto::song::DryRender dry =
+        hokuto::song::DryOf(rom, sequence).render(kFrames / agblib::agb::kFrameRate, cancel);
+
+    const double frame = 1.0 / agblib::agb::kFrameRate;
+    const auto [direct_start, direct_end] = SoundingSpan<int16_t>(direct, player.Rate(), 33);
+    const auto [dry_start, dry_end] = SoundingSpan<float>(dry.samples, dry.rate, 1e-3F);
+    XSFLIB_CHECK(dry_end > dry_start && std::abs(direct_start - dry_start) < frame);
+    XSFLIB_CHECK(direct_end - dry_end >= 2 * frame);
+}
+
 // The model's output from its start, frame after frame, for `frames` of its frames at most.
 std::vector<int16_t> PlayedFrames(SequenceModel& model, int frames)
 {
@@ -578,11 +697,13 @@ int main()
                                         TestGbaSilentSongOfMoreTracks();
                                         TestGbaAddedCollisions();
                                         TestGbaExport();
+                                        TestGbaQuietSongRefusal();
                                         TestGbaVoiceGroups();
                                         TestGbaSongsWithSilencedVoice();
                                         TestGbaVoiceGroupExport();
                                         TestGbaNotePreview();
                                         TestGbaNotePreviewSetUp();
                                         TestGbaStepVoice();
+                                        TestGbaCamelotDryRender();
                                     });
 }

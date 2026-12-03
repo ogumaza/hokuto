@@ -65,6 +65,22 @@ inline constexpr double kCountFloorDbfs = -70.0;
 // std::invalid_argument for a rate below 1,000 Hz.
 LevelComparison CompareLevels(std::span<const float> reference, std::span<const float> render, int rate);
 
+// A window that the measure counts, and the render's level less the reference's there, both held at the floor.
+struct WindowDifference
+{
+    bool operator==(const WindowDifference&) const = default;
+
+    double start = 0.0; // seconds from the start of both renders
+    double db = 0.0;
+};
+
+// The windows that the measure counts in `render` against `reference`, both in interleaved stereo at `rate`, with
+// neither a lag nor a gain. Two renders of one sequence on one model, such as with and without some tracks, line up
+// and play at one gain: a difference in any window then shows. The windows run to the end of the shorter render.
+// Throws std::invalid_argument for a rate below 1,000 Hz.
+std::vector<WindowDifference> CountedDifferences(std::span<const float> reference, std::span<const float> render,
+                                                 int rate);
+
 // The level in dB of each whole window of `samples`, interleaved stereo at `rate`, after the high-pass: the levels that
 // the measure compares. A silent window lies at -200 dB. Throws std::invalid_argument for a rate below 1,000 Hz.
 std::vector<double> WindowLevels(std::span<const float> samples, int rate);

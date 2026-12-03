@@ -18,6 +18,7 @@
 #include "seqlib/midi/reader.h"
 #include "seqlib/sf2/presets.h"
 #include "seqlib/sf2/soundfont.h"
+#include "seqlib/sf2/sources.h"
 
 #include "synth/sound_font.h"
 
@@ -139,88 +140,10 @@ struct Channel
     const PresetRecord* preset = nullptr;
 };
 
-// The curves of the modulators' sources (section 8.2.1). `index` runs from 0 to 127. A fraction counts as the whole
-// value below it. At a whole value v, the concave curve is -20/96 log10(((127 - v) / 127)^2). That equals
-// -5/12 log10((127 - v) / 127). The convex curve is 1 - concave(127 - v). The specification's figures show both curves.
-// Each curve runs from 0 at 0 to 1 at 127.
-double Concave(double index)
-{
-    if (index < 0.0)
-    {
-        return 0.0;
-    }
-    if (index >= 127.0)
-    {
-        return 1.0;
-    }
-
-    const int point = static_cast<int>(index);
-    return point == 0 ? 0.0 : -(5.0 / 12.0) * std::log10((127.0 - point) / 127.0);
-}
-
-double Convex(double index)
-{
-    if (index < 0.0)
-    {
-        return 0.0;
-    }
-    if (index >= 127.0)
-    {
-        return 1.0;
-    }
-
-    const int point = static_cast<int>(index);
-    return point == 0 ? 0.0 : 1.0 + (5.0 / 12.0) * std::log10(point / 127.0);
-}
-
-// The value of a source at x, from 0 to 1, by its direction, its polarity and its curve type (section 8.2.1).
-double CurveValue(double x, bool negative, bool bipolar, int curve)
-{
-    switch (curve)
-    {
-    case 0:
-        if (bipolar)
-        {
-            return negative ? 1.0 - 2.0 * x : 2.0 * x - 1.0;
-        }
-
-        return negative ? 1.0 - x : x;
-
-    case 1:
-        if (bipolar)
-        {
-            const double side = x > 0.5 ? Concave(127.0 * 2.0 * (x - 0.5)) : -Concave(127.0 * 2.0 * (0.5 - x));
-            return negative ? -side : side;
-        }
-
-        return Concave(127.0 * (negative ? 1.0 - x : x));
-
-    case 2:
-        if (bipolar)
-        {
-            const double side = x > 0.5 ? Convex(127.0 * 2.0 * (x - 0.5)) : -Convex(127.0 * 2.0 * (0.5 - x));
-            return negative ? -side : side;
-        }
-
-        return Convex(127.0 * (negative ? 1.0 - x : x));
-
-    default:
-        {
-            const bool high = x >= 0.5;
-            if (bipolar)
-            {
-                return high != negative ? 1.0 : -1.0;
-            }
-
-            return high != negative ? 1.0 : 0.0;
-        }
-    }
-}
-
 // The value of modulator source `source` (section 8.2.1) for a voice of key `key` and velocity `velocity` on `channel`.
-// A 7-bit value v counts as x = v / 128. The pitch wheel's value counts as v / 16384. A negative source turns x into
-// 1 - x. The concave and convex curves of a unipolar source then take 127 x.
-double SourceValue(uint16_t source, const Channel& channel, int key, int velocity)
+// A 7-bit value v counts as x = v / 128. The pitch wheel's value counts as v / 16384. The curve of the source then
+// gives the value at x (seqlib::sf2::SourceValue).
+double VoiceSourceValue(uint16_t source, const Channel& channel, int key, int velocity)
 {
     const int index = source & 0x7F;
     double value = 0.0;
@@ -266,7 +189,7 @@ double SourceValue(uint16_t source, const Channel& channel, int key, int velocit
     }
 
     // The direction, the polarity and the curve.
-    return CurveValue(value / range, (source & 0x100) != 0, (source & 0x200) != 0, source >> 10 & 3);
+    return sf2::SourceValue(source, value / range);
 }
 
 // A triangle LFO (section 8.1.2, generators 21 to 24): silent for its delay, then from 0 up to 1, down to -1 and back.
@@ -461,10 +384,10 @@ public:
                 continue;
             }
 
-            const double primary = SourceValue(modulator.source, channel, pitch_key_, velocity_);
+            const double primary = VoiceSourceValue(modulator.source, channel, pitch_key_, velocity_);
             const double secondary = modulator.amount_source == 0
                                          ? 1.0
-                                         : SourceValue(modulator.amount_source, channel, pitch_key_, velocity_);
+                                         : VoiceSourceValue(modulator.amount_source, channel, pitch_key_, velocity_);
             double value = modulator.amount * primary * secondary;
             if (modulator.transform == 2)
             {

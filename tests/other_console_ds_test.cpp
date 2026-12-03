@@ -352,9 +352,9 @@ void TestDsEngines()
 }
 
 // A file of a DS archive of sequence SEQ_A-B, whose commands are `bytecode`, and a bank of `instruments`, whose wave 0
-// is a square wave.
+// is a square wave. The sequence's player takes the channels whose bits `channels` sets, or any channel with 0.
 File SmallDsFile(const std::vector<uint8_t>& bytecode,
-                 const std::vector<ntdlib::testing::sdat_files::Instrument>& instruments)
+                 const std::vector<ntdlib::testing::sdat_files::Instrument>& instruments, uint16_t channels = 0)
 {
     namespace sdat = ntdlib::sdat;
     namespace sdat_files = ntdlib::testing::sdat_files;
@@ -367,7 +367,7 @@ File SmallDsFile(const std::vector<uint8_t>& bytecode,
     model.sequences = {sdat::SequenceInfo{0, 0, 127, 64, 64, 0, 0, ""}};
     model.banks = {sdat::BankInfo{1, {0, kNone, kNone, kNone}, ""}};
     model.wave_archives = {sdat::WaveArchiveInfo{2, ""}};
-    model.players = {sdat::PlayerInfo{1, 0, 0, 0, ""}};
+    model.players = {sdat::PlayerInfo{1, 0, channels, 0, ""}};
     model.symbols.emplace();
     model.symbols->names[0] = {"SEQ_A-B"};
     model.symbols->names[2] = {"BANK_A"};
@@ -419,6 +419,51 @@ void TestFromDsLevels()
     SEQLIB_CHECK_EQ(VolumeOf(*archive, 0, 1), uint8_t{180});
 }
 
+// A note that the DS stops at once stays stopped on the other consoles. The sequence's player takes channel 0 alone.
+// Track 0 plays key 60 of program 0 for 96 ticks. At tick 24, track 1 plays key 64 of program 1 for 24 ticks at
+// priority 127, and takes the channel. NITRO-Composer then stops track 0's note at once, in the middle of its sustain.
+// Program 0's region has a slow release of 20. Program 1's region has a release of 127, and its notes end at once.
+// ntdlib's converter stops track 0's MIDI part there with control change 120. The new file of the Wii U stops the
+// track's channels there with a mute command, and so do the files that Another Console makes of it for the Switch, the
+// 3DS, the Wii and the DS. At 120 beats a minute, the steal comes at 250 ms and key 64 ends at 500 ms.
+//
+// The anchor is ntdlib's model of the DS: the source plays dry in strict mixing and falls silent once key 64 ends. Key
+// 60 has to sound on each console within 3 dB of the source before the steal. From 40 ms after the source falls silent,
+// each console has to stay 60 dB or more under that level. The 40 ms leave room for the depop ramp of AX on the Wii and
+// for the release on the DS. Without the mute, key 60's release rang on there on each console, at about 4.4 dB under
+// its level up to 1.5 s.
+void TestFromDsStoppedNote()
+{
+    const std::vector<uint8_t> bytecode = {
+        0xFE, 0x03, 0x00,             // 0: tracks 0 and 1
+        0x93, 0x01, 0x0E, 0x00, 0x00, // 3: track 1 at 14
+        0x3C, 0x7F, 0x60,             // 8: key 60 for 96 ticks
+        0x80, 0x60,                   // 11: wait 96 ticks
+        0xFF,                         // 13: the end
+        0x80, 0x18,                   // 14: wait 24 ticks
+        0xC6, 0x7F,                   // 16: priority 127
+        0x81, 0x01,                   // 18: program 1
+        0x40, 0x7F, 0x18,             // 20: key 64 for 24 ticks
+        0x80, 0x18,                   // 23: wait 24 ticks
+        0xFF,                         // 25: the end
+    };
+    const File ds = SmallDsFile(
+        bytecode, {{.type = 1, .region = {.wave = 0, .release = 20}}, {.type = 1, .region = {.wave = 0}}}, 0x0001);
+
+    const song::DryRender source = DryRenderOf(DsArchiveOf(ds), 2.0);
+    const std::vector<song::DryRender> renders =
+        ConsoleRenders(hokuto::edit::ForOtherConsole(ds, 0, sar::Flavor::kCafe).file, 2.0);
+
+    const double silent_from = SilentFrom(source, kSilence);
+    const double note = LouderSide(source, 0.05, 0.23);
+    XSFLIB_CHECK(silent_from > 0.5 && silent_from < 0.6);
+    for (const song::DryRender& render : renders)
+    {
+        XSFLIB_CHECK(std::abs(LouderSide(render, 0.05, 0.23) - note) < 3.0);
+        XSFLIB_CHECK(LouderSide(render, silent_from + 0.04, 1.5) < note - 60.0);
+    }
+}
+
 } // namespace
 
 int main()
@@ -445,5 +490,6 @@ int main()
                                         TestDsEngines();
                                         TestFromDs();
                                         TestFromDsLevels();
+                                        TestFromDsStoppedNote();
                                     });
 }

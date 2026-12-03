@@ -32,6 +32,9 @@
 #include "ntdlib/sequence_export/ntr/performance.h"
 #include "ntdlib/sequence_export/performer.h"
 #include "ntdlib/sequence_export/rsar_instruments.h"
+#include "seqlib/midi/performance.h"
+#include "seqlib/midi/reader.h"
+#include "seqlib/read_error.h"
 #include "xsflib/binary.h"
 
 #include "song/archive.h"
@@ -534,8 +537,11 @@ Collisions CollisionsOf(const Sequence& sequence)
     Collisions collisions;
     for (const Track& track : sequence.tracks)
     {
-        collisions.cut += static_cast<std::size_t>(
-            std::count_if(track.notes.begin(), track.notes.end(), [](const Note& note) { return note.cut; }));
+        for (const Note& note : track.notes)
+        {
+            collisions.cut += note.cut && !note.cut_by_lock ? 1 : 0;
+            collisions.locked += note.cut_by_lock ? 1 : 0;
+        }
         collisions.unstarted += track.unstarted.size();
     }
 
@@ -565,8 +571,9 @@ std::vector<AddedCollisions> AddedCollisionsOf(const Archive& before, const Arch
         }
 
         const Collisions more{now.cut > then.cut ? now.cut - then.cut : 0,
-                              now.unstarted > then.unstarted ? now.unstarted - then.unstarted : 0};
-        if (more.cut > 0 || more.unstarted > 0)
+                              now.unstarted > then.unstarted ? now.unstarted - then.unstarted : 0,
+                              now.locked > then.locked ? now.locked - then.locked : 0};
+        if (more != Collisions{})
         {
             added.push_back({static_cast<int>(song), more});
         }
@@ -576,6 +583,58 @@ std::vector<AddedCollisions> AddedCollisionsOf(const Archive& before, const Arch
 }
 
 } // namespace
+
+std::vector<TakenNote> TakenNotesOf(const GbaRom& rom, int song, std::span<const uint8_t> midi)
+{
+    const agblib::sequence_export::mp2k::Performance performance =
+        agblib::sequence_export::mp2k::PerformSong(rom.rom, rom.info, song, {});
+    seqlib::midi::File file;
+    try
+    {
+        file = seqlib::midi::Read(midi);
+    }
+    catch (const seqlib::ReadError&)
+    {
+        return {};
+    }
+
+    if (performance.timebase == 0 || file.division == 0 || file.division % performance.timebase != 0)
+    {
+        return {};
+    }
+
+    const uint64_t scale = file.division / performance.timebase;
+    const std::vector<std::string> names = seqlib::midi::TrackNames(file);
+    std::vector<TakenNote> taken;
+    for (std::size_t t = 0; t < performance.tracks.size(); ++t)
+    {
+        const std::string& named = performance.track_names[t];
+        const auto found =
+            std::ranges::find(names, named.empty() ? seqlib::midi::DefaultTrackName(static_cast<int>(t)) : named);
+        if (found == names.end())
+        {
+            continue;
+        }
+
+        for (const seqlib::midi::TrackEvent& event : performance.tracks[t])
+        {
+            if (event.kind != seqlib::midi::EventKind::kNoteOn || event.note == 0 ||
+                event.note > performance.note_channels.size())
+            {
+                continue;
+            }
+
+            const agblib::sequence_export::mp2k::NoteChannel& channel = performance.note_channels[event.note - 1];
+            if (channel.taken_tick)
+            {
+                taken.push_back({static_cast<std::size_t>(found - names.begin()), event.tick * scale, event.key,
+                                 *channel.taken_tick * scale, channel.taken_fall_db});
+            }
+        }
+    }
+
+    return taken;
+}
 
 std::vector<AddedCollisions> AddedGbaCollisions(const GbaRom& before, const GbaRom& after,
                                                 const std::vector<int>& songs)

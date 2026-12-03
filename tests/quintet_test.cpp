@@ -58,6 +58,7 @@
 #include "format/file.h"
 #include "format/quintet.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/archive.h"
 #include "song/driver.h"
 #include "song/sequence.h"
@@ -1009,6 +1010,52 @@ void TestWaveTop()
     }
 }
 
+// A cart whose song plays a held sine on FIFO A: sample 0 at its rate (note 12) for a whole note, 158 frames at tempo
+// 90, at the most volume (5E 01), with the FIFO's sides of D0 `pan`, or both sides for none. The game's code passes
+// file 8 as the sample file, for room: a sine of amplitude 100 and 64 points a cycle, 2.5 s at 10,512 Hz.
+std::vector<uint8_t> HeldNoteCart(const std::vector<uint8_t>& pan)
+{
+    constexpr int kSampleFile = 8;
+    constexpr int kSampleRate = 10512;
+    cart::Cart image(agblib::quintet::Revision::kA);
+    image.Resize(0x20000);
+    image.Put16(cart::kGameCode + 26, static_cast<uint16_t>(0x2100 | kSampleFile));
+    const std::vector<uint8_t> cycle = hokuto::testing::SineBytes(100, 64);
+    std::vector<uint8_t> pcm;
+    while (pcm.size() < std::size_t{kSampleRate} * 5 / 2)
+    {
+        pcm.insert(pcm.end(), cycle.begin(), cycle.end());
+    }
+
+    const uint32_t at = cart::FileAddress(kSampleFile);
+    image.Put32(at, static_cast<uint32_t>(6 + pcm.size()));
+    image.Put16(at + 4, kSampleRate);
+    image.PutBytes(at + 6, pcm);
+    image.Put32(at + 6 + static_cast<uint32_t>(pcm.size()), 0);
+
+    cart::Channel fifo;
+    fifo.Bytes({0x7F, 90, 0xDC, 0, 0x5E, 1, 0x4F, 2});
+    if (!pan.empty())
+    {
+        fifo.Bytes({0xD0}).Bytes(pan);
+    }
+
+    std::vector<std::vector<uint8_t>> channels(6, {0xFF});
+    channels[4] = fifo.Note(12, 0).End();
+    image.Songs({cart::Song(channels)});
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note on both sides and of one on the left alone (CheckLevels).
+void TestLevels()
+{
+    for (const std::vector<uint8_t>& bytes : {HeldNoteCart({}), HeldNoteCart({0xFC, 0x02})})
+    {
+        hokuto::testing::CheckLevels(bytes, 0);
+    }
+}
+
 } // namespace
 
 int main()
@@ -1035,5 +1082,6 @@ int main()
                                         TestTempoPartners();
                                         TestRepeatRemoval();
                                         TestExports();
+                                        TestLevels();
                                     });
 }

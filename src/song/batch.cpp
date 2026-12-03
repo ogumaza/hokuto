@@ -110,7 +110,8 @@ Sequence ReadBatchSequence(const Played& played, uint32_t sound, const std::opti
 ntdlib::sequence_export::Conversion ConvertBatchSound(const Played& played, uint32_t sound,
                                                       const std::optional<ntdlib::SndBuild>& wii_build,
                                                       const std::string& program, const StartValues& values,
-                                                      const Changes& changes, const format::SoundStart& start)
+                                                      const Changes& changes, const format::SoundStart& start,
+                                                      Mixing mixing)
 {
     if (played.Wii())
     {
@@ -118,7 +119,7 @@ ntdlib::sequence_export::Conversion ConvertBatchSound(const Played& played, uint
     }
     if (played.Gba())
     {
-        return ConvertToMidi(*played.Gba(), static_cast<int>(sound), program);
+        return ConvertToMidi(*played.Gba(), static_cast<int>(sound), program, FilesFor::kPlayers, false, mixing);
     }
     if (played.Ds())
     {

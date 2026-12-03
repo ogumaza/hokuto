@@ -11,13 +11,14 @@
 // suffix. The file keeps them through a save and a load. Playback, the read, the dry render, the MIDI export and a
 // sound sent to another console have to start the song at its level: the model's output matches ntdlib's dse::Player
 // run directly with dse::StartOf, and the MIDI file matches ntdlib's converter with the same start. Each differs from
-// the song at full level. A file of an older version gets the starts when it opens, and another game's songs start at
-// full level. Where ntdlib's profile of a game can't read the image's code, the import takes the rows of the game and
-// the image opens with a note. So does a file of an older version of such an image. The test image takes the game code
-// BEZJ, an Inazuma Eleven game whose levels ntdlib reads from its code, and holds none of the game's code.
+// the song at full level. The dry render and the sent song's render on the Wii U's model have to lie as far under the
+// song at full level as the game's code puts a song at its level (StartGainDb). A file of an older version gets the
+// starts when it opens, and another game's songs start at full level. Where ntdlib's profile of a game can't read the
+// image's code, the import takes the rows of the game and the image opens with a note. So does a file of an older
+// version of such an image. The test image takes the game code BEZJ, an Inazuma Eleven game whose levels ntdlib reads
+// from its code, and holds none of the game's code.
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -37,14 +38,14 @@
 #include "dse_playing.h"
 #include "edit/dse_files.h"
 #include "edit/other_console.h"
+#include "file_renders.h"
 #include "format/archive.h"
 #include "format/dse_files.h"
 #include "format/file.h"
 #include "format/text.h"
-#include "song/dry_render.h"
+#include "level_checks.h"
 #include "song/dse.h"
 #include "song/midi_export.h"
-#include "song/sequence.h"
 
 namespace
 {
@@ -55,7 +56,9 @@ using files::Bytes;
 using hokuto::format::File;
 using hokuto::format::SoundStart;
 using hokuto::song::DseSet;
-using hokuto::song::Sequence;
+using hokuto::testing::ArchiveOf;
+using hokuto::testing::DryRenderOf;
+using hokuto::testing::GainAgainst;
 using xsflib::testing::Check;
 
 // The game code of the rows: Pokémon Mystery Dungeon: Explorers of Sky.
@@ -65,6 +68,26 @@ constexpr const char* kGame = "C2SE";
 constexpr const char* kLowSong = "SOUND/BGM/bgm0086.smd";
 constexpr const char* kStatesSong = "SOUND/BGM/bgm0125.smd";
 constexpr const char* kFullSong = "SOUND/BGM/bgm0001.smd";
+
+// The level at which the rows start bgm0086.
+constexpr int kLowLevel = 180;
+
+// How far the measured gain of a song at a level may lie from StartGainDb. The driver's integer volumes move the gain
+// of the test's song by about a hundredth of a dB. A level applied twice or not at all lies 6.18 dB off, and a level
+// on a straight law in place of the square lies 3.09 dB off.
+constexpr double kGainToleranceDb = 0.1;
+
+// The gain in dB at which DSE plays a song that the game starts at `level`, against the song at full level. The start
+// sets the song's volume to level × 127 / 256, rounded down (Explorers of Sky's sound thread at 0x02019AB8 to
+// 0x02019AC0). The driver multiplies each channel's volume by the song's volume over 127, and the voice update squares
+// the product of the channel's volume, the note's volume and the envelope's level (0x02074194). A song at volume v
+// therefore plays at (v / 127)^2 of its level at full level.
+double StartGainDb(int level)
+{
+    const int volume = level * 127 / 256;
+
+    return 40.0 * std::log10(volume / 127.0);
+}
 
 // A song of a conductor at a tempo of 120 and a track that plays note 48 for 48 ticks, then note 55 for 48.
 Bytes TestSong()
@@ -139,21 +162,6 @@ std::vector<uint8_t> DirectMidi(const DseSet& set, uint32_t sound, const ntdlib:
         .midi;
 }
 
-// The largest magnitude of the dry render of 2 s of sound `sound`.
-float DryPeak(const std::shared_ptr<const DseSet>& set, uint32_t sound)
-{
-    const auto sequence = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*set, sound));
-    const std::atomic<bool> cancel = false;
-    const hokuto::song::DryRender render = hokuto::song::DryOf(set, sequence).render(2.0, cancel);
-    float peak = 0.0f;
-    for (const float sample : render.samples)
-    {
-        peak = std::max(peak, std::abs(sample));
-    }
-
-    return peak;
-}
-
 // The import gives the file the starts of ntdlib's rows, and the file keeps them through a save and a load in either
 // form. A song that no row lists gets no start. Another game's songs get none.
 void TestImport()
@@ -211,7 +219,8 @@ void TestUnreadLevels()
           "an image of the rows' game gives no note");
 }
 
-// The song that starts at 180 plays, renders dry, converts and goes to another console at that level. The new file of
+// The song that starts at 180 plays, renders dry, converts and goes to another console at that level. The dry render
+// and the sent song on the Wii U's model lie StartGainDb(180), -6.18 dB, under the song at full level. The new file of
 // the other console keeps no level, and comes back from both forms.
 void TestLevel()
 {
@@ -233,17 +242,20 @@ void TestLevel()
     Check(hokuto::testing::StartsDse(hokuto::testing::ModelledDse(full_set, low), Direct(*set, low, full_state)),
           "a file without the start plays at full level");
 
-    const float peak = DryPeak(set, low);
-    const float full_peak = DryPeak(full_set, low);
-    Check(peak > 0.0f && peak < 0.75f * full_peak, "the dry render plays the song lower");
+    const double expected_gain = StartGainDb(kLowLevel);
+    const double dry_gain = GainAgainst(DryRenderOf(full_set, 2.0, low), DryRenderOf(set, 2.0, low));
+    Check(state.level == kLowLevel && std::abs(dry_gain - expected_gain) < kGainToleranceDb,
+          "the dry render plays the song at its level");
 
     const std::vector<uint8_t> midi = hokuto::song::ConvertToMidi(*set, low, "Hokuto").midi;
     Check(midi == DirectMidi(*set, low, state), "the MIDI file is the converter's at the song's level");
     Check(midi != DirectMidi(*set, low, full_state), "and not the converter's at full level");
 
     const hokuto::edit::OtherConsoleSong sent = hokuto::edit::ForOtherConsole(file, low, ntdlib::sar::Flavor::kCafe);
-    Check(sent.file != hokuto::edit::ForOtherConsole(at_full, low, ntdlib::sar::Flavor::kCafe).file,
-          "a song sent to another console goes at its level");
+    const File sent_full = hokuto::edit::ForOtherConsole(at_full, low, ntdlib::sar::Flavor::kCafe).file;
+    const double sent_gain =
+        GainAgainst(DryRenderOf(ArchiveOf(sent_full), 2.0), DryRenderOf(ArchiveOf(sent.file), 2.0));
+    Check(std::abs(sent_gain - expected_gain) < kGainToleranceDb, "a song sent to another console goes at its level");
     Check(sent.file.starts.empty(), "the new file keeps no level, and no start that sets nothing");
     Check(hokuto::format::Read(hokuto::format::Write(sent.file)) == sent.file &&
               hokuto::format::ReadText(hokuto::format::WriteText(sent.file)) == sent.file,

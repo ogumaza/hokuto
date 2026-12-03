@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -28,6 +30,8 @@
 
 #include "song/archive.h"
 #include "song/items.h"
+#include "song/played.h"
+#include "song/sequence_model.h"
 #include "song/starts.h"
 
 namespace hokuto::song
@@ -36,6 +40,51 @@ namespace
 {
 
 namespace export_ = ntdlib::sequence_export;
+
+// The message of EmptyConversion for song `name`. With `quiet`, the song is silent on the GBA, and enhanced mixing
+// plays its notes very quietly.
+std::string EmptyConversionText(const std::string& name, bool quiet)
+{
+    if (quiet)
+    {
+        return name +
+               " is silent on the GBA. Enhanced mixing plays its notes very quietly, but the conversion follows the "
+               "GBA and would be empty.";
+    }
+
+    return name +
+           " makes no sound. It has no notes, or all its notes play at a level of 0. The MIDI file would be empty.";
+}
+
+// The reason of EmptyConversion, after the song's name and a colon in a list of songs.
+std::string EmptyConversionReason(bool quiet)
+{
+    return quiet ? "silent on the GBA, very quiet in enhanced mixing" : "silent";
+}
+
+// Whether song `song` of `rom` sounds in enhanced mixing within `seconds`: whether the model's output holds a sample
+// other than 0 there. The model runs frame by frame and stops at the first such sample. The reverb of MP2K's mixer
+// only follows the notes, and the model plays it. The model takes `rom` without a copy, through a shared_ptr that
+// owns nothing: it lives only while this function runs, and `rom` outlives it.
+bool SoundsInEnhancedMixing(const GbaRom& rom, int song, double seconds)
+{
+    const std::shared_ptr<const GbaRom> borrowed(std::shared_ptr<const GbaRom>(), &rom);
+    SequenceModel model(
+        borrowed, std::make_shared<const Sequence>(ReadSequence(rom, song)),
+        ModelOptions{.mixing = Mixing::kEnhanced, .snapshot_interval = std::numeric_limits<uint32_t>::max()});
+    const double frames = std::max(seconds, 0.0) * model.SampleRate() / static_cast<double>(model.FrameSamples());
+    for (bool plays = model.SeekFrame(0); plays && static_cast<double>(model.Frames()) <= frames;
+         plays = model.RunFrame())
+    {
+        const std::span<const float> output = model.FloatOutput();
+        if (std::ranges::any_of(output, [](float sample) { return sample != 0.0f; }))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 // Writes `bytes` to `path`. Throws std::runtime_error with a message for the user if the write fails.
 void Write(const std::filesystem::path& path, std::span<const uint8_t> bytes)
@@ -192,12 +241,22 @@ export_::Conversion ConvertToMidi(const ntdlib::rsar::SoundArchive& archive, uin
                    SettingsOf(archive, build), program);
 }
 
-export_::Conversion ConvertToMidi(const GbaRom& rom, int song, const std::string& program)
+export_::Conversion ConvertToMidi(const GbaRom& rom, int song, const std::string& program, FilesFor target,
+                                  bool psg_exclusive, Mixing mixing)
 {
-    agblib::sequence_export::agb::ConvertSettings settings;
-    settings.program = program;
+    agblib::sequence_export::agb::ConvertSettings settings = AgbSettingsFor(program, target);
+    settings.psg_exclusive = psg_exclusive;
     agblib::sequence_export::mp2k::SongFiles files =
         agblib::sequence_export::mp2k::ConvertSongFiles(rom.rom, rom.info, song, settings);
+
+    // A song with tracks of notes is silent on the GBA when their levels round to 0. Enhanced mixing doesn't round. A
+    // song without such tracks sounds in neither mode, and needs no render.
+    const agblib::sequence_export::agb::SongReport& report = files.report;
+    if (report.ok && report.silent && report.tracks > 0 && mixing == Mixing::kEnhanced &&
+        SoundsInEnhancedMixing(rom, song, report.seconds))
+    {
+        throw EmptyConversion(GbaSongName(rom, song), true);
+    }
 
     return AgbConversion(GbaSongName(rom, song), std::move(files));
 }
@@ -220,9 +279,7 @@ export_::Conversion AgbConversion(const std::string& name, bool ok, bool silent,
 
     if (silent)
     {
-        throw EmptyConversion(name +
-                              " makes no sound. It has no notes, or all its notes play at a level of 0. The MIDI "
-                              "file would be empty.");
+        throw EmptyConversion(name, false);
     }
 
     export_::Conversion conversion;
@@ -231,6 +288,16 @@ export_::Conversion AgbConversion(const std::string& name, bool ok, bool silent,
     conversion.warnings = std::move(warnings);
 
     return conversion;
+}
+
+EmptyConversion::EmptyConversion(const std::string& name, bool quiet)
+    : std::runtime_error(EmptyConversionText(name, quiet)), reason_(EmptyConversionReason(quiet))
+{
+}
+
+const std::string& EmptyConversion::Reason() const
+{
+    return reason_;
 }
 
 export_::Conversion ConvertToMidi(const DsArchive& archive, uint32_t sound, const StartValues& values,
@@ -256,7 +323,7 @@ export_::Conversion ConvertToMidi(const DsArchive& archive, uint32_t sound, cons
     return FrameConversion(std::move(converted));
 }
 
-export_::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::string& program, DseFilesFor target)
+export_::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::string& program, FilesFor target)
 {
     if (sound >= set.sounds.size())
     {
@@ -267,8 +334,10 @@ export_::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::
     options.build = set.build;
     options.tick_microseconds = DseSoundTick(set, sound);
     options.song_start = DseSoundStart(set, sound);
-    options.linear_pans = target == DseFilesFor::kDsBank;
-    options.volume_lfos_as_mean_power = target != DseFilesFor::kPlayers;
+    options.held_voices = set.held_voices;
+    options.linear_pans = target == FilesFor::kDsBank;
+    options.volume_lfos_as_mean_power = target != FilesFor::kPlayers;
+    options.one_velocity_range = target == FilesFor::kDsBank;
     const std::string name = DseSoundName(set, sound);
     export_::dse::Conversion converted;
     try

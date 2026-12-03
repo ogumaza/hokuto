@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -222,6 +223,10 @@ public:
         region.adshr.sustain = Nearest(envelopes_.Sustains(), at(kSustainVolEnv));
         region.adshr.release = Nearest(envelopes_.Releases(), at(kReleaseVolEnv));
         region.ignore_note_off = at(kPlaysPastRelease) != 0.0;
+        if (!SoundFontFollowsPitchWheel(voice))
+        {
+            ++left_out_[std::string(kPitchWheelOff)];
+        }
 
         return region;
     }
@@ -298,9 +303,11 @@ private:
 
 // The regions of key `key` of `preset`, a preset of `font`, over the velocity ranges that start at `velocities`, with
 // the next range joined where it plays the same (AddPreset). `builder` makes the regions and their waves. `layered`
-// gains one for each range whose voices layer.
+// gains one for each range whose voices layer. `unbent` gains the velocities of each region whose voice the pitch wheel
+// leaves at its pitch.
 std::vector<Region> RegionsAtKey(const synth::SoundFontData& font, const synth::PresetRecord& preset, int key,
-                                 const std::vector<int>& velocities, Builder& builder, std::size_t& layered)
+                                 const std::vector<int>& velocities, Builder& builder, std::size_t& layered,
+                                 std::bitset<128>& unbent)
 {
     std::vector<Region> at_key;
     for (std::size_t v = 0; v < velocities.size(); ++v)
@@ -314,11 +321,20 @@ std::vector<Region> RegionsAtKey(const synth::SoundFontData& font, const synth::
 
         const std::optional<StereoVoices> stereo = StereoVoicesOf(font, voices);
         layered += voices.size() > 1 && !stereo;
+        const synth::VoiceSetup& voice = stereo ? *stereo->left : voices.front();
         const std::optional<sar::VelocityRegion> values =
-            stereo ? builder.RegionOf(*stereo->left, key, &stereo->right_wave) : builder.RegionOf(voices.front(), key);
+            builder.RegionOf(voice, key, stereo ? &stereo->right_wave : nullptr);
         if (!values)
         {
             continue;
+        }
+
+        if (!SoundFontFollowsPitchWheel(voice))
+        {
+            for (int velocity = velocities[v]; velocity <= last; ++velocity)
+            {
+                unbent.set(static_cast<std::size_t>(velocity));
+            }
         }
 
         if (!at_key.empty() && at_key.back().values == *values && at_key.back().last_velocity + 1 == velocities[v])
@@ -357,9 +373,10 @@ bool Continues(const std::vector<Region>& run, const std::vector<Region>& at_key
 
 // Adds the instrument of `preset`, a preset of `font`, to `bank` when the preset is in MIDI bank `midi_bank`, or in
 // any of 0 to 127 for kEveryMidiBank (BankOfSoundFont). `builder` makes the regions and their waves. `layered` gains
-// one for each key and velocity range whose voices layer, and `any` turns true for a preset in the MIDI bank.
+// one for each key and velocity range whose voices layer, and `any` turns true for a preset in the MIDI bank. `unbent`
+// gains the notes whose voices the pitch wheel leaves at their pitch.
 void AddPreset(const synth::SoundFontData& font, const synth::PresetRecord& preset, int midi_bank, Builder& builder,
-               sar::BankFile& bank, std::size_t& layered, bool& any)
+               sar::BankFile& bank, std::size_t& layered, bool& any, UnbentNotes& unbent)
 {
     const bool every = midi_bank == kEveryMidiBank;
     const int64_t number = every ? int64_t{preset.bank} * 128 + preset.program : preset.program;
@@ -375,6 +392,7 @@ void AddPreset(const synth::SoundFontData& font, const synth::PresetRecord& pres
     const std::vector<int> velocities = SoundFontVelocityStarts(font, preset);
     std::vector<Region> regions;
     std::vector<Region> run;
+    UnbentNotes preset_unbent;
     const auto close_run = [&regions, &run]
     {
         regions.insert(regions.end(), run.begin(), run.end());
@@ -382,7 +400,13 @@ void AddPreset(const synth::SoundFontData& font, const synth::PresetRecord& pres
     };
     for (int key = 0; key < 128; ++key)
     {
-        std::vector<Region> at_key = RegionsAtKey(font, preset, key, velocities, builder, layered);
+        std::bitset<128> unbent_velocities;
+        std::vector<Region> at_key = RegionsAtKey(font, preset, key, velocities, builder, layered, unbent_velocities);
+        if (unbent_velocities.any())
+        {
+            preset_unbent[{static_cast<int>(number), key}] = unbent_velocities;
+        }
+
         if (!at_key.empty() && Continues(run, at_key))
         {
             for (Region& region : run)
@@ -410,6 +434,8 @@ void AddPreset(const synth::SoundFontData& font, const synth::PresetRecord& pres
     }
 
     bank.instruments[program] = InstrumentOf(std::move(regions));
+    std::erase_if(unbent, [number](const auto& notes) { return notes.first.first == number; });
+    unbent.merge(preset_unbent);
 }
 
 } // namespace
@@ -422,11 +448,12 @@ SoundFontBank BankOfSoundFont(std::span<const uint8_t> sf2, sar::Flavor flavor, 
     bank.flavor = flavor;
     bank.version = song::ExportVersions(song::ItemKind::kBank, flavor).file;
     Builder builder(font, flavor, gain);
+    SoundFontBank result;
     std::size_t layered = 0;
     bool any = false;
     for (const synth::PresetRecord& preset : font.presets)
     {
-        AddPreset(font, preset, midi_bank, builder, bank, layered, any);
+        AddPreset(font, preset, midi_bank, builder, bank, layered, any, result.unbent);
     }
 
     if (!any)
@@ -437,7 +464,6 @@ SoundFontBank BankOfSoundFont(std::span<const uint8_t> sf2, sar::Flavor flavor, 
                                               ".");
     }
 
-    SoundFontBank result;
     for (uint32_t index = 0; index < builder.Waves().size(); ++index)
     {
         bank.waves.push_back({kSoundFontWaves, index});

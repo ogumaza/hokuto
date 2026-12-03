@@ -35,15 +35,18 @@ namespace hokuto::app
 // over `seconds` (song::CompareLevels). `unplayed` names what neither side played, such as the effects on the aux
 // buses, and can be empty. `departures` names the renderer's known departures from the format's specification, and can
 // be empty. `cut` says that the measure stopped before the end of the export. `random` says that the sound draws random
-// numbers (edit::DrawsRandom).
+// numbers (edit::DrawsRandom). `followed` names the console, such as "the DS", where Hokuto plays notes that the
+// console cuts short or never plays, and the export follows the console (measure::Measure::console_notes). It is empty
+// otherwise.
 std::vector<std::string> MeasuredLines(const song::LevelComparison& comparison, const std::string& renderer,
                                        const std::string& unplayed, const std::string& departures, double seconds,
-                                       bool cut, bool random);
+                                       bool cut, bool random, const std::string& followed = "");
 
 // The line of a place that the measure names: how audible it is, where it lies, and how much louder or quieter the
 // export plays there. A run of windows more than 6 dB off, or a second more than 3 dB off, is audible. A second from 1
-// to 3 dB off may be audible.
-std::string PlaceLine(const song::LevelPlace& place);
+// to 3 dB off may be audible. `followed` names the console, such as "the DS", where Hokuto plays notes in the place
+// that the console cuts short or never plays (measure::PlaceClips::console_notes). It is empty otherwise.
+std::string PlaceLine(const song::LevelPlace& place, const std::string& followed = "");
 
 // The names of `names` in a list for a warning: "A", "A and B", "A, B and C", or the first five and how many more.
 std::string NameList(const std::vector<std::string>& names);
@@ -95,7 +98,8 @@ std::vector<std::string> CollisionWarnings(const std::vector<std::pair<std::stri
                                            const std::string& console);
 
 // The notes of `collisions` on `console`, such as "the GBA", for the warnings: "1 note cut short by a later note and 52
-// notes that the GBA never plays".
+// notes that the GBA never plays". On the DS, the notes that a lock of the game's code cuts short come apart: "2 notes
+// cut short where the game locks their channels".
 std::string CollisionText(const song::Collisions& collisions, const std::string& console);
 
 // The last line of the warnings about collisions: why notes lose their channel on `console`, and where the editor shows

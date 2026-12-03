@@ -14,9 +14,11 @@
 #include <variant>
 #include <vector>
 
-#include "agblib/krawall/commands.h"
-#include "agblib/krawall/driver.h"
 #include "ntdlib/commands/sequence.h"
+#include "ntdlib/krawall/commands.h"
+#include "ntdlib/krawall/effects.h"
+#include "ntdlib/krawall/module.h"
+#include "ntdlib/mapped_bytes.h"
 #include "ntdlib/sar/layout.h"
 
 #include "edit/bytecode.h"
@@ -30,10 +32,10 @@ namespace
 
 using ntdlib::commands::Kind;
 
-// The effects that send the rows elsewhere, by the numbers of agblib's player (agblib/src/krawall/player.cpp).
-constexpr uint8_t kPatternJump = 4;
-constexpr uint8_t kPatternBreak = 5;
-constexpr uint8_t kPatternLoop = 43;
+// The effects that send the rows elsewhere.
+using ntdlib::krawall::kPatternBreak;
+using ntdlib::krawall::kPatternJump;
+using ntdlib::krawall::kPatternLoop;
 
 // Whether `command` sends the rows elsewhere after its row: a jump, a break, or a loop that jumps back.
 bool ChangesFlow(const Command& command)
@@ -51,18 +53,19 @@ std::set<uint32_t> PatternsAtOrder(const ModuleHeader& module, uint32_t order)
     std::set<uint32_t> patterns;
     const auto add = [&](uint32_t at)
     {
-        while (at < module.order_count && module.orders[at] == agblib::krawall::kOrderSkip)
+        while (at < module.order_count && module.orders[at] == ntdlib::krawall::kOrderSkip)
         {
             at++;
         }
-        if (at < module.order_count && module.orders[at] < module.patterns.size() && module.patterns[module.orders[at]])
+        if (at < module.order_count && module.orders[at] < module.pattern_items.size() &&
+            module.pattern_items[module.orders[at]])
         {
             patterns.insert(module.orders[at]);
         }
     };
 
     bool marker = false;
-    while (order < module.order_count && module.orders[order] == agblib::krawall::kOrderSkip)
+    while (order < module.order_count && module.orders[order] == ntdlib::krawall::kOrderSkip)
     {
         order++;
         marker = true;
@@ -103,9 +106,9 @@ std::set<uint32_t> NextPatterns(const ModuleHeader& module, uint32_t pattern)
 // The items of pattern `pattern` of `module` in `commands`: from its start up to the next pattern's start.
 std::pair<uint32_t, uint32_t> ItemsOfPattern(const Sequence& commands, const ModuleHeader& module, uint32_t pattern)
 {
-    const uint32_t begin = *module.patterns[pattern];
+    const uint32_t begin = *module.pattern_items[pattern];
     uint32_t end = static_cast<uint32_t>(commands.items.size());
-    for (const std::optional<uint32_t>& start : module.patterns)
+    for (const std::optional<uint32_t>& start : module.pattern_items)
     {
         if (start && *start > begin)
         {
@@ -131,9 +134,9 @@ public:
     {
         // The pattern of `from`, from the row of `from`.
         std::vector<uint32_t> own;
-        for (uint32_t pattern = 0; pattern < module_.patterns.size(); pattern++)
+        for (uint32_t pattern = 0; pattern < module_.pattern_items.size(); pattern++)
         {
-            if (module_.patterns[pattern] && ItemsOfPattern(commands_, module_, pattern).first <= from &&
+            if (module_.pattern_items[pattern] && ItemsOfPattern(commands_, module_, pattern).first <= from &&
                 from < ItemsOfPattern(commands_, module_, pattern).second)
             {
                 own.push_back(pattern);
@@ -143,7 +146,7 @@ public:
         // The row of `from` starts after the wait before it.
         uint32_t row = from;
         while (row > 0 && commands_.items[row - 1].kind != Kind::kWait &&
-               !std::ranges::any_of(own, [&](uint32_t p) { return *module_.patterns[p] == row; }))
+               !std::ranges::any_of(own, [&](uint32_t p) { return *module_.pattern_items[p] == row; }))
         {
             row--;
         }
@@ -315,13 +318,13 @@ private:
 std::optional<uint8_t> EffectOf(const Command& command)
 {
     const uint16_t opcode = command.encoding.opcode;
-    if (command.kind != Kind::kOther || opcode < agblib::krawall::kEffectOpcode ||
-        opcode >= agblib::krawall::kEffectOpcode + 0x100)
+    if (command.kind != Kind::kOther || opcode < ntdlib::krawall::kEffectOpcode ||
+        opcode >= ntdlib::krawall::kEffectOpcode + 0x100)
     {
         return std::nullopt;
     }
 
-    return static_cast<uint8_t>(opcode - agblib::krawall::kEffectOpcode);
+    return static_cast<uint8_t>(opcode - ntdlib::krawall::kEffectOpcode);
 }
 
 uint8_t OperandOf(const Command& command)
@@ -336,7 +339,7 @@ std::optional<ModuleHeader> HeaderOf(const format::File& file, uint32_t sequence
         return std::nullopt;
     }
 
-    namespace krawall = agblib::krawall;
+    namespace krawall = ntdlib::krawall;
     const format::NativeArchive& native = *file.native;
     const std::vector<uint8_t>* run = nullptr;
     uint32_t piece = 0;
@@ -362,13 +365,11 @@ std::optional<ModuleHeader> HeaderOf(const format::File& file, uint32_t sequence
 
             piece = field.at.piece;
             header = field.at.offset - krawall::kModulePatterns;
-            const uint8_t* bytes = run->data() + header;
             module.emplace();
-            module->instruments = bytes[krawall::kModuleFlags] != 0;
-            module->order_count = bytes[krawall::kModuleOrderCount];
-            module->restart = bytes[krawall::kModuleRestart];
-            std::copy_n(bytes + krawall::kModuleOrders, module->orders.size(), module->orders.begin());
-            std::copy_n(bytes + krawall::kModuleSongStarts, module->song_starts.size(), module->song_starts.begin());
+            if (!krawall::ReadModuleHeader(ntdlib::MappedBytes(*run, 0), header, *module))
+            {
+                return std::nullopt;
+            }
         }
 
         const uint32_t entry = (field.at.offset - header - krawall::kModulePatterns) / 4;
@@ -378,12 +379,12 @@ std::optional<ModuleHeader> HeaderOf(const format::File& file, uint32_t sequence
             continue;
         }
 
-        if (module->patterns.size() <= entry)
+        if (module->pattern_items.size() <= entry)
         {
-            module->patterns.resize(entry + 1);
+            module->pattern_items.resize(entry + 1);
         }
 
-        module->patterns[entry] = field.to.offset;
+        module->pattern_items[entry] = field.to.offset;
     }
 
     return module;

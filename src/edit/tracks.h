@@ -81,8 +81,10 @@ struct TrackEdit
 TrackEdit AddTrack(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
                    const song::Sequence& song, std::optional<Program> instrument);
 
-// The file after sound `sound` of `file` gains a copy of its track `track`. Throws std::invalid_argument with a message
-// for the user for the reasons that AddTrack gives, and for a track that the sound doesn't play.
+// The file after sound `sound` of `file` gains a copy of its track `track`. On the DS, where copy tracks play the track
+// on more channels (song::DsTrackCopies), the new track takes as many, each on a free track. Throws
+// std::invalid_argument with a message for the user for the reasons that AddTrack gives, for a copy without a free
+// track, and for a track that the sound doesn't play.
 TrackEdit DuplicateTrack(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
                          int track);
 
@@ -113,6 +115,10 @@ struct CopiedTrack
     bool ds = false;
     bool dse = false;
     std::optional<format::Engine> driver;
+
+    // On the DS, the priority command at which each copy of the track opens (song::DsTrackCopies). The pasted track
+    // takes a copy at each.
+    std::vector<ntdlib::commands::Command> copies;
 };
 
 // Track `track` of sound `sound` of `file`, for PasteTrack. `song` gives the sound as ntdlib's performer played it, for
@@ -123,16 +129,18 @@ CopiedTrack CopyTrack(const format::File& file, std::span<const std::optional<So
                       const song::Sequence& song, int track);
 
 // The file after sound `sound` of `file` gains `copied` as a new track. `song` gives the sound as ntdlib's performer
-// played it, for its ticks to a quarter note. Throws std::invalid_argument with a message for the user for the reasons
-// that AddTrack gives, for times that can't scale to the sound's ticks, and for a bank that the sound's slots can't
-// take. It throws for a track of another console too, on the GBA for a track of another voice group, on the DS for a
-// track of another bank, and on DSE for a track of a bank that the sound doesn't hold.
+// played it, for its ticks to a quarter note. On the DS, the new track takes a copy for each of the copied track's
+// copies, on a free track. Throws std::invalid_argument with a message for the user for the reasons that AddTrack
+// gives, for a copy without a free track, for times that can't scale to the sound's ticks, and for a bank that the
+// sound's slots can't take. It throws for a track of another console too, on the GBA for a track of another voice
+// group, on the DS for a track of another bank, and on DSE for a track of a bank that the sound doesn't hold.
 TrackEdit PasteTrack(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
                      const song::Sequence& song, const CopiedTrack& copied);
 
-// The file after sound `sound` of `file` stops allocating its track `track`. Throws std::invalid_argument with a
-// message for the user for track 0, a track that the sound doesn't allocate, a track that opens other tracks of the
-// sound, a sound that would allocate no track, and a file without the archive's tables. On the GBA, the song's header
+// The file after sound `sound` of `file` stops allocating its track `track`. On the DS, the sound stops allocating the
+// track's copies too (song::DsTrackCopies). Throws std::invalid_argument with a message for the user for track 0, a
+// track that the sound doesn't allocate, a track that opens other tracks of the sound, a sound that would allocate no
+// track, and a file without the archive's tables. On the GBA, the song's header
 // loses the track (see above). It throws there for a track that is missing from the header, and for a song's last
 // track. On DSE, it throws for a track that is missing from the sound, the track that sets the tempo and a sound's last
 // track.

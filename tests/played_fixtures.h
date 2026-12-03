@@ -59,9 +59,15 @@ inline std::vector<uint8_t> GbaMeasureCart(uint8_t reverb)
     return hokuto::testing::RomBytes(rom);
 }
 
-// A DS sound archive of one sequence: keys 60, 64, 67 and 72 for a quarter note each at the driver's tempo of 120, on a
-// looped sine of 64 samples in PCM16 at half of full scale. A note waits for its length.
-inline std::shared_ptr<const song::DsArchive> DsMeasureArchive()
+// The commands of DsMeasureArchive's sequence: keys 60, 64, 67 and 72 for a quarter note each at the driver's tempo of
+// 120. A note waits for its length.
+inline const std::vector<uint8_t> kDsMeasureNotes = {0x3C, 100,  0x30, 0x40, 100,  0x30, 0x43,
+                                                     100,  0x30, 0x48, 100,  0x30, 0xFF};
+
+// A DS sound archive of one sequence that plays `commands` on a looped sine of 64 samples in PCM16 at half of full
+// scale. The sequence's player may take the channels of `channels`, a bit each, or any channel for 0.
+inline std::shared_ptr<const song::DsArchive> DsMeasureArchive(const std::vector<uint8_t>& commands = kDsMeasureNotes,
+                                                               uint16_t channels = 0)
 {
     namespace sdat = ntdlib::sdat;
     namespace sdat_files = ntdlib::testing::sdat_files;
@@ -78,9 +84,9 @@ inline std::shared_ptr<const song::DsArchive> DsMeasureArchive()
     model.sequences = {sdat::SequenceInfo{0, 0, 127, 64, 64, 0, 0, ""}};
     model.banks = {sdat::BankInfo{1, {0, 0xFFFF, 0xFFFF, 0xFFFF}, ""}};
     model.wave_archives = {sdat::WaveArchiveInfo{2, ""}};
-    model.players = {sdat::PlayerInfo{1, 0, 0, 0, ""}};
-    model.files = {sdat_files::Sequence({0x3C, 100, 0x30, 0x40, 100, 0x30, 0x43, 100, 0x30, 0x48, 100, 0x30, 0xFF}),
-                   sdat_files::Bank({{.type = 1, .region = {.wave = 0}}}), sdat_files::WaveArchive({sine})};
+    model.players = {sdat::PlayerInfo{1, 0, channels, 0, ""}};
+    model.files = {sdat_files::Sequence(commands), sdat_files::Bank({{.type = 1, .region = {.wave = 0}}}),
+                   sdat_files::WaveArchive({sine})};
 
     return song::LoadDsArchive(sdat::BuildArchive(model));
 }

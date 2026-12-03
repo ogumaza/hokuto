@@ -3,6 +3,7 @@
 // A sound of another console as a new file of the Wii (ForWii), and the sequence, bank and wave sound files of the
 // later consoles as files of the Wii (edit/other_console.h).
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -269,6 +271,12 @@ AddedWiiSound AddWiiArchive(Song& song, uint32_t sound, const format::NativeSoun
     return {added, new_sequence};
 }
 
+// How much quieter a gain of `gain`, above 1, plays held at 1, as text such as "3.0 dB quieter" (ForWii's warnings).
+std::string QuieterAtFull(double gain)
+{
+    return DbText(20.0 * std::log10(gain)) + " dB quieter";
+}
+
 // The values of sound `source` in the archive's tables on the Wii (ForWii). A warning goes into `warnings` where the
 // sound plays quieter.
 format::NativeSound WiiValuesOf(const format::NativeSound& source, std::vector<std::string>& warnings)
@@ -277,13 +285,88 @@ format::NativeSound WiiValuesOf(const format::NativeSound& source, std::vector<s
     format::NativeSound values = source;
     if (values.volume > 127)
     {
-        const double lost_db = 20.0 * std::log10(static_cast<double>(values.volume) / 127.0);
         warnings.push_back("The sound's volume is lowered from " + std::to_string(values.volume) +
-                           " to 127, the most that the Wii plays. The sound is " + DbText(lost_db) + " dB quieter.");
+                           " to 127, the most that the Wii plays. The sound is " +
+                           QuieterAtFull(static_cast<double>(values.volume) / 127.0) + ".");
         values.volume = 127;
     }
 
     return values;
+}
+
+// The programs of the sound's bank on the Wii that the sound selects (ForWii), from `programs` (KeptOf): each slot's
+// programs from the first program of its range. Nothing where the notes can play any program: Hokuto can't follow the
+// sound's programs, or a variable gives one.
+std::optional<std::set<uint32_t>> SelectedWiiPrograms(const std::optional<WiiPrograms>& programs)
+{
+    if (!programs)
+    {
+        return std::nullopt;
+    }
+
+    std::set<uint32_t> selected;
+    for (const auto& [slot, range] : programs->slots)
+    {
+        const std::optional<std::set<uint32_t>> kept = KeptOf(*programs, slot);
+        if (!kept)
+        {
+            return std::nullopt;
+        }
+
+        for (const uint32_t program : *kept)
+        {
+            selected.insert(range.first + program);
+        }
+    }
+
+    return selected;
+}
+
+// Adds a warning to `warnings` where a region of `bank`, the sound's bank on the Wii, has a volume above 127 that build
+// `build` of NW4R SND plays quieter (ForWii). NW4R SND multiplies a note's squared velocity over 127, its region's
+// volume over 127, its track's volumes and the sound's volume `sound_volume` over 127. Builds before September 24 2009
+// hold the product at 1 (ntdlib::rvl::snd::HeldGain). A loud note on a full-volume track then loses up to 20
+// log10((sound_volume / 127) (volume / 127)) dB. The track's volumes stay out: they would require a walk of the
+// sequence. Only the regions of `selected`, the programs that the sound selects, count, or of every program without it.
+// A region that plays no wave stays out.
+void AddRegionVolumeWarning(const WiiBank& bank, const ntdlib::SndBuild& build, uint32_t sound_volume,
+                            const std::optional<std::set<uint32_t>>& selected, std::vector<std::string>& warnings)
+{
+    if (build.SinceSeptember2009())
+    {
+        return;
+    }
+
+    uint32_t loudest = 0;
+    const ntdlib::rsar::BankFile read = ntdlib::rsar::BankFile::Read(bank.files.file, bank.files.wave_data);
+    const std::vector<std::optional<ntdlib::rsar::BankFile::Instrument>> instruments = read.Instruments();
+    for (uint32_t program = 0; program < instruments.size(); ++program)
+    {
+        if (!instruments[program] || (selected && !selected->contains(program)))
+        {
+            continue;
+        }
+
+        for (const ntdlib::rsar::BankFile::KeyRegion& key_region : instruments[program]->key_regions)
+        {
+            for (const ntdlib::rsar::BankFile::VelocityRegion& region : key_region.regions)
+            {
+                if (region.values.wave_index >= 0)
+                {
+                    loudest = std::max<uint32_t>(loudest, region.values.volume);
+                }
+            }
+        }
+    }
+
+    const double gain = (static_cast<double>(sound_volume) / 127.0) * (static_cast<double>(loudest) / 127.0);
+    if (loudest > 127 && gain > 1.0)
+    {
+        warnings.push_back("Some bank regions have a volume above 127, up to " + std::to_string(loudest) +
+                           ". The new file plays as an NW4R SND build from before September 24, 2009. Such builds "
+                           "hold each note at full level. Loud notes in these regions are up to " +
+                           QuieterAtFull(gain) + ".");
+    }
 }
 
 } // namespace
@@ -334,6 +417,8 @@ OtherConsoleSong ForWii(const format::File& file, uint32_t sound, const std::opt
 
     WiiSequence wii_sequence = WiiSequenceOf(song, played, start, from, build);
     WiiBank bank = FitWiiBank(song, *archive, source, programs, wii_wave_memory);
+    AddRegionVolumeWarning(bank, build, std::min<uint32_t>(source.volume, 127), SelectedWiiPrograms(programs),
+                           song.result.warnings);
 
     if (merged)
     {

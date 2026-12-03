@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// The Key Editor's window, drawn without a display.
+// The Key Editor's window, drawn without a display, and the tooltips of the notes that lose their channel there and in
+// the arrangement.
 
 #include "app/key_editor.h"
 
@@ -8,11 +9,17 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "xsflib/testing/check.h"
 
+#include "app/arrangement_canvas.h"
+#include "app/key_canvas.h"
+#include "app/song_view.h"
 #include "app/widgets.h"
+#include "format/engine.h"
 #include "headless_imgui.h"
+#include "song/archive.h"
 
 namespace hokuto
 {
@@ -70,10 +77,42 @@ void TestDrawPressRemoves()
     ImGui::DestroyContext();
 }
 
+// On the DS, a note that a lock of the game's code cuts short names the lock, in the Key Editor, its lane of channels
+// and the mark of a track's channels. A note that a later note cuts short names the later note.
+void TestLockedTexts()
+{
+    const song::Console ds{.engine = format::Engine::kDs};
+    const std::string locked = "Cut short: the game locks the channel, such as for a stream.";
+    app::TrackView track;
+    track.ds = true;
+    track.cut_notes = 1;
+    track.locked_notes = 2;
+
+    XSFLIB_CHECK(app::key_canvas::CutText(ds, {.cut = true}) == "Cut short: a later note steals the channel.");
+    XSFLIB_CHECK(app::key_canvas::CutText(ds, {.cut = true, .cut_by_lock = true}) == locked);
+    XSFLIB_CHECK(app::key_canvas::ChannelBarText(ds, {.channel = 1, .track = "Track 1", .cut = true}) ==
+                 "Track 1: C3 on Square 8\nCut short: a later note steals the channel.");
+    XSFLIB_CHECK(
+        app::key_canvas::ChannelBarText(ds, {.channel = 1, .track = "Track 1", .cut = true, .cut_by_lock = true}) ==
+        "Track 1: C3 on Square 8\n" + locked);
+    XSFLIB_CHECK(app::arrangement_canvas::PsgTooltip(track) ==
+                 "Later notes cut 1 note of this track short. The game locks the channels of 2 notes of this track "
+                 "and cuts them short.");
+    track.locked_notes = 1;
+    XSFLIB_CHECK(app::arrangement_canvas::PsgTooltip(track) ==
+                 "Later notes cut 1 note of this track short. The game locks the channel of 1 note of this track and "
+                 "cuts it short.");
+}
+
 } // namespace
 } // namespace hokuto
 
 int main()
 {
-    return xsflib::testing::RunTest("key_editor", [] { hokuto::TestDrawPressRemoves(); });
+    return xsflib::testing::RunTest("key_editor",
+                                    []
+                                    {
+                                        hokuto::TestDrawPressRemoves();
+                                        hokuto::TestLockedTexts();
+                                    });
 }

@@ -95,6 +95,11 @@ bool DseOpeningSelectsBank(const format::File& file, uint32_t sequence, const so
 // way (AddTrack). Throws std::invalid_argument where the track's commands aren't where its stretches show them.
 std::optional<Program> OpeningInstrument(const format::File& file, uint32_t sequence, const song::Track& track);
 
+// OpeningInstrument with `dse_banks`, the ids of the banks in the slots of the sequence (DseBankIds). The function
+// reads no set. A caller that asks for the instruments of several tracks of one sequence reads the ids once.
+std::optional<Program> OpeningInstrument(const format::File& file, uint32_t sequence, const song::Track& track,
+                                         std::span<const uint16_t> dse_banks);
+
 // The file after `track`, a track of sequence `sequence` of `file` without notes, opens with `to` as its instrument.
 // The program change and the bank select that its opening runs take the new values, and a new command at the track's
 // start sets what the opening doesn't. Throws std::invalid_argument with a message for the user for a track with notes,

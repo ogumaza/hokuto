@@ -14,10 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "agblib/krawall/commands.h"
-#include "agblib/krawall/instruments.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
+#include "ntdlib/krawall/commands.h"
+#include "ntdlib/krawall/effects.h"
+#include "ntdlib/krawall/instruments.h"
 
 #include "edit/bytecode.h"
 #include "edit/commands.h"
@@ -64,12 +65,12 @@ void MakeNoteOff(Command& command, bool keep_instrument)
     }
 }
 
-// The effects of Krawall that the edits look for, by the numbers of agblib's player (agblib/src/krawall/player.cpp).
-constexpr uint8_t kPortaNote = 19;
-constexpr uint8_t kVolumeSlidePorta = 24;
-constexpr uint8_t kOffset = 27;
-constexpr uint8_t kRetrig = 29;
-constexpr uint8_t kNoteDelay = 45;
+// The effects of Krawall that the edits look for.
+using ntdlib::krawall::kNoteDelay;
+using ntdlib::krawall::kOffset;
+using ntdlib::krawall::kPortaNote;
+using ntdlib::krawall::kRetrig;
+using ntdlib::krawall::kVolumeSlidePorta;
 
 // Whether an effect starts a note of its channel without a note. A note delay starts the channel's note at its tick,
 // even after a note off (Player::PlayEntry and the delay in Player::Effect). In a module with instruments, a note off
@@ -120,7 +121,7 @@ std::vector<uint32_t> EchoesOf(const Sequence& commands, uint32_t from, bool ins
     for (uint32_t i = from + 1; i < commands.items.size(); i++)
     {
         const Command& command = commands.items[i];
-        if ((command.kind == Kind::kOther && command.encoding.opcode == agblib::krawall::kPatternOpcode) ||
+        if ((command.kind == Kind::kOther && command.encoding.opcode == ntdlib::krawall::kPatternOpcode) ||
             (command.kind == Kind::kNote && command.index == channel && !SlidesOnly(commands, i)))
         {
             break;
@@ -166,7 +167,7 @@ Edited WithoutItems(const format::File& file, uint32_t sequence, Sequence after,
             wait = item;
             kept = false;
         }
-        else if (command.kind == Kind::kOther && command.encoding.opcode == agblib::krawall::kPatternOpcode)
+        else if (command.kind == Kind::kOther && command.encoding.opcode == ntdlib::krawall::kPatternOpcode)
         {
             wait.reset();
             kept = false;
@@ -420,7 +421,7 @@ void EditKrawallNote(const Sequence& before, const std::vector<uint32_t>& offset
     if (edit.transpose != 0)
     {
         const int key = note.key + edit.transpose;
-        if (key < 1 || key > agblib::krawall::kInstrumentNotes)
+        if (key < 1 || key > ntdlib::krawall::kInstrumentNotes)
         {
             throw std::invalid_argument("Krawall's notes run from C-0 to B-7. Transpose this note by less.");
         }

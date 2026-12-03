@@ -111,6 +111,14 @@ std::optional<StereoVoices> StereoVoicesOf(const synth::SoundFontData& font, std
 // The SoundFont players apply 0.4 of initialAttenuation too (the global rulings on SoundFonts).
 double SoundFontAttenuation(const synth::VoiceSetup& voice);
 
+// Whether the pitch wheel moves the pitch of `voice`: whether a modulator from the pitch wheel, or one that the pitch
+// wheel scales, sets the fine or the coarse tuning with an amount other than 0. A modulator whose destination is a link
+// counts too. The modulators of a voice include the default one from the pitch wheel to the fine tuning (section 8.4.10
+// of the SoundFont 2.04 specification). A zone's modulator with the same sources, destination and transform takes its
+// place (section 9.5.1), and with an amount of 0 the pitch wheel leaves the pitch alone. A converter's SoundFont gives
+// a sample of fixed pitch such a modulator.
+bool SoundFontFollowsPitchWheel(const synth::VoiceSetup& voice);
+
 // The root key of `voice`, a voice with a sample: the zones' overridingRootKey, or else the sample's byOriginalPitch.
 // Section 7.10 of the SoundFont 2.04 specification treats a byOriginalPitch from 128 to 255 as key 60. 255 marks an
 // unpitched sample. Hokuto's renderer follows that.

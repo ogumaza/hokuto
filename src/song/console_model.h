@@ -11,6 +11,8 @@
 #include <memory>
 #include <span>
 
+#include "ntdlib/nx/atk/effect.h"
+
 #include "song/driver.h"
 #include "song/ds.h"
 #include "song/dse.h"
@@ -113,6 +115,14 @@ ModelOptions SupportedOptions(const Played& played, ModelOptions options);
 // of NW4R SND, or else the build of the archive's version.
 std::unique_ptr<ConsoleModel> NewModel(const Played& played, const Sequence& sequence, const ModelOptions& options);
 
+// The parameters that an effect of nn::atk of `type` takes: 12 for the reverb, 8 for the delay and the light limiter.
+std::size_t AtkParameterCount(AtkEffect::Type type);
+
+// ntdlib's class for `effect`, set up as a game sets it up: the channel mode and the longest time, then each setter
+// with the effect's value, in the parameters' order. WarioWare: Move It! makes the same calls. Throws
+// std::invalid_argument when the effect has another number of parameters than its class takes (AtkParameterCount).
+std::unique_ptr<ntdlib::nx::atk::EffectBase> MakeAtkEffect(const AtkEffect& effect);
+
 // The frames of the lead (SequenceModel::LeadFrames): 0.5 s, or the longest tail of the effects, up to 20 s. A chorus
 // makes every frame mix.
 uint64_t LeadFramesOf(const AuxEffects& effects, int sample_rate, std::size_t frame_samples);
@@ -128,9 +138,11 @@ std::size_t DriverFrameSamples(const DriverRom& rom, Mixing mixing);
 
 // The models of NITRO-Composer and of DSE on the DS (console_ds.cpp), and the frames and the sample rate of both.
 // NITRO-Composer's model plays the state of the profile that the variables' starting values `values` choose
-// (DsProfileOf). DSE's model runs the driver's tick of `tick_microseconds`: the tick of the sound that it plays
-// (DseSoundTick).
-std::unique_ptr<ConsoleModel> NewDsModel(const DsArchive& archive, Mixing mixing, bool dry, StartValues values);
+// (DsProfileOf). With `console_channels`, it keeps the console's channels and the profile's locks of channels in
+// enhanced mixing (ModelOptions::console_channels). DSE's model runs the driver's tick of `tick_microseconds`: the tick
+// of the sound that it plays (DseSoundTick).
+std::unique_ptr<ConsoleModel> NewDsModel(const DsArchive& archive, Mixing mixing, bool dry, bool console_channels,
+                                         StartValues values);
 std::unique_ptr<ConsoleModel> NewDseModel(const DseSet& set, int tick_microseconds, Mixing mixing);
 std::size_t DsFrameSamples(Mixing mixing);
 int DsSampleRate(Mixing mixing);

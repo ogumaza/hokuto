@@ -37,6 +37,7 @@
 
 #include "format/engine.h"
 #include "format/engines.h"
+#include "song/files_for.h"
 
 namespace ntdlib::sequence_export
 {
@@ -389,12 +390,18 @@ public:
     // message for the user when the song can't be read.
     virtual Sequence ReadSequence(uint32_t sound) const = 0;
 
-    // Sound `sound` as MIDI with SoundFont 2, with the default settings of
-    // agblib::sequence_export::agb::ConvertSettings, and the samples `samples` in a SoundFont of their own
-    // (song/midi_export.h). When WritesSfz returns true, both conversions contain SFZ files too.
-    virtual ntdlib::sequence_export::Conversion ConvertToMidi(uint32_t sound, const std::string& program) const = 0;
+    // Sound `sound` as MIDI with SoundFont 2, with the settings of AgbSettingsFor for `target`, and the samples
+    // `samples` in a SoundFont of their own (song/midi_export.h). When WritesSfz returns true, both conversions contain
+    // SFZ files too, except those for a bank of the DS.
+    ntdlib::sequence_export::Conversion ConvertToMidi(uint32_t sound, const std::string& program,
+                                                      FilesFor target = FilesFor::kPlayers) const;
     virtual ntdlib::sequence_export::BankConversion ConvertSamples(std::span<const int> samples,
                                                                    const std::string& program) const = 0;
+
+    // The level in centibels at which a SoundFont player plays the default files of a conversion against the driver,
+    // for a sample at full scale on both sides. The converter writes side levels of 128 for such a sample, and the
+    // player plays them louder or quieter than the driver by this much. The bank of another console takes it off.
+    virtual double ReferenceGain() const = 0;
 
     // Whether the driver's converter writes SFZ files.
     virtual bool WritesSfz() const
@@ -417,6 +424,12 @@ public:
     // A copy of the ROM whose sound 0 plays `audition`, then waits. Throws std::invalid_argument when the driver's
     // bytes can't hold the note.
     virtual std::shared_ptr<const DriverRom> AuditionRom(const DriverAudition& audition) const = 0;
+
+protected:
+    // Sound `sound` as ConvertToMidi gives it, with `settings` for every setting but the version of the song, which
+    // the driver sets.
+    virtual ntdlib::sequence_export::Conversion Converted(
+        uint32_t sound, agblib::sequence_export::agb::ConvertSettings settings) const = 0;
 };
 
 // The ROM in `bytes` with the driver of `engine`. Throws xsflib::FormatError if the bytes show no sign of the driver,

@@ -43,6 +43,7 @@
 #include "song/dse.h"
 #include "song/gba.h"
 #include "song/sequence.h"
+#include "ds_places.h"
 #include "sound_places.h"
 
 using hokuto::edit::AddTrack;
@@ -58,6 +59,7 @@ using hokuto::format::File;
 using hokuto::song::Note;
 using hokuto::song::Sequence;
 using hokuto::song::Track;
+using hokuto::testing::DsPlacesOf;
 using hokuto::testing::PlacesOf;
 using hokuto::testing::PlayedSequence;
 using ntdlib::commands::Command;

@@ -533,13 +533,13 @@ void TestGba()
     XSFLIB_CHECK(Refuses(file, song.sequence, first, {Mix::kSendA, 0, 40}));
 }
 
-// A DS archive with one sequence. Its first command allocates tracks 0 and 1. Track 0 opens track 1 and plays a note
-// without a pan. Track 1 sets its volume and plays a note.
-std::vector<uint8_t> DsArchive()
+// A DS archive with one sequence, of the bytes `bytes`. By default, its first command allocates tracks 0 and 1. Track
+// 0 opens track 1 and plays a note without a pan. Track 1 sets its volume and plays a note.
+std::vector<uint8_t> DsArchive(const ntdlib::testing::sdat_files::Bytes& bytes = {0xFE, 0x03, 0x00, 0x93, 0x01, 0x0C,
+                                                                                  0x00, 0x00, 0x3C, 0x7F, 0x30, 0xFF,
+                                                                                  0xC1, 0x40, 0x43, 0x50, 0x18, 0xFF})
 {
     namespace sdat_files = ntdlib::testing::sdat_files;
-    const sdat_files::Bytes two_tracks = {0xFE, 0x03, 0x00, 0x93, 0x01, 0x0C, 0x00, 0x00, 0x3C,
-                                          0x7F, 0x30, 0xFF, 0xC1, 0x40, 0x43, 0x50, 0x18, 0xFF};
     const sdat_files::Wave square{
         .loop = 1,
         .loop_length = 4,
@@ -551,15 +551,15 @@ std::vector<uint8_t> DsArchive()
     model.banks = {ntdlib::sdat::BankInfo{1, {0, kNone, kNone, kNone}, ""}};
     model.wave_archives = {ntdlib::sdat::WaveArchiveInfo{2, ""}};
     model.players = {ntdlib::sdat::PlayerInfo{1, 0, 0, 0, ""}};
-    model.files = {sdat_files::Sequence(two_tracks), sdat_files::Bank({{.type = 1, .region = {.wave = 0}}}),
+    model.files = {sdat_files::Sequence(bytes), sdat_files::Bank({{.type = 1, .region = {.wave = 0}}}),
                    sdat_files::WaveArchive({square})};
 
     return ntdlib::sdat::BuildArchive(model);
 }
 
-// On the DS, track 0 runs the allocation of tracks before its first command. A new pan at its opening is placed after
-// the allocation, without a jump past it: the pan applies to track 0, and track 1 still plays. A jump to the allocation
-// would run the new command elsewhere, and the edit refuses it.
+// On the DS, track 0 runs the allocation of tracks before its first command. The sound has no copies of tracks, and a
+// new pan at its opening is placed after the allocation, without a jump past it: the pan applies to track 0, and track
+// 1 still plays. A jump to the allocation would run the new command elsewhere, and the edit refuses it.
 void TestDs()
 {
     const File file = hokuto::format::ImportDsArchive(DsArchive());
@@ -600,6 +600,80 @@ void TestDs()
     XSFLIB_CHECK(hokuto::song::MixAt(played(loud.file).tracks.at(0), Mix::kVolume, 0) == 127);
 }
 
+// Openings on the DS whose tempo a jump reaches. The first sound has no track start: a tempo, a note, and a loop back
+// to the tempo. Nothing has to stay together before track 0's commands. A new pan goes at the sound's start, before the
+// tempo, and the loop goes on to the tempo past the pan. The second sound starts the same way after an allocation of
+// tracks. The pan goes right after the allocation, without a jump, and a loop back to the allocation is refused. The
+// third sound opens tracks 1 and 2 before a tempo, and track 2 jumps to that tempo. It has no copies of tracks. The pan
+// goes right after the allocation, before the track starts, and only track 0 runs it. In the fourth sound, track 1 is a
+// copy of track 0 (song::DsTrackCopies). The opening then stays whole. A new command after the tempo would also run on
+// track 2, and one before the tempo would end the opening before the copy's start. The edit refuses it, and names the
+// tempo.
+void TestDsOpeningTempos()
+{
+    const File looping =
+        hokuto::format::ImportDsArchive(DsArchive({0xE1, 0x78, 0x00, 0x3C, 0x7F, 0x30, 0x94, 0x00, 0x00, 0x00}));
+    const File allocated = hokuto::format::ImportDsArchive(
+        DsArchive({0xFE, 0x01, 0x00, 0xE1, 0x78, 0x00, 0x3C, 0x7F, 0x30, 0x94, 0x03, 0x00, 0x00}));
+    const File tempo_target = hokuto::format::ImportDsArchive(
+        DsArchive({0xFE, 0x07, 0x00, 0x93, 0x01, 0x14, 0x00, 0x00, 0x93, 0x02, 0x18, 0x00, 0x00, 0xE1, 0x78, 0x00,
+                   0x3C, 0x7F, 0x30, 0xFF, 0x3C, 0x40, 0x30, 0xFF, 0x3C, 0x40, 0x30, 0x94, 0x0D, 0x00, 0x00}));
+    const File copied = hokuto::format::ImportDsArchive(
+        DsArchive({0xFE, 0x07, 0x00, 0x93, 0x01, 0x14, 0x00, 0x00, 0x93, 0x02, 0x1A, 0x00, 0x00, 0xE1, 0x78, 0x00, 0x3C,
+                   0x7F, 0x30, 0xFF, 0xC6, 0x3F, 0x94, 0x10, 0x00, 0x00, 0x3C, 0x40, 0x30, 0x94, 0x0D, 0x00, 0x00}));
+    const auto played = [](const File& of)
+    {
+        return hokuto::song::ReadSequence(*hokuto::song::LoadDsArchive(hokuto::format::ExportArchive(of)), 0);
+    };
+    const Sequence loop_song = played(looping);
+    const Sequence allocated_song = played(allocated);
+    const Sequence target_song = played(tempo_target);
+    const Sequence copied_song = played(copied);
+    SEQLIB_REQUIRE(loop_song.tracks.size() == 1 && allocated_song.tracks.size() == 1 &&
+                   target_song.tracks.size() == 3 && copied_song.tracks.size() == 2);
+    SEQLIB_REQUIRE(hokuto::song::DsTrackCopies(*tempo_target.sequences[0], 0).empty() &&
+                   hokuto::song::DsTrackCopies(*copied.sequences[0], 0).size() == 1);
+
+    const Edited panned = EditMix(looping, 0, 0, loop_song.tracks[0].stretches, {Mix::kPan, 0, 16});
+    const std::vector<Command>& items = panned.file.sequences[0]->items;
+    SEQLIB_REQUIRE(items.size() == 4);
+    XSFLIB_CHECK(items[0].kind == Kind::kPan && items[1].kind == Kind::kTempo && items[3].kind == Kind::kJump &&
+                 items[3].target == 1);
+    XSFLIB_CHECK(played(panned.file).tracks.at(0).pan == (std::vector<Setting>{{0, 16}}));
+
+    const Edited after_allocation = EditMix(allocated, 0, 0, allocated_song.tracks[0].stretches, {Mix::kPan, 0, 16});
+    const std::vector<Command>& allocated_items = after_allocation.file.sequences[0]->items;
+    SEQLIB_REQUIRE(allocated_items.size() == 5);
+    XSFLIB_CHECK(allocated_items[0].kind == Kind::kAllocateTracks && allocated_items[1].kind == Kind::kPan &&
+                 allocated_items[2].kind == Kind::kTempo && allocated_items[4].kind == Kind::kJump &&
+                 allocated_items[4].target == 2);
+    XSFLIB_CHECK(played(after_allocation.file).tracks.at(0).pan == (std::vector<Setting>{{0, 16}}));
+    File to_allocation = allocated;
+    ntdlib::commands::Sequence back = *allocated.sequences[0];
+    back.items.at(3).target = 0;
+    to_allocation.sequences[0] = back;
+    const std::string allocation_refusal = xsflib::testing::ErrorOf<std::invalid_argument>(
+        [&] { EditMix(to_allocation, 0, 0, allocated_song.tracks[0].stretches, {Mix::kPan, 0, 16}); });
+    XSFLIB_CHECK(allocation_refusal ==
+                 "A command in the sequence jumps to the track allocation at its start. Can't "
+                 "add a command at the start of track 0.");
+
+    const Edited before_starts = EditMix(tempo_target, 0, 0, target_song.tracks[0].stretches, {Mix::kPan, 0, 16});
+    const std::vector<Command>& target_items = before_starts.file.sequences[0]->items;
+    const Sequence target_after = played(before_starts.file);
+    SEQLIB_REQUIRE(target_items.size() == 11 && target_after.tracks.size() == 3);
+    XSFLIB_CHECK(target_items[1].kind == Kind::kPan && target_items[4].kind == Kind::kTempo &&
+                 target_items[10].kind == Kind::kJump && target_items[10].target == 4);
+    XSFLIB_CHECK(target_after.tracks[0].pan == (std::vector<Setting>{{0, 16}}) && target_after.tracks[2].pan.empty());
+    XSFLIB_CHECK(Notes(target_after.tracks[2]) == Notes(target_song.tracks[2]));
+
+    const std::string refusal = xsflib::testing::ErrorOf<std::invalid_argument>(
+        [&] { EditMix(copied, 0, 0, copied_song.tracks[0].stretches, {Mix::kPan, 0, 16}); });
+    XSFLIB_CHECK(refusal ==
+                 "A command in the sequence jumps to the tempo at its start. Can't add a command at the "
+                 "start of track 0.");
+}
+
 // A trim from 0 has no factor. A volume that a variable sets can't change, and a sequence whose bytes keep their places
 // takes no new command.
 void TestRefusals()
@@ -636,6 +710,7 @@ int main()
                                         TestJumpBack();
                                         TestRunOn();
                                         TestConditionalEnd();
+                                        TestDsOpeningTempos();
                                         TestRandom();
                                         TestStopped();
                                         TestRefusals();

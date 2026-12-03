@@ -25,7 +25,9 @@
 //   tick that played it. The arrangement shows the first pass of a loop, and the later passes round it. A legato that
 //   goes on in the voices of the previous key of its track continues the note before it in the arrangement. The tool
 //   counts the legatos apart, and those that the arrangement shows as separate notes. It counts the notes missing after
-//   the first pass apart too. A note that starts no voice plays nothing. The tool counts such notes apart.
+//   the first pass apart too. A note that starts no voice plays nothing. The tool counts such notes apart. It also
+//   counts apart a note that the arrangement lists among those that the driver never started: its voices all stopped
+//   playing it in the driver's tick that started it, before the driver set them up.
 // - A sound whose output ends before its first frame has to leave the reference silent. The tool counts such sounds.
 //
 // With --enhanced, the player and the reference play in enhanced mixing. With --every n, the tool checks every nth
@@ -120,6 +122,7 @@ struct Totals : StepTotals
     std::size_t ties = 0;          // legatos
     std::size_t arranged_ties = 0; // legatos that the arrangement shows as separate notes
     std::size_t unvoiced = 0;      // notes that start no voice
+    std::size_t never_started = 0; // notes that start a voice and that the arrangement lists as never started
     std::size_t silent = 0;        // runs whose output ends before its first frame
     std::size_t lowered = 0;       // runs of songs that the game starts below full level
     std::size_t levels = 0;        // runs whose reference has samples other than 0 within ±8 after the output's end
@@ -129,8 +132,10 @@ struct Totals : StepTotals
 Reference RunReference(const song::DseSet& set, uint32_t sound, const ntdlib::dse::StartParameters& song_start,
                        bool enhanced, std::size_t samples)
 {
-    ntdlib::dse::Player player(
-        {.build = set.build, .tick_microseconds = song::DseSoundTick(set, sound), .enhanced = enhanced});
+    ntdlib::dse::Player player({.build = set.build,
+                                .tick_microseconds = song::DseSoundTick(set, sound),
+                                .enhanced = enhanced,
+                                .held_voices = set.held_voices});
     Reference reference;
     int64_t ticks = 0;
     std::vector<ntdlib::ntr::SoundOutput> strict;
@@ -211,6 +216,7 @@ void CheckNotes(const std::string& name, const std::shared_ptr<const song::Seque
     std::size_t ties = 0;
     std::size_t arranged_ties = 0;
     std::size_t unvoiced = 0;
+    std::size_t never_started = 0;
     for (const PlayedNote& note : reference.notes)
     {
         if (note.at > offset + heard * frame_floats)
@@ -230,6 +236,11 @@ void CheckNotes(const std::string& name, const std::shared_ptr<const song::Seque
             unvoiced++;
             continue;
         }
+        if (!arranged && ArrangedAt(*sequence, note.track, note.key, note.tick, &song::Track::unstarted))
+        {
+            never_started++;
+            continue;
+        }
         checked++;
         if (!arranged)
         {
@@ -243,6 +254,7 @@ void CheckNotes(const std::string& name, const std::shared_ptr<const song::Seque
     totals.ties += ties;
     totals.arranged_ties += arranged_ties;
     totals.unvoiced += unvoiced;
+    totals.never_started += never_started;
     if (missed > 0)
     {
         std::printf("%s (loop %s): %zu of %zu notes missing from the arrangement, %zu after the first pass.\n",
@@ -515,11 +527,13 @@ int main(int argc, char** argv)
     std::printf(
         "%zu images, %zu sounds, %zu runs, %zu with a loop, %zu below full level, %zu can't be read, %zu differ, %zu "
         "play nothing. %zu seeks. %zu of %zu switches exact. %zu of %zu notes missing from the arrangement, %zu after "
-        "the first pass. %zu legatos, %zu of them separate notes in the arrangement. %zu notes start no voice. After "
-        "the output's end, the reference holds samples other than 0 within ±8 in %zu runs, %d steps at most.\n",
+        "the first pass. %zu legatos, %zu of them separate notes in the arrangement. %zu notes start no voice, and %zu "
+        "start voices that stop before the driver sets them up. After the output's end, the reference holds samples "
+        "other than 0 within ±8 in %zu runs, %d steps at most.\n",
         totals.images, totals.sounds, totals.runs, totals.looped, totals.lowered, totals.unread, totals.failed,
         totals.silent, totals.seeks, totals.exact, totals.switches, totals.missed_notes, totals.notes,
-        totals.missed_later, totals.ties, totals.arranged_ties, totals.unvoiced, totals.levels, totals.largest_level);
+        totals.missed_later, totals.ties, totals.arranged_ties, totals.unvoiced, totals.never_started, totals.levels,
+        totals.largest_level);
 
     return totals.failed + totals.unread > 0 ? 1 : 0;
 }

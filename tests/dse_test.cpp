@@ -49,6 +49,7 @@
 #include "driver_test_support.h"
 #include "song/items.h"
 #include "song/midi_export.h"
+#include "song/mixdown.h"
 #include "song/preview.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
@@ -130,15 +131,19 @@ Bytes WideSong()
     return files::SongFile(tracks);
 }
 
-// A song of `count` tracks. Each track after the conductor ends at once.
-Bytes SongOfEndingTracks(uint8_t count)
+// A song of 255 tracks: as many as a song's settings count. Tracks 1 to 253 end at once. Track 254 plays note 48 on
+// channel 3 for 48 ticks.
+Bytes WidestSong()
 {
     std::vector<Bytes> tracks = {kConductor};
-    for (uint8_t track = 1; track < count; track++)
+    for (int track = 1; track < 254; track++)
     {
-        tracks.push_back({track, static_cast<uint8_t>(track % 16), 0, 0, 0x98});
+        tracks.push_back({static_cast<uint8_t>(track), static_cast<uint8_t>(track % 16), 0, 0, 0x98});
     }
-
+    tracks.push_back(Join({{254, 3, 0, 0},
+                           {0xA9, 0x7F, 0xAA, 0x00, 0xAC, 0x00, 0xE0, 0x64},
+                           Note(0x7F, 0, 0, 0x30, 1),
+                           {0x92, 0x30, 0x98}}));
     return files::SongFile(tracks);
 }
 
@@ -165,12 +170,13 @@ std::shared_ptr<const DseSet> TestSet()
     return hokuto::song::LoadDseSet(ntdlib::testing::nds_files::BuildImage(image).first);
 }
 
-// The output of ntdlib's dse::Player run directly for `frames` of the model's frames, with `muted` tracks, in strict
-// mixing as 16-bit samples or in enhanced mixing as floats.
+// The output of ntdlib's dse::Player run directly for `frames` of the model's frames, with `muted` tracks among the
+// first 32 and the voices that the set's game holds, in strict mixing as 16-bit samples or in enhanced mixing as
+// floats.
 std::vector<int16_t> DirectStrict(const DseSet& set, uint32_t sound, int frames, uint32_t muted = 0)
 {
-    ntdlib::dse::Player player({.build = set.build});
-    for (int track = 0; track < ntdlib::dse::Player::kHostTracks; track++)
+    ntdlib::dse::Player player({.build = set.build, .held_voices = set.held_voices});
+    for (int track = 0; track < 32; track++)
     {
         player.MuteTrack(track, (muted >> track & 1) != 0);
     }
@@ -322,24 +328,113 @@ void TestRead()
     Check(refused, "a number past the sounds can't be read");
 }
 
-// A model mutes and meters 32 tracks (SequenceModel::kTracks). A song of 32 tracks reads, and one of 33 can't be read.
-void TestTrackLimit()
+// A model mutes and meters every track of a song: up to 255, as many as its settings count (SequenceModel::kTracks).
+// Track 254 of a song of 255 tracks reads with its note, and has a meter and a mute. A mute of track 253 changes
+// nothing. The stem of track 254 plays the song, and that of track 1 plays nothing.
+void TestManyTracks()
 {
     ntdlib::testing::nds_files::Image image;
     image.files = {
-        {"SOUND/BGM/bgm.swd", files::MainBankFile()}, {"SOUND/BGM/bgm0001.smd", SongOfEndingTracks(32)},
-        {"SOUND/BGM/bgm0001.swd", files::BankFile()}, {"SOUND/BGM/bgm0002.smd", SongOfEndingTracks(33)},
-        {"SOUND/BGM/bgm0002.swd", files::BankFile()},
+        {"SOUND/BGM/bgm.swd", files::MainBankFile()},
+        {"SOUND/BGM/bgm0001.smd", WidestSong()},
+        {"SOUND/BGM/bgm0001.swd", files::BankFile()},
     };
     const std::shared_ptr<const DseSet> set =
         hokuto::song::LoadDseSet(ntdlib::testing::nds_files::BuildImage(image).first);
+    const auto widest = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*set, 0));
+    const auto last = std::ranges::find(widest->tracks, 254, &hokuto::song::Track::number);
+    SEQLIB_REQUIRE(last != widest->tracks.end());
+    Check(last->notes.size() == 1 && last->notes[0].key == 48 && last->notes[0].length == 48, "track 254's note");
 
-    const std::string widest = xsflib::testing::ErrorOf([&] { hokuto::song::ReadSequence(*set, 0); });
-    const std::string too_wide =
-        xsflib::testing::ErrorOf<std::runtime_error>([&] { hokuto::song::ReadSequence(*set, 1); });
+    SequenceModel model(set, widest);
+    bool metered = false;
+    int frame = 0;
+    for (bool more = model.SeekFrame(0); more && frame < 20; more = model.RunFrame(), frame++)
+    {
+        const std::array<int32_t, 2> meter = model.TrackPeaks(254);
+        metered = metered || meter[0] > 0 || meter[1] > 0;
+    }
+    Check(metered, "track 254's meter");
 
-    Check(widest.empty(), "a song of 32 tracks reads");
-    Check(too_wide == "Can't read bgm0002. It has 33 tracks, and Hokuto plays at most 32.", "a song of 33 tracks");
+    SequenceModel whole(set, widest);
+    SequenceModel muted(set, widest);
+    SequenceModel other(set, widest);
+    muted.SetMutes(hokuto::song::TrackOf(254));
+    other.SetMutes(hokuto::song::TrackOf(253));
+    const Played whole_played = Play(whole, 1000);
+    const Played muted_played = Play(muted, 1000);
+    Check(HasSound(std::span<const int16_t>(whole_played.samples)), "the song plays");
+    Check(!muted_played.samples.empty() && !HasSound(std::span<const int16_t>(muted_played.samples)),
+          "track 254's mute silences the song");
+    Check(Play(other, 1000).samples == whole_played.samples, "track 253's mute changes nothing");
+
+    const hokuto::song::MixdownRange range = hokuto::song::SongRange(*widest, 1, 0.0, 1.0);
+    const auto render = [&](int track)
+    {
+        const auto stem_model = std::make_shared<SequenceModel>(set, widest);
+        return hokuto::song::RenderMixdown(stem_model, range, hokuto::song::StemMix(*widest, track)).samples;
+    };
+    const std::vector<float> stem = render(254);
+    const std::vector<float> silent = render(1);
+    Check(std::ranges::any_of(stem, [](float sample) { return std::abs(sample) > 0.01f; }), "track 254's stem");
+    Check(!silent.empty() && std::ranges::all_of(silent, [](float sample) { return sample == 0.0f; }),
+          "track 1's stem");
+}
+
+// A song of 12 tracks after the conductor, each on a channel of its own, that all play note 48 at once.
+Bytes ChordSong()
+{
+    std::vector<Bytes> tracks = {kConductor};
+    for (uint8_t track = 1; track <= 12; track++)
+    {
+        tracks.push_back(Join({{track, track, 0, 0},
+                               {0xA9, 0x7F, 0xAA, 0x00, 0xAC, 0x00, 0xE0, 0x64},
+                               Note(0x7F, 0, 0, 0x30, 1),
+                               {0x92, 0x30, 0x98}}));
+    }
+    return files::SongFile(tracks);
+}
+
+// The set of a game whose start-up holds voices of the driver: Ni no Kuni's player of streams holds voices 10 to 15
+// (ntdlib::dse::HeldVoicesOf). The model and the arrangement play the set's songs without them, as the game's driver
+// does: a chord of 12 notes finds 10 voices. Another game holds none.
+void TestHeldVoices()
+{
+    const auto set_of = [](const char* game_code)
+    {
+        ntdlib::testing::nds_files::Image image;
+        image.game_code = game_code;
+        image.files = {
+            {"SOUND/BGM/bgm.swd", files::MainBankFile()},
+            {"SOUND/BGM/bgm0001.smd", ChordSong()},
+            {"SOUND/BGM/bgm0001.swd", files::BankFile()},
+        };
+        return hokuto::song::LoadDseSet(ntdlib::testing::nds_files::BuildImage(image).first);
+    };
+    const std::shared_ptr<const DseSet> held = set_of("B2KJ");
+    const std::shared_ptr<const DseSet> free = set_of("ATST");
+    Check(held->held_voices == 0xFC00 && free->held_voices == 0, "the held voices");
+
+    const auto unstarted = [](const Sequence& sequence)
+    {
+        std::size_t count = 0;
+        for (const hokuto::song::Track& track : sequence.tracks)
+        {
+            count += track.unstarted.size();
+        }
+        return count;
+    };
+    const auto held_song = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*held, 0));
+    const auto free_song = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*free, 0));
+    Check(unstarted(*held_song) == 2 && unstarted(*free_song) == 0, "the notes that find no voice");
+
+    SequenceModel held_model(held, held_song);
+    SequenceModel free_model(free, free_song);
+    const Played held_played = Play(held_model, 40);
+    const Played free_played = Play(free_model, 40);
+    Check(held_played.samples == DirectStrict(*held, 0, 40), "the model holds the game's voices");
+    Check(free_played.samples == DirectStrict(*free, 0, 40) && free_played.samples != held_played.samples,
+          "the model of another game holds none");
 }
 
 // A frame here is one of the model's frames. A tick of the song lasts about one of them. Song tick n runs in the
@@ -759,7 +854,8 @@ int main()
                                     {
                                         TestSounds();
                                         TestRead();
-                                        TestTrackLimit();
+                                        TestManyTracks();
+                                        TestHeldVoices();
                                         TestPlays();
                                         TestMeters();
                                         TestReader();

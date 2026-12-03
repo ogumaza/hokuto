@@ -1691,11 +1691,12 @@ private:
     // The transport's cycle in the sequence's ticks, for the playback clock.
     song::PlaybackClock::CycleRange CycleInTicks() const;
 
-    // A mask of the numbers of the tracks of the model that plays that play track `number` of the shown sound.
-    uint32_t PlayedTracks(int number) const;
+    // The tracks of the model that plays that play track `number` of the shown sound. On the
+    // DS, the track's copies play it too (song::PlayingTracks), on another engine through song::TracksOfConversion.
+    song::TrackSet PlayedTracks(int number) const;
 
-    // The tracks that mute and solo silence, a bit for each track's number, for the playback clock.
-    uint32_t MutedTracks() const;
+    // The tracks that mute and solo silence, for the playback clock.
+    song::TrackSet MutedTracks() const;
 
     // The volumes of the aux buses for the playback clock: the document's, with the level of the FX channel's fader
     // that the user holds. Playback follows a fader during the hold.
@@ -1837,7 +1838,7 @@ private:
     // The tracks of a conversion of a song of the GBA or of Konami's driver, a sequence of the DS or a sound of DSE
     // that play each of the sound's tracks (song::TracksOfConversion). Elsewhere, a conversion's tracks keep the
     // sound's numbers.
-    std::optional<std::array<uint32_t, 32>> engine_tracks_;
+    std::optional<song::TracksOfNumbers> engine_tracks_;
     std::shared_ptr<const format::File> engine_version_;
     std::string engine_error_;
     std::optional<format::Engine> engine_failed_;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <span>
@@ -16,7 +17,10 @@
 #include "agblib/mp2k/song.h"
 
 #include "audio/resampler.h"
+#include "format/engines.h"
+#include "song/ds.h"
 #include "song/gba.h"
+#include "song/sequence.h"
 
 namespace hokuto::song
 {
@@ -49,11 +53,14 @@ DryRender Render(SequenceModel& model, double seconds, const std::atomic<bool>& 
 }
 
 // A copy of `rom` whose song `sound` has no reverb. A song's header sets the reverb with bit 7 of its reverb byte, and
-// otherwise uses the reverb of the driver. The copy sets 0 there.
+// otherwise uses the reverb of the driver. The copy sets 0 there. Camelot's mixer plays an echo, and the copy sets its
+// levels to 0 too.
 std::shared_ptr<const GbaRom> WithoutReverb(const GbaRom& rom, uint32_t sound)
 {
     auto dry = std::make_shared<GbaRom>(rom);
     dry->info.reverb = 0;
+    dry->info.camelot_echo = 0;
+    dry->info.camelot_cross_echo = 0;
     agblib::mp2k::SongHeader header;
     if (agblib::mp2k::ReadSong(rom.rom, rom.info, static_cast<int>(sound), header))
     {
@@ -72,12 +79,14 @@ std::shared_ptr<const GbaRom> WithoutReverb(const GbaRom& rom, uint32_t sound)
 // volumes go to 0. The buses of the Wii U and the Wii reach the output only through effects, and the render sets no
 // effects on them.
 DryRender RenderDry(const Played& played, std::shared_ptr<const Sequence> sequence, Mixing mixing, double seconds,
-                    const std::atomic<bool>& cancel)
+                    const std::atomic<bool>& cancel, bool console_channels)
 {
     const Played dry = played.Gba() ? Played(WithoutReverb(*played.Gba(), sequence->sound)) : played;
-    SequenceModel model(
-        dry, std::move(sequence),
-        ModelOptions{.mixing = mixing, .snapshot_interval = std::numeric_limits<uint32_t>::max(), .dry = true});
+    SequenceModel model(dry, std::move(sequence),
+                        ModelOptions{.mixing = mixing,
+                                     .snapshot_interval = std::numeric_limits<uint32_t>::max(),
+                                     .dry = true,
+                                     .console_channels = console_channels});
     if (played.Sar())
     {
         model.SetBusVolumes({0.0f, 0.0f, 0.0f});
@@ -97,7 +106,22 @@ DrySource DryOf(const Played& played, std::shared_ptr<const Sequence> sequence, 
     {
         return RenderDry(played, sequence, mixing, seconds, cancel);
     };
-    return {std::move(sequence), std::move(render)};
+
+    // Enhanced mixing grows the channels only where the console cuts a note short or never plays it. A lock can also
+    // end a note's release. No collision counts such a release. Without such notes and without locks, the console
+    // render would play the same notes.
+    std::function<DryRender(double, const std::atomic<bool>&)> console;
+    if (played.Family() == format::Family::kNitroComposer && mixing == Mixing::kEnhanced &&
+        (CollisionsOf(*sequence) != Collisions{} ||
+         !DsProfileOf(*played.Ds(), sequence->sound, sequence->start_values).channel_locks.empty()))
+    {
+        console = [played, sequence, mixing](double seconds, const std::atomic<bool>& cancel)
+        {
+            return RenderDry(played, sequence, mixing, seconds, cancel, true);
+        };
+    }
+
+    return {std::move(sequence), std::move(render), std::move(console)};
 }
 
 DryRender AtRate(const DryRender& render, int rate)

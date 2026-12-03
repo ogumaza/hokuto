@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "app/arrangement.h"
 #include "app/song_view.h"
@@ -111,6 +112,11 @@ bool OverTempoPoint(const Canvas& canvas, const SongView& song, ImVec2 mouse);
 
 // The tempo row's header: its name, and the tempos at the top and the bottom of the row's line.
 void DrawTempoHeader(ImDrawList* draw, const ImRect& header, const SongView& song);
+
+// What the tooltip of a track's mark of the channels says: the PSG channels that its notes play, the notes that the
+// console's channels or the game's locks of them cut short or never start, and the copy that plays the track on a
+// second channel.
+std::string PsgTooltip(const TrackView& track);
 
 // Draws the tracks' headers and follows their clicks. A right-click selects the track under the mouse and opens the
 // list's context menu. While the user drags the track list's edge, or the mouse is over it, `takes_clicks` is false.

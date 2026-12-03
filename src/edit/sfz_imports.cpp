@@ -20,9 +20,9 @@
 #include "seqlib/sf2/soundfont.h"
 #include "seqlib/sf2/units.h"
 #include "seqlib/sf2/writer.h"
-#include "seqlib/wav.h"
 #include "xsflib/files.h"
 #include "xsflib/text.h"
+#include "xsflib/wav.h"
 
 #include "edit/sfz_parser.h"
 #include "edit/sound_font_voices.h"
@@ -417,24 +417,24 @@ private:
 
         try
         {
-            seqlib::WavContents wav = seqlib::ReadWav(bytes);
-            if (wav.pcm.channels.empty() || wav.pcm.channels.front().empty())
+            xsflib::WavContents wav = xsflib::ReadWav(bytes);
+            if (wav.channels.empty() || wav.channels.front().empty())
             {
                 return nullptr;
             }
 
             LoadedSample sample;
             sample.rate = wav.rate;
-            sample.loop = wav.pcm.loop && wav.loop_forward;
-            sample.loop_start = wav.pcm.loop_start;
-            sample.loop_end = wav.pcm.loop_end;
-            sample.points = std::move(wav.pcm.channels.front());
-            if (wav.pcm.channels.size() > 1)
+            sample.loop = wav.loop && wav.loop_forward;
+            sample.loop_start = wav.loop_start;
+            sample.loop_end = wav.loop_end;
+            sample.points = std::move(wav.channels.front());
+            if (wav.channels.size() > 1)
             {
-                sample.right = std::move(wav.pcm.channels[1]);
+                sample.right = std::move(wav.channels[1]);
             }
 
-            if (wav.pcm.channels.size() > 2)
+            if (wav.channels.size() > 2)
             {
                 ++left_out_["sample channels after the second"];
             }

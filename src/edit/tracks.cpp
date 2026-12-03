@@ -28,6 +28,8 @@
 #include "edit/timelines.h"
 #include "edit/track_common.h"
 #include "edit/tracks_parts.h"
+#include "song/ds.h"
+#include "song/track_flow.h"
 
 namespace hokuto::edit
 {
@@ -52,20 +54,6 @@ using tracks_parts::StartsOfTrack;
 using tracks_parts::TrackLabel;
 using tracks_parts::TrackStartPlace;
 using tracks_parts::WithNewTrack;
-
-// The tracks that an allocation at item `start` of `sequence` allocates, a bit each, or nothing without one. ntdlib's
-// performer allocates them besides the tracks of the sound's entry.
-uint32_t AllocatedAt(const Sequence& sequence, uint32_t start)
-{
-    if (start >= sequence.items.size())
-    {
-        return 0;
-    }
-
-    const Command& first = sequence.items[start];
-    const bool decided = first.kind == Kind::kAllocateTracks && first.value.source == Source::kValue;
-    return decided ? static_cast<uint32_t>(first.value.value / kOne) : 0;
-}
 
 // The tracks that the entry of sound `sound` of `tables` allocates, a bit each.
 uint32_t FlagsOf(const format::NativeTables& tables, uint32_t sound)
@@ -320,10 +308,10 @@ uint32_t AllocationOf(const format::File& file, const Sequence& sequence, uint32
 {
     if (ConsoleOf(file).engine == format::Engine::kDs)
     {
-        return AllocatedAt(sequence, start) | 1;
+        return song::AllocatedAt(sequence, start) | 1;
     }
 
-    return (file.native->tables ? FlagsOf(*file.native->tables, sound) : 0) | AllocatedAt(sequence, start);
+    return (file.native->tables ? FlagsOf(*file.native->tables, sound) : 0) | song::AllocatedAt(sequence, start);
 }
 
 std::string TrackLabel(const format::File& file, uint32_t sound, int number)
@@ -366,11 +354,11 @@ void CheckRoom(const format::File& file, const Sequence& sequence, uint32_t soun
 }
 
 int FreeTrack(const format::File& file, std::span<const std::optional<SoundPlace>> places, uint32_t sound,
-              std::span<const uint32_t> before)
+              std::span<const uint32_t> before, uint32_t taken)
 {
     const SoundStart start = StartOf(file, places, sound);
     const Sequence& sequence = *file.sequences[start.sequence];
-    uint32_t used = TracksOpened(sequence, start.item) | 1;
+    uint32_t used = TracksOpened(sequence, start.item) | taken | 1;
     for (uint32_t other = 0; other < places.size(); other++)
     {
         if (other == sound || !places[other] || places[other]->sequence != start.sequence)
@@ -401,9 +389,21 @@ int FreeTrack(const format::File& file, std::span<const std::optional<SoundPlace
     throw std::invalid_argument("The sound already uses all 16 tracks.");
 }
 
-uint32_t TrackStartPlace(const Sequence& sequence, uint32_t start)
+uint32_t TrackStartPlace(const Sequence& sequence, uint32_t start, bool ds)
 {
+    // On the DS, the opening's track starts stay together, before track 0's first command (song::DsOpening).
     uint32_t place = start;
+    if (ds)
+    {
+        for (const uint32_t item : song::DsOpeningOf(sequence, start).items)
+        {
+            const Kind kind = sequence.items[item].kind;
+            place = kind == Kind::kOpenTrack || kind == Kind::kAllocateTracks ? item + 1 : place;
+        }
+
+        return place;
+    }
+
     for (uint32_t item = start; item < sequence.items.size(); item++)
     {
         const Command& command = sequence.items[item];
@@ -422,17 +422,19 @@ uint32_t TrackStartPlace(const Sequence& sequence, uint32_t start)
 }
 
 TrackEdit WithNewTrack(const format::File& file, SoundStart start, uint32_t sound, int number,
-                       std::span<const Command> track, std::span<const Label> labels, std::vector<Insertion> insertions)
+                       std::span<const Command> track, std::span<const Label> labels, std::vector<Insertion> insertions,
+                       uint32_t copies)
 {
     const bool ds = ConsoleOf(file).engine == format::Engine::kDs;
     Sequence sequence = *file.sequences[start.sequence];
+    const uint32_t allocated = 1u << number | copies;
     if (ds && start.item < sequence.items.size() && sequence.items[start.item].kind == Kind::kAllocateTracks)
     {
-        sequence.items[start.item].value.value = int64_t{AllocatedAt(sequence, start.item) | 1u << number} * kOne;
+        sequence.items[start.item].value.value = int64_t{song::AllocatedAt(sequence, start.item) | allocated} * kOne;
     }
     else if (ds)
     {
-        insertions.insert(insertions.begin(), {start.item, CommandOf(Kind::kAllocateTracks, 1 | 1 << number), true});
+        insertions.insert(insertions.begin(), {start.item, CommandOf(Kind::kAllocateTracks, 1 | allocated), true});
     }
 
     // The new commands, and where the old items went.
@@ -486,7 +488,8 @@ TrackEdit AddArchiveTrack(const format::File& file, std::span<const std::optiona
     // there.
     const std::optional<ConvertedStart> song_start =
         IsTimeline(file, start.sequence) ? SongStartFrom(sequence, start.item) : std::nullopt;
-    const uint32_t place = TrackStartPlace(sequence, song_start ? song_start->item : start.item);
+    const uint32_t place = TrackStartPlace(sequence, song_start ? song_start->item : start.item,
+                                           ConsoleOf(file).engine == format::Engine::kDs);
     const uint32_t from = song_start ? song_start->tick : 0;
     const int number = FreeTrack(file, places, sound, std::array{place});
 
@@ -566,7 +569,7 @@ format::File RemoveArchiveTrack(const format::File& file, std::span<const std::o
     // track 0.
     const uint32_t bit = track > 0 && track < kTracks ? uint32_t{1} << track : 0;
     const uint32_t flags = ds ? 1 : FlagsOf(*file.native->tables, sound);
-    const uint32_t at_start = AllocatedAt(sequence, start.item);
+    const uint32_t at_start = song::AllocatedAt(sequence, start.item);
     if (((flags | at_start) & bit) == 0)
     {
         throw std::invalid_argument("The sound doesn't allocate that track.");
@@ -599,20 +602,28 @@ format::File RemoveArchiveTrack(const format::File& file, std::span<const std::o
                                     (std::popcount(opened) == 1 ? named : "them") + " first.");
     }
 
-    format::File removed = file;
-    const auto release = [sound, bit](format::NativeArchive& native)
+    // On the DS, the track's copies go with it (song::DsTrackCopies). A copy would go on playing the track's commands.
+    uint32_t bits = bit;
+    for (const song::DsTrackCopy& copy :
+         ds ? song::DsTrackCopies(sequence, start.item) : std::vector<song::DsTrackCopy>())
     {
-        native.tables->sounds[sound].tracks &= ~bit;
+        bits |= copy.original == track ? uint32_t{1} << copy.copy : 0;
+    }
+
+    format::File removed = file;
+    const auto release = [sound, bits](format::NativeArchive& native)
+    {
+        native.tables->sounds[sound].tracks &= ~bits;
     };
     if (!ds)
     {
         removed.native.Edit(release);
     }
 
-    if ((at_start & bit) != 0)
+    if ((at_start & bits) != 0)
     {
         Sequence changed = sequence;
-        changed.items[start.item].value.value = int64_t{at_start & ~bit} * kOne;
+        changed.items[start.item].value.value = int64_t{at_start & ~bits} * kOne;
         removed.sequences[start.sequence] = std::move(changed);
     }
 

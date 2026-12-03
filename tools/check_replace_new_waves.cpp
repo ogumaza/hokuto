@@ -243,8 +243,8 @@ std::string ImportWindowProblem(const format::File& file, const sar::SoundArchiv
     waves.bytes = edit::WaveArchiveWith(built, item.item, std::nullopt, incoming.bytes);
     edit::ChangesOf(file, built, item.item, waves);
     once = edit::ReplaceFile(file, item.file_id, waves.bytes);
-    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-    totals.nw_slowest = std::max(totals.nw_slowest, took.count());
+    const double took = xsflib::SecondsSince(start);
+    totals.nw_slowest = std::max(totals.nw_slowest, took);
     const std::string problem = ReplacedProblem(built, groups, item, waves.bytes, once, after);
     if (!problem.empty())
     {

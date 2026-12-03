@@ -39,26 +39,28 @@ using console_model::CopyScaled;
 // 0.5 s fills the buffer again. The profile can lock channels while the sequence plays, as a stream that a cutscene
 // prepares does. In strict mixing, the model sends each lock before the driver's frame of the lock, counted from the
 // sequence's start. Enhanced mixing leaves the locks out, as it leaves out the output effect: the notes on those
-// channels play on. A state of the profile that the starting values choose can send lists of commands once the sequence
-// has run some ticks, as Spirit Tracks' fade at the end of an intro does. The game's code reads the player's tick
-// counter in each of its frames. Once the counter reaches the tick of the lists, each later frame sends the next list
-// (ntdlib::ntr::TickListProgress).
+// channels play on. A model that keeps the console's channels in enhanced mixing sends the locks. Such a model gives a
+// render that follows the console's notes (ModelOptions::console_channels). A state of the profile that the starting
+// values choose can send lists of commands once the sequence has run some ticks, as Spirit Tracks' fade at the end of
+// an intro does. The game's code reads the player's tick counter in each of its frames. Once the counter reaches the
+// tick of the lists, each later frame sends the next list (ntdlib::ntr::TickListProgress).
 class Ds final : public ConsoleModel
 {
 public:
-    Ds(const DsArchive& archive, Mixing mixing, bool dry, StartValues values)
+    Ds(const DsArchive& archive, Mixing mixing, bool dry, bool console_channels, StartValues values)
         : archive_(archive),
           values_(std::move(values)),
-          player_(archive.archive, OptionsOf(archive, mixing)),
+          player_(archive.archive, OptionsOf(archive, mixing, console_channels)),
           enhanced_(mixing == Mixing::kEnhanced),
-          dry_(dry)
+          dry_(dry),
+          console_channels_(console_channels)
     {
     }
 
     // The sound starts with the profile of its game and the state that the starting values choose (DsProfileOf), and
     // the profile's commands follow at once. A game sends them through the sound's handle the same way. Enhanced mixing
-    // leaves out the profile's locks of channels. A sound without a sequence throws. So do a sequence, a bank or a file
-    // that the archive doesn't contain.
+    // leaves out the profile's locks of channels, unless the model keeps the console's channels. A sound without a
+    // sequence throws. So do a sequence, a bank or a file that the archive doesn't contain.
     bool StartSequence(uint32_t sound, const format::SoundStart&) override
     {
         if (sound >= archive_.sounds.size() || !archive_.sounds[sound])
@@ -73,7 +75,8 @@ public:
         }
 
         reverb_ = profile.settings.reverb.has_value();
-        locks_ = enhanced_ ? std::vector<ntdlib::ntr::ChannelLock>{} : std::move(profile.channel_locks);
+        locks_ = enhanced_ && !console_channels_ ? std::vector<ntdlib::ntr::ChannelLock>{}
+                                                 : std::move(profile.channel_locks);
         tick_commands_ = std::move(profile.tick_commands);
         tick_progress_ = ntdlib::ntr::TickListProgress(tick_commands_.size());
         player_.Start(*archive_.sounds[sound], profile.settings);
@@ -315,11 +318,12 @@ private:
     static constexpr uint32_t kRingFrames =
         static_cast<uint32_t>((1000 * kDsFrameMs.denominator + kDsFrameMs.numerator - 1) / kDsFrameMs.numerator);
 
-    static ntdlib::ntr::ArchivePlayerOptions OptionsOf(const DsArchive& archive, Mixing mixing)
+    static ntdlib::ntr::ArchivePlayerOptions OptionsOf(const DsArchive& archive, Mixing mixing, bool console_channels)
     {
         ntdlib::ntr::ArchivePlayerOptions options;
         options.build = archive.build;
         options.enhanced = mixing == Mixing::kEnhanced;
+        options.console_channels = console_channels;
         return options;
     }
 
@@ -357,9 +361,13 @@ private:
     Player player_;
     bool enhanced_;
     bool dry_;
+    bool console_channels_; // in enhanced mixing: the console's channels and the profile's locks of channels
     bool mixing_ = true;
-    bool reverb_ = false;                                  // whether the sound's profile starts the capture reverb
-    std::vector<ntdlib::ntr::ChannelLock> locks_;          // the profile's locks of channels, in strict mixing only
+    bool reverb_ = false; // whether the sound's profile starts the capture reverb
+
+    // The profile's locks of channels, unless enhanced mixing leaves them out.
+    std::vector<ntdlib::ntr::ChannelLock> locks_;
+
     std::vector<ntdlib::ntr::TickCommands> tick_commands_; // the state's lists after a tick (DsProfile::tick_commands)
     ntdlib::ntr::TickListProgress tick_progress_;          // how far the lists have been sent
     std::vector<int16_t> output_;                          // the last frame's output
@@ -572,6 +580,7 @@ private:
         options.build = set.build;
         options.tick_microseconds = tick_microseconds;
         options.enhanced = mixing == Mixing::kEnhanced;
+        options.held_voices = set.held_voices;
         return options;
     }
 
@@ -601,9 +610,10 @@ int DsSampleRate(Mixing mixing)
                                        : static_cast<int>(ntdlib::ntr::kOutputRate);
 }
 
-std::unique_ptr<ConsoleModel> NewDsModel(const DsArchive& archive, Mixing mixing, bool dry, StartValues values)
+std::unique_ptr<ConsoleModel> NewDsModel(const DsArchive& archive, Mixing mixing, bool dry, bool console_channels,
+                                         StartValues values)
 {
-    return std::make_unique<Ds>(archive, mixing, dry, std::move(values));
+    return std::make_unique<Ds>(archive, mixing, dry, console_channels, std::move(values));
 }
 
 std::unique_ptr<ConsoleModel> NewDseModel(const DseSet& set, int tick_microseconds, Mixing mixing)

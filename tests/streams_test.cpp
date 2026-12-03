@@ -11,6 +11,8 @@
 
 #include <cstdio>
 
+#include "xsflib/wav.h"
+
 #include "streams_fixtures.h"
 
 namespace
@@ -86,9 +88,9 @@ void TestConversions(sar::Flavor flavor)
     XSFLIB_CHECK(std::equal(channels[1].begin(), channels[1].end(), decoded.channels[1].begin()));
 
     // The WAV file holds every channel and the loop.
-    const seqlib::WavContents wav = seqlib::ReadWav(hokuto::song::StreamAsWav(stream));
-    XSFLIB_CHECK(wav.rate == kRate && wav.pcm.channels == decoded.channels && wav.pcm.loop &&
-                 wav.pcm.loop_start == decoded.loop_start && wav.pcm.loop_end == decoded.loop_end);
+    const xsflib::WavContents wav = xsflib::ReadWav(hokuto::song::StreamAsWav(stream));
+    XSFLIB_CHECK(wav.rate == kRate && wav.channels == decoded.channels && wav.loop &&
+                 wav.loop_start == decoded.loop_start && wav.loop_end == decoded.loop_end);
 
     // The other console's file holds the same samples, and comes back with the same bytes.
     const sar::Flavor other = hokuto::song::OtherConsole(flavor);

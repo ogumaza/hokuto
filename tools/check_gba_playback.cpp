@@ -52,6 +52,7 @@
 #include "agblib/mp2k/archive_player.h"
 #include "xsflib/binary.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_part.h"
@@ -366,9 +367,7 @@ void CheckVoices(const char* path, const std::shared_ptr<const song::GbaRom>& ro
                 const auto start = std::chrono::steady_clock::now();
                 song::GbaNotePreview preview(rom, group.songs.front(), program,
                                              enhanced ? song::Mixing::kEnhanced : song::Mixing::kStrict);
-                totals.slowest_start_ms = std::max(
-                    totals.slowest_start_ms,
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+                totals.slowest_start_ms = std::max(totals.slowest_start_ms, 1000.0 * xsflib::SecondsSince(start));
                 const std::size_t limit = static_cast<std::size_t>(preview.SampleRate()) * 11;
                 const Rendered rendered = RenderPreview(preview, limit);
                 const std::size_t frames = rendered.frames;

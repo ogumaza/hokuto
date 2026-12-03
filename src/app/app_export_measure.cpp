@@ -62,6 +62,23 @@ std::string Unplayed(const song::Played& played)
     return "the effects on the aux buses";
 }
 
+// The console, such as "the DS", whose notes the export follows where Hokuto plays other notes (`console_notes`,
+// measure::Measure::console_notes), for MeasuredLines and PlaceLine. Empty where Hokuto plays the console's notes.
+std::string Followed(const song::Played& played, bool console_notes)
+{
+    return console_notes ? TheConsole(EngineName(played.Engine())) : "";
+}
+
+// Adds the places of `found`, a measure of a sound of `played`, to `view`: the line of each and its clips.
+void AddPlaces(MeasuredView& view, const measure::Measure& found, const song::Played& played)
+{
+    for (const measure::PlaceClips& place : found.places)
+    {
+        view.places.push_back({PlaceLine(place.place, Followed(played, place.console_notes)), place.export_clip,
+                               place.hokuto_clip, found.rate});
+    }
+}
+
 // What a measure plays: the archive, the ROM or the set that plays the sequence, the sequence, and its mixing mode.
 struct PlayedSource
 {
@@ -123,11 +140,9 @@ MeasuredView MeasureOtherConsole(std::vector<uint8_t> target, const PlayedSource
         }
 
         const measure::Measure found = measure::MeasureRenders(renders);
-        view.lines = MeasuredLines(found.comparison, model, Unplayed(played), "", found.seconds, found.cut, random);
-        for (const measure::PlaceClips& place : found.places)
-        {
-            view.places.push_back({PlaceLine(place.place), place.export_clip, place.hokuto_clip, found.rate});
-        }
+        view.lines = MeasuredLines(found.comparison, model, Unplayed(played), "", found.seconds, found.cut, random,
+                                   Followed(played, found.console_notes));
+        AddPlaces(view, found, played);
     }
     catch (const std::exception& error)
     {
@@ -168,12 +183,10 @@ MeasuredView MeasureMidi(const ntdlib::sequence_export::Conversion& conversion, 
                 "it. There it follows the players, for example by applying 0.4 of the attenuation of each zone.";
         }
         view.lines = MeasuredLines(found.comparison, sound_font ? "Hokuto's SoundFont 2 renderer" : "sfizz 1.2.3",
-                                   Unplayed(played), notes, found.seconds, found.cut, random);
+                                   Unplayed(played), notes, found.seconds, found.cut, random,
+                                   Followed(played, found.console_notes));
         view.closing = "Other players may play the files differently.";
-        for (const measure::PlaceClips& place : found.places)
-        {
-            view.places.push_back({PlaceLine(place.place), place.export_clip, place.hokuto_clip, found.rate});
-        }
+        AddPlaces(view, found, played);
     }
     catch (const std::exception& error)
     {

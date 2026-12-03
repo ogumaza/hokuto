@@ -241,8 +241,8 @@ std::map<uint32_t, std::vector<TrackReach>> MixerListings(
                         error.what());
             failed = true;
         }
-        const std::chrono::duration<double> taken = std::chrono::steady_clock::now() - start;
-        totals.slowest_reach = std::max(totals.slowest_reach, taken.count());
+        const double taken = xsflib::SecondsSince(start);
+        totals.slowest_reach = std::max(totals.slowest_reach, taken);
     }
 
     return reaches;

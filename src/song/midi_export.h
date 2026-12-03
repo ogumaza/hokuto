@@ -24,8 +24,10 @@
 
 #include "song/ds.h"
 #include "song/dse.h"
+#include "song/files_for.h"
 #include "song/gba.h"
 #include "song/sequence.h"
+#include "song/sequence_model.h"
 
 namespace hokuto::song
 {
@@ -46,12 +48,21 @@ ntdlib::sequence_export::Conversion ConvertToMidi(const ntdlib::rsar::SoundArchi
                                                   const std::string& program,
                                                   const std::optional<ntdlib::SndBuild>& build = {});
 
-// The same for song `song` of the GBA ROM `rom`, with the default settings of
-// agblib::sequence_export::agb::ConvertSettings: two passes of a loop, a MIDI channel for each track, and the events on
-// the beat. The conversion contains no SFZ files. Throws std::runtime_error with a message for the user when the song
-// can't be read or makes no sound: it has no notes, or all its notes play at a level of 0. For a song that makes no
-// sound, the error is EmptyConversion.
-ntdlib::sequence_export::Conversion ConvertToMidi(const GbaRom& rom, int song, const std::string& program);
+// The same for song `song` of the GBA ROM `rom`, with the settings of AgbSettingsFor for `target`: two passes of a
+// loop, a MIDI channel for each track, and the events on the beat. For a bank of the DS, the MIDI file and the
+// SoundFont keep the driver's levels for a mixer that pans linearly. With `psg_exclusive`, each zone of a PSG voice
+// with a slow release takes the exclusive class of the voice's PSG channel
+// (agblib::sequence_export::mp2k::SoundfontBuilder). A track's next note on the channel then ends the release of the
+// note before it, as the GBA does. The MIDI export keeps the option off. The conversion contains no SFZ files. Throws
+// std::runtime_error with a message for the user when the song can't be read or makes no sound on the GBA: it has no
+// notes, or all its notes play at a level of 0. For a song that makes no sound, the error is EmptyConversion. The
+// conversion follows the GBA in every mixing mode. `mixing` is the mode in which the user hears the song, and words
+// the error. In enhanced mixing, a note can sound very quietly where its level on the GBA rounds to 0. The error then
+// says so, once the song's model in enhanced mixing gives a sample other than 0 within the conversion's length. The
+// model stops at the first such sample.
+ntdlib::sequence_export::Conversion ConvertToMidi(const GbaRom& rom, int song, const std::string& program,
+                                                  FilesFor target = FilesFor::kPlayers, bool psg_exclusive = false,
+                                                  Mixing mixing = Mixing::kStrict);
 
 // The conversion of song `name` of a GBA ROM with one of the drivers of song/driver.h, from the files that ntdlib's
 // converter of the driver gave: its MIDI file and its SoundFont, with its report. A driver converts each song with the
@@ -77,6 +88,8 @@ ntdlib::sequence_export::Conversion AgbConversion(const std::string& name, Files
         conversion.sfz = std::move(files.sfz);
     }
 
+    conversion.track_levels = std::move(files.report.track_levels);
+
     return conversion;
 }
 
@@ -88,27 +101,17 @@ ntdlib::sequence_export::Conversion AgbConversion(const std::string& name, Files
 ntdlib::sequence_export::Conversion ConvertToMidi(const DsArchive& archive, uint32_t sound, const StartValues& values,
                                                   const std::string& program);
 
-// What plays the files of a conversion of DSE.
-enum class DseFilesFor
-{
-    // SoundFont and SFZ players.
-    kPlayers,
-    // A bank of another console made from the SoundFont. It plays no volume LFO.
-    kBank,
-    // A bank of the DS made from the SoundFont. The DS's sound unit pans linearly, and the bank plays no volume LFO.
-    kDsBank,
-};
-
 // The same for sound `sound` of `set`, the DSE sounds of a DS cartridge image. A converter on ntdlib's frame of DSE
 // converts the sound the same way (ntdlib::sequence_export::dse::ConvertSequence), with the song in the state that the
 // set gives it (DseSoundStart). The MIDI file contains the intro and one pass of the loop. For a bank, each zone of the
 // SoundFont plays at the mean power of its volume LFOs, without them
 // (ntdlib::sequence_export::dse::PerformOptions::volume_lfos_as_mean_power). For a bank of the DS, the MIDI file and
 // the SoundFont also keep the driver's pans for a mixer that pans linearly, and the conversion has no SFZ files
-// (ntdlib::sequence_export::dse::PerformOptions::linear_pans). Throws std::runtime_error with a message for the user
-// when the sound is missing from the set or the converter refuses it.
+// (ntdlib::sequence_export::dse::PerformOptions::linear_pans). The regions of a bank of the DS have no velocity
+// ranges. Throws std::runtime_error with a message for the user when the sound is missing from the set or the
+// converter refuses it.
 ntdlib::sequence_export::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::string& program,
-                                                  DseFilesFor target = DseFilesFor::kPlayers);
+                                                  FilesFor target = FilesFor::kPlayers);
 
 // A conversion of ntdlib's converter of the sequences of the DS or of DSE, in the frame's form. The report reads the
 // approximations of the performance's common part.
@@ -169,11 +172,21 @@ void WriteMidiAndSfz(const ntdlib::sequence_export::Conversion& conversion, cons
 // whether to replace files.
 void CheckSfzSamples(const ntdlib::sequence_export::Conversion& conversion, const std::filesystem::path& midi);
 
-// The error of ConvertToMidi and AgbConversion for a song of the GBA that makes no sound: it makes no MIDI file.
+// The error of ConvertToMidi and AgbConversion for a song of the GBA that makes no sound: it makes no MIDI file. The
+// message starts with the song's name.
 class EmptyConversion : public std::runtime_error
 {
 public:
-    using std::runtime_error::runtime_error;
+    // The error for song `name`. With `quiet`, the song is silent on the GBA, and enhanced mixing plays its notes very
+    // quietly.
+    EmptyConversion(const std::string& name, bool quiet);
+
+    // Why the song gives no files, after its name and a colon in a list of songs: "silent", or with `quiet` "silent on
+    // the GBA, very quiet in enhanced mixing".
+    const std::string& Reason() const;
+
+private:
+    std::string reason_;
 };
 
 // The error of ConvertBank for a bank without instruments: it gives no SoundFont and no SFZ files.

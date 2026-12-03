@@ -64,6 +64,27 @@ synth::StereoRender RenderMidi(const ntdlib::sequence_export::Conversion& conver
                : synth::RenderSfz(conversion.midi, conversion.sfz, rate, seconds, going);
 }
 
+// The console render of `source` (song::DrySource::console) for `seconds` at `rate`, or nothing where `source` has none
+// or once `cancel` is set. The console render stops once its output ends. Hokuto's render, `samples` long, can ring on
+// where its grown or unlocked notes still play. Silence then fills the console render up to that length, and the
+// windows past its end compare too.
+std::vector<float> ConsoleRender(const song::DrySource& source, double seconds, int rate, std::size_t samples,
+                                 const std::atomic<bool>& cancel)
+{
+    if (!source.console)
+    {
+        return {};
+    }
+
+    std::vector<float> console = song::AtRate(source.console(seconds, cancel), rate).samples;
+    if (console.size() < samples)
+    {
+        console.resize(samples, 0.0f);
+    }
+
+    return console;
+}
+
 // The seconds that the renders of an export of `sequence` to another console run: to the end of the sequence, or to the
 // end of its loop's first pass, and 2 s further for a sequence without a loop.
 double EndOf(const song::Sequence& sequence)
@@ -85,6 +106,12 @@ Renders RenderExport(const ntdlib::sequence_export::Conversion& conversion, Inst
         return {};
     }
 
+    std::vector<float> console = ConsoleRender(source, seconds, model.rate, model.samples.size(), cancel);
+    if (cancel.load(std::memory_order_relaxed))
+    {
+        return {};
+    }
+
     synth::StereoRender exported = RenderMidi(conversion, instruments, model.rate, seconds, cancel);
     if (cancel.load(std::memory_order_relaxed))
     {
@@ -95,7 +122,7 @@ Renders RenderExport(const ntdlib::sequence_export::Conversion& conversion, Inst
         throw std::runtime_error("The synth rendered at the wrong sample rate.");
     }
 
-    return {std::move(exported.samples), std::move(model.samples), end > kMostSeconds, model.rate};
+    return {std::move(exported.samples), std::move(model.samples), end > kMostSeconds, model.rate, std::move(console)};
 }
 
 Renders RenderOtherConsole(const song::DrySource& source, const song::DrySource& target,
@@ -119,8 +146,13 @@ Renders RenderOtherConsole(const song::DrySource& source, const song::DrySource&
     const int rate = std::max(rendered.rate, exported.rate);
     rendered = song::AtRate(rendered, rate);
     exported = song::AtRate(exported, rate);
+    std::vector<float> console = ConsoleRender(source, seconds, rate, rendered.samples.size(), cancel);
+    if (cancel.load(std::memory_order_relaxed))
+    {
+        return {};
+    }
 
-    return {std::move(exported.samples), std::move(rendered.samples), end > kMostSeconds, rate};
+    return {std::move(exported.samples), std::move(rendered.samples), end > kMostSeconds, rate, std::move(console)};
 }
 
 Measure MeasureRenders(const Renders& renders)
@@ -132,6 +164,11 @@ Measure MeasureRenders(const Renders& renders)
     measure.seconds = static_cast<double>(std::min(renders.hokuto.size(), renders.exported.size()) / 2) / rate;
     measure.cut = renders.cut;
     measure.rate = rate;
+
+    // Where Hokuto's render plays notes that the console cuts short or never plays.
+    const std::vector<song::WindowDifference> console_windows = ConsoleNoteWindows(renders);
+
+    // The worst places, with clips of both renders.
     const auto lag = static_cast<int64_t>(std::lround(measure.comparison.lag * rate));
     for (const song::LevelPlace& place : song::WorstPlaces(measure.comparison, song::kSpanFindingDb, kMostPlaces))
     {
@@ -139,10 +176,43 @@ Measure MeasureRenders(const Renders& renders)
         const double length = std::min(place.start + place.seconds + kClipMargin - start, kMostClipSeconds);
         const auto from = static_cast<int64_t>(std::lround(start * rate));
         const auto count = static_cast<std::size_t>(std::lround(length * rate));
-        measure.places.push_back({place, Clip(renders.exported, from + lag, count), Clip(renders.hokuto, from, count)});
+        measure.places.push_back({place, Clip(renders.exported, from + lag, count), Clip(renders.hokuto, from, count),
+                                  WindowInPlace(console_windows, place)});
     }
 
+    // The Measured section names such notes only where a place holds them.
+    measure.console_notes =
+        std::ranges::any_of(measure.places, [](const PlaceClips& place) { return place.console_notes; });
+
     return measure;
+}
+
+std::vector<song::WindowDifference> ConsoleNoteWindows(const Renders& renders)
+{
+    std::vector<song::WindowDifference> windows;
+    if (renders.console.empty())
+    {
+        return windows;
+    }
+
+    for (const song::WindowDifference& window : song::CountedDifferences(renders.console, renders.hokuto, renders.rate))
+    {
+        if (std::abs(window.db) > song::kSpanFindingDb)
+        {
+            windows.push_back(window);
+        }
+    }
+
+    return windows;
+}
+
+bool WindowInPlace(const std::vector<song::WindowDifference>& windows, const song::LevelPlace& place)
+{
+    const auto inside = [&place](const song::WindowDifference& window)
+    {
+        return window.start + song::kWindowSeconds > place.start && window.start < place.start + place.seconds;
+    };
+    return std::ranges::any_of(windows, inside);
 }
 
 Measure MeasureExport(const ntdlib::sequence_export::Conversion& conversion, Instruments instruments,

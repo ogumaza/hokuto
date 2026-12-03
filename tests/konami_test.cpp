@@ -15,9 +15,13 @@
 // sample, from the start and after a seek, in both mixing modes. So does the output with a muted track. The MIDI file
 // and the SoundFont have to equal those of ntdlib's converter, run directly.
 
+#include <cmath>
+
 #include "agblib/konami/sequencer.h"
+#include "xsflib/wav.h"
 
 #include "konami_fixtures.h"
+#include "level_checks.h"
 
 namespace
 {
@@ -97,17 +101,17 @@ void TestSongsAndSamples()
     XSFLIB_CHECK(std::abs(song::KonamiSampleRate(*rom, 1) - kMixRate * 3117.0 / 4096.0) < 0.01);
 
     // The WAV file's samples hold the points at 16 bits. A point's byte is signed: 0x88 is -120.
-    const seqlib::WavContents once = seqlib::ReadWav(song::KonamiSampleWav(*rom, 0));
+    const xsflib::WavContents once = xsflib::ReadWav(song::KonamiSampleWav(*rom, 0));
     XSFLIB_CHECK(once.rate == 21024);
-    SEQLIB_REQUIRE(once.pcm.channels.size() == 1 && once.pcm.channels[0].size() == 32);
-    XSFLIB_CHECK(once.pcm.channels[0][1] == 8 * 256);
-    XSFLIB_CHECK(once.pcm.channels[0][17] == -120 * 256);
-    XSFLIB_CHECK(!once.pcm.loop);
-    const seqlib::WavContents looped = seqlib::ReadWav(song::KonamiSampleWav(*rom, 1));
-    SEQLIB_REQUIRE(looped.pcm.channels.size() == 1 && looped.pcm.channels[0].size() == 16);
-    XSFLIB_CHECK(looped.pcm.loop);
-    XSFLIB_CHECK(looped.pcm.loop_start == 4);
-    XSFLIB_CHECK(looped.pcm.loop_end == 16);
+    SEQLIB_REQUIRE(once.channels.size() == 1 && once.channels[0].size() == 32);
+    XSFLIB_CHECK(once.channels[0][1] == 8 * 256);
+    XSFLIB_CHECK(once.channels[0][17] == -120 * 256);
+    XSFLIB_CHECK(!once.loop);
+    const xsflib::WavContents looped = xsflib::ReadWav(song::KonamiSampleWav(*rom, 1));
+    SEQLIB_REQUIRE(looped.channels.size() == 1 && looped.channels[0].size() == 16);
+    XSFLIB_CHECK(looped.loop);
+    XSFLIB_CHECK(looped.loop_start == 4);
+    XSFLIB_CHECK(looped.loop_end == 16);
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { song::KonamiSampleWav(*rom, 7); }) != "");
 
     using konami::Revision;
@@ -630,6 +634,37 @@ void TestClockFollowsArrangement()
     XSFLIB_CHECK(long_runs > 0);
 }
 
+// A cart of the first revision whose song 0 plays a held sine on track 4: a note of sample 0 at volume 0x10 for 120
+// frames, with the pan of F0 `pan` (3F for the centre). The fixture's volume table gives each side the level 16 + 16
+// times the side's pan level, up to 127, at that volume. The sine of amplitude 100, at the mixer's rate and looped over
+// its 64 points, takes the place of sample 0.
+std::vector<uint8_t> HeldNoteCart(uint8_t pan)
+{
+    constexpr uint32_t kSine = 0x200;
+    std::vector<uint8_t> bytes = EmptyCart(64);
+    Put32(bytes, kSampleTable, kRomBase + kSine);
+    Put32(bytes, kSine, 0x1000);
+    Put32(bytes, kSine + 4, 64);
+    Put32(bytes, kSine + 8, 0);
+    std::ranges::copy(hokuto::testing::SineBytes(100, 64), bytes.begin() + kSine + 12);
+    const std::vector<uint8_t> song = {0x00, 0xF0, pan,  0x00, 0xA8, 0x10, 0x00,
+                                       0x78, 0xE0, 0x00, 0xFF, 0x00, 0x00, 0xFD};
+    std::ranges::copy(song, bytes.begin() + kSong0);
+    PutEntry(bytes, 0, kSong0, 12, 4, 0);
+    PutFirstCode(bytes);
+
+    return bytes;
+}
+
+// The levels of a held note in the centre and of one on the left alone (CheckLevels).
+void TestLevels()
+{
+    for (const std::vector<uint8_t>& bytes : {HeldNoteCart(0x3F), HeldNoteCart(0x00)})
+    {
+        hokuto::testing::CheckLevels(bytes, 0);
+    }
+}
+
 } // namespace
 
 int main()
@@ -656,5 +691,6 @@ int main()
                                         TestExports();
                                         TestAudition();
                                         TestOtherConsoles();
+                                        TestLevels();
                                     });
 }

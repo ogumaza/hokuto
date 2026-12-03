@@ -3,6 +3,7 @@
 #include "app/sequence_view.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -148,10 +149,12 @@ TrackView MakeTrackView(const song::Track& track, const std::vector<song::Part>&
         for (const song::Note& note : *notes)
         {
             track_view.psg_channels |= note.psg != 0 ? static_cast<uint8_t>(1 << (note.psg - 1)) : 0;
-            track_view.cut_notes += note.cut ? 1 : 0;
+            track_view.cut_notes += note.cut && !note.cut_by_lock ? 1 : 0;
+            track_view.locked_notes += note.cut_by_lock ? 1 : 0;
         }
     }
     track_view.unstarted_notes = track.unstarted.size();
+    track_view.copies = std::popcount(track.copies);
     // DSE runs on the DS too. Only its tracks name a driver's channel.
     track_view.ds = sequence_ds || track.channel >= 0;
     for (const song::Part& part : parts)

@@ -5,12 +5,14 @@
 // A sound of DSE lists its tracks in its file, in chunks that follow its settings, and every track starts at tick 0.
 // The settings count the tracks and the channels. A new track, a copy and a pasted track are added after the last
 // track, with the next number, on the lowest channel that no track of the sound uses. Tracks of a channel share its
-// volume, pan and program. A song has up to 32 tracks and 16 channels, the limits of Hokuto, and a sound effect up to 4
-// of each, the limits of the driver. A sound whose channels are all in use accepts no new track. The end of a new track
-// jumps back to a loop point at the loop of the sound. A copy and a paste leave out the commands that set the tempo. A
-// pasted track comes from a sound of DSE whose banks the sound has, by their ids, and that counts the same ticks to a
-// quarter note. A removal deletes the commands of the track from the file, and the tracks after it move up a number.
-// The channels keep their count. The track that sets the tempo stays, and so does a sound's last track.
+// volume, pan and program. A song has up to 255 tracks: its settings count them in a byte. A new track takes one of
+// channels 0 to 15, the channels whose notes ntdlib's performer reads (song::kDseReadChannels). A sound effect has up
+// to 4 tracks and channels, the limits of the driver. A sound whose channels are all in use accepts no new track.
+// The end of a new track jumps back to a loop point at the loop of the sound. A copy and a paste leave out the commands
+// that set the tempo. A pasted track comes from a sound of DSE whose banks the sound has, by their ids, and that counts
+// the same ticks to a quarter note. A removal deletes the commands of the track from the file, and the tracks after it
+// move up a number. The channels keep their count. The track that sets the tempo stays, and so does a sound's last
+// track.
 
 #include <algorithm>
 #include <array>
@@ -40,6 +42,7 @@
 #include "edit/track_common.h"
 #include "edit/tracks.h"
 #include "format/drivers.h"
+#include "song/dse.h"
 
 namespace hokuto::edit
 {
@@ -57,7 +60,7 @@ using track_detail::SoundStart;
 using track_detail::StartOf;
 
 constexpr uint16_t kDseLoopPoint = ntdlib::dse::kLoopPoint;
-constexpr int kDseSongChannels = 16;
+constexpr int kDseSongChannels = song::kDseReadChannels;
 
 // The items where the tracks of DSE sequence `sequence` start, in their order.
 std::vector<uint32_t> DseTrackItems(const Sequence& sequence)
@@ -128,7 +131,7 @@ void SetDseCounts(format::File& file, uint32_t sequence, std::size_t tracks, int
 // The file after DSE sequence `sequence` of `file` gains a track of `commands`, on the lowest channel that no track of
 // the sequence uses. Tracks of a channel share its volume, pan and program. `commands` hold no track start. `start` is
 // the bytes of the track start to copy, or else a new one's. Throws std::invalid_argument with a message for the user
-// for a song past the tracks that Hokuto reads, a sound effect past the driver's tracks and channels, a sequence whose
+// for a song past the tracks that its settings count, a sound effect past the driver's tracks, a sequence whose
 // channels are all taken, and commands that the bytes can't hold.
 TrackEdit WithDseTrack(const format::File& file, uint32_t sequence, std::span<const Command> commands,
                        const Command* start)
@@ -140,9 +143,9 @@ TrackEdit WithDseTrack(const format::File& file, uint32_t sequence, std::span<co
         is_song ? std::size_t{ntdlib::dse::Player::kHostTracks} : std::size_t{ntdlib::dse::Driver::kEffectTracks};
     if (items.size() >= most_tracks)
     {
-        throw std::invalid_argument(
-            is_song ? "Hokuto plays at most " + std::to_string(most_tracks) + " tracks in a DSE song."
-                    : "DSE plays at most " + std::to_string(most_tracks) + " tracks in a sound effect.");
+        throw std::invalid_argument(is_song ? "A DSE song has at most " + std::to_string(most_tracks) + " tracks."
+                                            : "DSE plays at most " + std::to_string(most_tracks) +
+                                                  " tracks in a sound effect.");
     }
 
     const int most_channels = is_song ? kDseSongChannels : ntdlib::dse::Driver::kEffectTracks;
@@ -159,9 +162,13 @@ TrackEdit WithDseTrack(const format::File& file, uint32_t sequence, std::span<co
     }
     if (channel == most_channels)
     {
-        throw std::invalid_argument("All " + std::to_string(most_channels) +
-                                    " channels of the sound already have a track. Tracks on the same channel share "
-                                    "its volume, pan and program.");
+        throw std::invalid_argument(
+            is_song ? "Channels 0 to " + std::to_string(most_channels - 1) +
+                          " of the song already have a track, and Hokuto shows the notes of no later channel. Tracks "
+                          "on the same channel share its volume, pan and program."
+                    : "All " + std::to_string(most_channels) +
+                          " channels of the sound already have a track. Tracks on the same channel share its volume, "
+                          "pan and program.");
     }
 
     Sequence after = before;

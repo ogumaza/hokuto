@@ -53,9 +53,11 @@ struct KonamiRom final : DriverRom
     std::vector<int> SamplesOfSound(uint32_t sound) const override;
     std::vector<uint32_t> TrackPrograms(int track) const override;
     Sequence ReadSequence(uint32_t sound) const override;
-    ntdlib::sequence_export::Conversion ConvertToMidi(uint32_t sound, const std::string& program) const override;
+    ntdlib::sequence_export::Conversion Converted(
+        uint32_t sound, agblib::sequence_export::agb::ConvertSettings settings) const override;
     ntdlib::sequence_export::BankConversion ConvertSamples(std::span<const int> samples,
                                                            const std::string& program) const override;
+    double ReferenceGain() const override;
     bool WritesSfz() const override;
     std::unique_ptr<DriverPlayer> MakePlayer() const override;
     DriverAudition SampleAudition(int sample, int key, int velocity) const override;

@@ -32,6 +32,7 @@
 #include "agblib/agb/gba.h"
 #include "agblib/sequence_export/agb/settings.h"
 #include "agblib/sequence_export/ubimilan/convert.h"
+#include "agblib/testing/ubimilan_cart.h"
 #include "agblib/testing/ubimilan_image.h"
 #include "agblib/ubimilan/archive_player.h"
 #include "agblib/ubimilan/driver.h"
@@ -47,6 +48,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/archive.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
@@ -472,6 +474,31 @@ void TestClockFollowsArrangement()
     XSFLIB_CHECK(long_runs > 0);
 }
 
+// A cart whose piece 0 plays a held sine on the kit: key 41 at volume 64, the loudest, for 120 frames. The bank keeps
+// resources 0 to 5: the kit, three samples, and the first piece, whose sequence is this one. The sine of amplitude 100
+// takes the place of the looped sample of key 41, over its 64 points.
+std::vector<uint8_t> HeldNoteCart()
+{
+    namespace held = agblib::testing::ubimilan_cart;
+    held::Cart image;
+    const uint32_t loop = image.Resource(held::kLoopId);
+    image.Put32(loop + 8, 0);
+    image.Put32(loop + 12, 64);
+    image.PutBytes(loop + 16, hokuto::testing::SineBytes(100, 64));
+    image.PutBytes(held::kPsgSequenceAt, {held::kSequence, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x99, 41, 0x40, 0x77, 0x00,
+                                          0x89, 41, 0, 0x00, 0x00, 0xFC});
+    image.Put32(held::kBank + 0x10 + 4 * static_cast<uint32_t>(held::kOnceSeqId), held::kPsgSequenceAt - held::kBank);
+    image.Put16(held::kBank + 2, 6);
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note of the kit (CheckLevels). The kit has no pan.
+void TestLevels()
+{
+    hokuto::testing::CheckLevels(HeldNoteCart(), 0);
+}
+
 } // namespace
 
 int main()
@@ -487,5 +514,6 @@ int main()
                                         TestWaveLevels();
                                         TestTracks();
                                         TestExports();
+                                        TestLevels();
                                     });
 }

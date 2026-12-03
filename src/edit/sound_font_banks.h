@@ -16,7 +16,9 @@
 // exclusive class. The envelope uses the values of NintendoWare's envelope whose SoundFont envelope comes nearest
 // (ntdlib::sequence_export::ConvertEnvelope): nearest in time for the attack, the hold, the decay and the release, and
 // in level for the sustain. The warnings name what the bank leaves out, such as the filters, the LFOs, the modulation
-// envelope and the volume envelope's delay.
+// envelope and the volume envelope's delay. A region always follows the pitch bend. The bank lists the notes whose
+// voices the pitch wheel leaves at their pitch (SoundFontFollowsPitchWheel), and a song can hold its bend for them
+// (MidiOptions::unbent).
 
 #pragma once
 
@@ -25,12 +27,18 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ntdlib/sar/formats.h"
 
+#include "edit/midi_songs.h"
+
 namespace hokuto::edit
 {
+
+// What the warnings say a bank leaves out at a key whose voice the pitch wheel leaves at its pitch.
+inline constexpr std::string_view kPitchWheelOff = "pitch wheel turned off";
 
 // The item ID by which a SoundFont's bank names its wave archive in its table of waves. AddBank maps it to the
 // archive's place for the wave archive (edit/new_items.h).
@@ -49,6 +57,10 @@ struct SoundFontBank
     // out. Files of several banks add them up for SoundFontWarnings.
     std::size_t layered = 0;
     std::map<std::string, std::size_t> left_out;
+
+    // The notes whose voices the pitch wheel leaves at their pitch, by the instrument's program, the key and the
+    // velocity. The warnings count them under kPitchWheelOff.
+    UnbentNotes unbent;
 };
 
 // The warnings for `layered` keys where a SoundFont layers voices, and for what `left_out` counts.

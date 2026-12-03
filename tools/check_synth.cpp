@@ -49,6 +49,7 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sequence_export/convert.h"
 #include "xsflib/console.h"
+#include "xsflib/elapsed.h"
 #include "xsflib/files.h"
 
 #include "check_part.h"
@@ -316,7 +317,7 @@ void CheckSynthSound(const sar::SoundArchive& archive, const std::string& name, 
         tallies.failed++;
         return;
     }
-    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    const double took = xsflib::SecondsSince(began);
 
     const Measures measures = Measure(render.samples, render.rate);
     tallies.audio_seconds += measures.seconds;

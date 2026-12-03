@@ -46,6 +46,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
 
@@ -516,6 +517,26 @@ void TestClockFollowsArrangement()
     }
 }
 
+// A cart whose tune 0 plays a held sine on one track: program 0 on channel 0 at key 60, velocity 127 and CC7 127, for
+// 1,920 ticks at 480 a quarter and 500,000 us a quarter, 2 s. The sine of amplitude 100 is the cart's sample, looped
+// over its 64 points.
+std::vector<uint8_t> HeldNoteCart()
+{
+    cart::Cart image(rare::Format::kChannelByte);
+    const uint32_t sample = image.Sample(hokuto::testing::Sine(100, 64), 64);
+    const std::pair<uint32_t, uint32_t> bank = image.Bank({{0, sample}});
+    cart::Track track(rare::Format::kChannelByte);
+    image.Tune({track.Tempo(500000).Program(0, 0).Control(0, 7, 127).On(0, 60, 127).Wait(1920).Off(0, 60).End()}, bank);
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note (CheckLevels). The driver has no pan.
+void TestLevels()
+{
+    hokuto::testing::CheckLevels(HeldNoteCart(), 0);
+}
+
 } // namespace
 
 int main()
@@ -533,5 +554,6 @@ int main()
                                         TestMix();
                                         TestTracks();
                                         TestExports();
+                                        TestLevels();
                                     });
 }

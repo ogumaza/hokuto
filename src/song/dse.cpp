@@ -188,8 +188,8 @@ void ReadBanks(DseSet& set, std::span<const ntdlib::dse::NamedFile> files, std::
     }
 }
 
-// `set` with the sounds of `files`, where their tracks start, their ticks in the game of `game_code`, and the states
-// in which `starts` start them. `bytes` contains the bytes of the files.
+// `set` with the sounds of `files`, where their tracks start, their ticks and the voices held in the game of
+// `game_code`, and the states in which `starts` start them. `bytes` contains the bytes of the files.
 void ReadSounds(DseSet& set, std::span<const ntdlib::dse::NamedFile> files, std::span<const uint8_t> bytes,
                 std::string_view game_code, std::span<const format::SoundStart> starts)
 {
@@ -212,6 +212,7 @@ void ReadSounds(DseSet& set, std::span<const ntdlib::dse::NamedFile> files, std:
             oldest ? std::make_shared<const std::vector<uint8_t>>(file->second.begin(), file->second.end()) : nullptr);
         set.ticks.push_back(PathTick(game_code, sound.ref.path));
     }
+    set.held_voices = ntdlib::dse::HeldVoicesOf(game_code);
 
     // A sound effect starts at full level.
     set.states.resize(set.sounds.size());
@@ -259,7 +260,7 @@ ntdlib::dse::Build DseBuildOf(std::span<const uint8_t> image)
 {
     try
     {
-        return ntdlib::dse::BuildOf(ntdlib::ntr::Rom::Parse(image)).value_or(ntdlib::dse::Build::kLater);
+        return ntdlib::dse::BuildOf(ntdlib::ntr::Rom::ParsePartial(image)).value_or(ntdlib::dse::Build::kLater);
     }
     catch (const xsflib::FormatError&)
     {
@@ -271,7 +272,7 @@ std::string DseGameCodeOf(std::span<const uint8_t> image)
 {
     try
     {
-        return ntdlib::ntr::Rom::Parse(image).Header().game_code;
+        return ntdlib::ntr::Rom::ParsePartial(image).Header().game_code;
     }
     catch (const xsflib::FormatError&)
     {

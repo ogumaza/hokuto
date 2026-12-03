@@ -2,6 +2,8 @@
 
 // Tests the sample edits of Konami's driver (src/edit/konami_samples.cpp).
 
+#include "xsflib/wav.h"
+
 #include "konami_fixtures.h"
 
 namespace
@@ -192,9 +194,9 @@ void TestSampleReplaced()
         std::equal(built.begin() + kSampleTable + 4, built.begin() + kCartSize, cart.begin() + kSampleTable + 4));
     XSFLIB_CHECK(replaced.native->driver->free_start == kCartSize + 0x100);
 
-    const seqlib::WavContents wav = seqlib::ReadWav(song::KonamiSampleWav(*replaced_rom, 0));
-    XSFLIB_CHECK(wav.pcm.channels == pcm.channels);
-    XSFLIB_CHECK(wav.pcm.loop && wav.pcm.loop_start == 10 && wav.pcm.loop_end == 40);
+    const xsflib::WavContents wav = xsflib::ReadWav(song::KonamiSampleWav(*replaced_rom, 0));
+    XSFLIB_CHECK(wav.channels == pcm.channels);
+    XSFLIB_CHECK(wav.loop && wav.loop_start == 10 && wav.loop_end == 40);
     XSFLIB_CHECK(wav.rate == 15999);
 
     // The file keeps the new bytes and its free space in both forms.

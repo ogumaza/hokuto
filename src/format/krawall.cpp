@@ -3,7 +3,7 @@
 // Krawall as one of the drivers of format/drivers.h. Krawall is a player of XM and S3M modules for the GBA
 // (agblib/krawall/layout.h). A sequence contains the patterns of a module. The fields of the module's table of patterns
 // name the items where its patterns start. The revision is 1 for the builds from 2004/09/17 on, and 0 for the earlier
-// builds. The patterns of the later builds hold wider fields (agblib::krawall::Traits::wide).
+// builds. The patterns of the later builds hold wider fields (ntdlib::krawall::Traits::wide).
 
 #include "format/krawall.h"
 
@@ -18,6 +18,7 @@
 #include "agblib/krawall/commands.h"
 #include "agblib/krawall/driver.h"
 #include "agblib/krawall/layout.h"
+#include "ntdlib/krawall/commands.h"
 #include "xsflib/binary.h"
 
 #include "format/archive.h"
@@ -30,7 +31,7 @@ namespace hokuto::format
 namespace
 {
 
-agblib::krawall::Traits TraitsOf(uint8_t revision)
+ntdlib::krawall::Traits TraitsOf(uint8_t revision)
 {
     return {.wide = revision != 0};
 }
@@ -108,12 +109,12 @@ public:
 
     std::vector<uint32_t> ItemOffsets(const ntdlib::commands::Sequence& sequence, uint8_t revision) const override
     {
-        return agblib::krawall::ItemOffsets(sequence, TraitsOf(revision));
+        return ntdlib::krawall::ItemOffsets(sequence, TraitsOf(revision));
     }
 
     ntdlib::commands::Scale ScaleOf(ntdlib::commands::Kind kind, uint8_t) const override
     {
-        return agblib::krawall::ScaleOf(kind);
+        return ntdlib::krawall::ScaleOf(kind);
     }
 
     // The fields of the modules' tables of patterns name the items where the patterns start, in the order of each
@@ -142,7 +143,7 @@ public:
     void Encode(const ntdlib::commands::Sequence& sequence, std::span<const uint32_t> entries,
                 uint8_t revision) const override
     {
-        agblib::krawall::EncodeSequence(sequence, entries, TraitsOf(revision));
+        ntdlib::krawall::EncodeSequence(sequence, entries, TraitsOf(revision));
     }
 
     ntdlib::commands::Sequence Alone(const ntdlib::commands::Command& item) const override

@@ -282,6 +282,18 @@ inline void PutWaveLoader(std::vector<uint8_t>& bytes)
     PutCode(bytes, kCode + 0x70, {0xB510, 0x1C04, 0x4B02, 0x2A00, 0xD000, 0x2080, 0x4008}, 0x10, kWaves);
 }
 
+// The first revision's code that loads the tables: the song table, the sample table, the volumes, the frequencies,
+// the noises and the wave images.
+inline void PutFirstCode(std::vector<uint8_t>& bytes)
+{
+    PutCode(bytes, kCode, {0x00E0, 0x1900, 0x0080, 0x4904, 0x1842, 0x8811, 0x8850, 0x0400, 0x4301}, 0x18, kSongTable);
+    PutCode(bytes, kCode + 0x20, {0x4B00, 0x403B, 0x20A0, 0x0200, 0x4038, 0x2800, 0xD100, 0x4901}, 0x14, kSampleTable);
+    PutCode(bytes, kCode + 0x40, {0x78D2, 0x0191, 0x4801, 0x1809}, 0x0C, kVolumes);
+    PutCode(bytes, kCode + 0x50, {0x4802, 0x2700, 0x5FE9, 0x0049, 0x1809, 0x880D}, 0x0C, kFrequencies);
+    PutCode(bytes, kCode + 0x60, {0x4902, 0x2424, 0x5F18, 0x0040, 0x1840, 0x8800}, 0x0C, kNoises);
+    PutWaveLoader(bytes);
+}
+
 inline std::vector<uint8_t> FirstCart()
 {
     std::vector<uint8_t> bytes = EmptyCart(64);
@@ -291,12 +303,7 @@ inline std::vector<uint8_t> FirstCart()
     PutEntry(bytes, 0, kSong0, kFirstOthers, 4, kFirstVoice, kFirstSquare);
     PutEntry(bytes, 1, song1, kFirstSong1Others, 5, 0);
 
-    PutCode(bytes, kCode, {0x00E0, 0x1900, 0x0080, 0x4904, 0x1842, 0x8811, 0x8850, 0x0400, 0x4301}, 0x18, kSongTable);
-    PutCode(bytes, kCode + 0x20, {0x4B00, 0x403B, 0x20A0, 0x0200, 0x4038, 0x2800, 0xD100, 0x4901}, 0x14, kSampleTable);
-    PutCode(bytes, kCode + 0x40, {0x78D2, 0x0191, 0x4801, 0x1809}, 0x0C, kVolumes);
-    PutCode(bytes, kCode + 0x50, {0x4802, 0x2700, 0x5FE9, 0x0049, 0x1809, 0x880D}, 0x0C, kFrequencies);
-    PutCode(bytes, kCode + 0x60, {0x4902, 0x2424, 0x5F18, 0x0040, 0x1840, 0x8800}, 0x0C, kNoises);
-    PutWaveLoader(bytes);
+    PutFirstCode(bytes);
 
     return bytes;
 }

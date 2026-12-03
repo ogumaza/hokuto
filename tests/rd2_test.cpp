@@ -51,6 +51,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/text.h"
+#include "level_checks.h"
 #include "song/sequence.h"
 #include "song/sequence_model.h"
 
@@ -615,6 +616,37 @@ void TestSamplesOfSounds()
     }
 }
 
+// A cart whose song plays a held sine on one track: instrument kHeld at key 60 for 120 ticks, about 2 s, at velocity
+// `velocity`, with the track's and the player's volumes at 0x80 and the pan `pan` (C3). Louder volumes overflow the
+// mixer's product of the level and the pan's side. The sine of amplitude 100 takes the place of the looped sample, over
+// its loop of 64 points.
+std::vector<uint8_t> HeldNoteCart(uint8_t velocity, uint8_t pan)
+{
+    cart::Cart image;
+    const uint32_t first = cart::kSamples + 8;
+    image.Put32(first + 8, 0);
+    image.Put32(first + 12, 64);
+    image.PutBytes(first + 16, hokuto::testing::SineBytes(100, 64));
+    image.Sequences({{cart::TrackData()
+                          .Bytes({0xC2, cart::kHeld, 0xEA, 0x80, 0xE0, 0x80, 0xC3, pan})
+                          .Note(60, 120, velocity)
+                          .Wait(120)
+                          .End()}});
+
+    return RomBytes(image.ToRom());
+}
+
+// The levels of a held note in the centre at velocity FF and of one on the left alone at velocity 80 (CheckLevels). The
+// note on the left plays twice the level of the centre's on its side: at velocity FF, the GBA's 8-bit output would clip
+// it.
+void TestLevels()
+{
+    for (const std::vector<uint8_t>& bytes : {HeldNoteCart(0xFF, 0x40), HeldNoteCart(0x80, 0x00)})
+    {
+        hokuto::testing::CheckLevels(bytes, 0);
+    }
+}
+
 // The model's clock follows the arrangement: after 10 s of play, or at the song's end, the arrangement's time at the
 // clock is within 2 frames of the time played.
 void TestClockFollowsArrangement()
@@ -651,5 +683,6 @@ int main()
                                         TestExports();
                                         TestSamplesOfSounds();
                                         TestClockFollowsArrangement();
+                                        TestLevels();
                                     });
 }

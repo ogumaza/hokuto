@@ -245,16 +245,23 @@ uint32_t AfterBankSelects(const ntdlib::commands::Sequence& sequence, uint32_t o
 }
 
 // Why the edit of `plan` refuses `setting` on `track` of `sequence`, whose run of commands is `run`, or nothing.
-// `opens` says whether a new command is inserted at the track opening, and `after_allocation` whether it follows the
-// allocation of tracks on the DS.
+// `opens` says whether a new command is inserted at the track opening, and `ds_opening` gives track 0's opening on the
+// DS where the new command goes past it.
 std::optional<std::string> RefusalOf(const hokuto::song::Console& console, const ntdlib::commands::Sequence& sequence,
                                      const std::vector<uint32_t>& offsets, const Track& track, Mix setting,
-                                     const Run& run, const Plan& plan, bool opens, bool after_allocation)
+                                     const Run& run, const Plan& plan, bool opens,
+                                     const std::optional<hokuto::song::DsOpening>& ds_opening)
 {
     const bool gba = console.engine == hokuto::format::Engine::kGba;
-    const auto at_allocation = [](const Command& item)
+    const auto in_opening = [&ds_opening](uint32_t item)
     {
-        return ntdlib::commands::HasTarget(item.kind) && !item.target_outside && item.target == 0;
+        return std::ranges::find(ds_opening->items, item) != ds_opening->items.end();
+    };
+    const auto into_opening = [&sequence, &in_opening](const Command& item)
+    {
+        const auto index = static_cast<uint32_t>(&item - sequence.items.data());
+        return ntdlib::commands::HasTarget(item.kind) && !item.target_outside && in_opening(item.target) &&
+               !in_opening(index);
     };
     const bool brownie = console.driver && console.driver->DriverEngine() == hokuto::format::Engine::kBrownie;
     if (hokuto::edit::IsKrawall(console))
@@ -286,9 +293,9 @@ std::optional<std::string> RefusalOf(const hokuto::song::Console& console, const
     {
         return "a fixed sequence";
     }
-    if (after_allocation && std::ranges::any_of(sequence.items, at_allocation))
+    if (ds_opening && ds_opening->runs_into_first && std::ranges::any_of(sequence.items, into_opening))
     {
-        return "a target at the DS's allocation of tracks";
+        return "a target in the DS's opening of track 0";
     }
 
     return std::nullopt;
@@ -343,8 +350,9 @@ std::optional<Plan> PlanFor(const File& file, uint32_t index, const std::vector<
     values.insert(run->targets.begin(), run->targets.end());
     plan.trim = run->random || values.size() > 1 || run->changes;
 
-    // On the DS, a new command at track 0's opening after the allocation of tracks at the sequence's first command is
-    // inserted without a jump. The edit refuses it where a command's target is the allocation (edit::InsertAtOpening).
+    // On the DS, a new command of track 0 goes at track 0's first command, past its opening (song::DsOpening), where
+    // the opening starts copies of tracks. Where the opening runs on into it, it takes no jump. The edit refuses it
+    // where a command outside the opening leads into the opening (edit::InsertAtOpening).
     const int fallback = DefaultOf(setting, gba, console.engine == hokuto::format::Engine::kDse, console.driver);
     const bool opens = run->early && Mapped(plan, fallback) != fallback;
     std::optional<uint32_t> opening =
@@ -356,13 +364,29 @@ std::optional<Plan> PlanFor(const File& file, uint32_t index, const std::vector<
     {
         opening = AfterBankSelects(sequence, *opening);
     }
-    const bool after_allocation = console.engine == hokuto::format::Engine::kDs && track.number == 0 && opening == 1u &&
-                                  sequence.items.front().kind == Kind::kAllocateTracks;
+    std::optional<hokuto::song::DsOpening> ds_opening;
+    if (opening && console.engine == hokuto::format::Engine::kDs && track.number == 0)
+    {
+        ds_opening = hokuto::song::DsOpeningBefore(sequence, *opening);
+        // Without a copy, the new command goes where track 0 opens, right after the allocation where there is one, and
+        // before the track starts. A target at the allocation is still refused, and a tempo at the sound's start stays
+        // after the new command.
+        if (hokuto::song::DsTrackCopiesOf(sequence, *ds_opening).empty())
+        {
+            const std::vector<uint32_t>& items = ds_opening->items;
+            const bool allocated = !items.empty() && items.front() < *opening &&
+                                   sequence.items[items.front()].kind == Kind::kAllocateTracks;
+            ds_opening->items = allocated ? std::vector<uint32_t>{*opening - 1} : std::vector<uint32_t>{};
+            ds_opening->first = *opening;
+            ds_opening->runs_into_first = allocated;
+        }
+        opening = ds_opening->first;
+    }
 
     // The refusals, in the order that the edit checks them. A GBA song's commands can always move. Krawall's notes and
     // rows set the mix. Brownie Brown's driver refuses every pan, and a PSG channel's volume: their values aren't
     // levels.
-    plan.refusal = RefusalOf(console, sequence, offsets, track, setting, *run, plan, opens, after_allocation);
+    plan.refusal = RefusalOf(console, sequence, offsets, track, setting, *run, plan, opens, ds_opening);
     if (!plan.refusal && opens)
     {
         plan.opening = opening;
@@ -372,7 +396,7 @@ std::optional<Plan> PlanFor(const File& file, uint32_t index, const std::vector<
     // return or an end that always runs, and a return that a sound reaches outside every call.
     if (plan.opening)
     {
-        plan.jump = !after_allocation && console.engine != hokuto::format::Engine::kDse &&
+        plan.jump = !(ds_opening && ds_opening->runs_into_first) && console.engine != hokuto::format::Engine::kDse &&
                     hokuto::edit::RunsInto(file, index, *plan.opening);
     }
 

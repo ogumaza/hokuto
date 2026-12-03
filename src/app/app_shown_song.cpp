@@ -18,6 +18,7 @@
 #include "app/sequence_view.h"
 #include "app/tempo_row.h"
 #include "app/time_text.h"
+#include "edit/bytecode.h"
 #include "edit/converter.h"
 #include "edit/instruments.h"
 #include "edit/reach.h"
@@ -216,6 +217,11 @@ void App::TakeReadSequence()
         {
             ShowSequence(std::move(*read));
         }
+
+        // Pace can have counted the end of the reader's thread as an event in the frame before this one. This frame's
+        // work can take longer than the window draws on after an event. The end of the work counts as an event too: the
+        // frames after it draw what it changed, such as an editor that a file's view opens.
+        Wake();
     }
 }
 
@@ -534,6 +540,8 @@ void App::ShowOpeningInstruments()
         return;
     }
 
+    // DSE names a track's bank by its id. One read of the file's set gives the ids for every track of the pass.
+    std::optional<std::vector<uint16_t>> dse_banks;
     for (std::size_t i = 0; i < song_->tracks.size() && i < sequence_->tracks.size(); i++)
     {
         const song::Track& track = sequence_->tracks[i];
@@ -553,7 +561,12 @@ void App::ShowOpeningInstruments()
         std::optional<edit::Program> opening;
         try
         {
-            opening = edit::OpeningInstrument(*archive_version_, *sequence, track);
+            if (!dse_banks)
+            {
+                const bool dse = edit::ConsoleOf(*archive_version_).engine == format::Engine::kDse;
+                dse_banks = dse ? edit::DseBankIds(*archive_version_, *sequence) : std::vector<uint16_t>();
+            }
+            opening = edit::OpeningInstrument(*archive_version_, *sequence, track, *dse_banks);
         }
         catch (const std::exception&)
         {

@@ -90,7 +90,7 @@ std::string DspAdpcmProblem(const sar::SoundArchive& built, const FileItem& item
     const auto start = std::chrono::steady_clock::now();
     const edit::IncomingWave incoming =
         edit::ReadIncomingWave(wav, built, item.item, wave, sar::WaveEncoding::kDspAdpcm);
-    totals.adpcm_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    totals.adpcm_seconds += xsflib::SecondsSince(start);
     const uint32_t moved = pcm.loop ? (14 - pcm.loop_start % 14) % 14 : 0;
     if (incoming.encoding != sar::WaveEncoding::kDspAdpcm || incoming.loop_moved != moved ||
         incoming.frames != pcm.loop_end || incoming.loop_start != pcm.loop_start)
@@ -225,7 +225,7 @@ std::string ResampledProblem(const sar::SoundArchive& built, const FileItem& ite
     const auto start = std::chrono::steady_clock::now();
     const edit::IncomingWave lower =
         edit::ReadIncomingWave(wav, built, item.item, wave, sar::WaveEncoding::kPcm16, std::nullopt, rate);
-    totals.resampled_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    totals.resampled_seconds += xsflib::SecondsSince(start);
     const sar::Pcm back = sar::DecodeWave(lower.bytes, song::ItemOptions(built));
     const std::size_t loop_start = pcm.loop ? audio::ResampledPlace(pcm.loop_start, pcm.sample_rate, rate) : 0;
     if (lower.rate != rate || lower.wav_rate != pcm.sample_rate || lower.loop_start != loop_start ||

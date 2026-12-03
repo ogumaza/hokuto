@@ -26,7 +26,7 @@ song::MixdownSettings SongSettings(const MixdownJob& job, const MixdownSources& 
 {
     song::MixdownSettings settings = job.setup.settings;
     settings.mix = sources.mix;
-    settings.mix.mutes = sources.shown == sound ? sources.shown_mutes : 0;
+    settings.mix.mutes = sources.shown == sound ? sources.shown_mutes : song::TrackSet{};
 
     return settings;
 }
@@ -133,7 +133,7 @@ void RunMixdownJob(const MixdownSources& sources, const MixdownJob& job, Mixdown
     {
         const std::vector<edit::BatchSequence> sequences =
             edit::ReadBatchSequences(sources.source, job.songs, MixdownThreads());
-        std::map<uint32_t, uint32_t> muted;
+        std::map<uint32_t, song::TrackSet> muted;
         if (sources.shown)
         {
             muted[*sources.shown] = sources.shown_mutes;
@@ -195,12 +195,12 @@ void RunMixdownJob(const MixdownSources& sources, const MixdownJob& job, Mixdown
             try
             {
                 edit::WriteBatchMidi(sources.source, job.songs[i].sound, folder / xsflib::PathFromUtf8(files[i]),
-                                     job.setup.type == MixdownFileType::kMidiSfz);
+                                     job.setup.type == MixdownFileType::kMidiSfz, job.setup.mixing);
                 progress.done++;
             }
-            catch (const song::EmptyConversion&)
+            catch (const song::EmptyConversion& error)
             {
-                failed(job.songs[i].name, "plays no notes");
+                failed(job.songs[i].name, error.Reason());
             }
             catch (const std::exception& error)
             {

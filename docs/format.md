@@ -929,7 +929,7 @@ Numbers are little-endian. A file starts with a header and a table of its chunks
 |---|---|---|
 | 0 | 8 | the signature: 89 48 4F 4B 0D 0A 1A 0A |
 | 8 | 2 | the major version: 2 |
-| 10 | 2 | the minor version: 0 |
+| 10 | 2 | the minor version: 1 |
 | 12 | 4 | flags: 0 |
 | 16 | 4 | the number of chunks |
 | 20 | 4 | 0 |
@@ -2275,15 +2275,15 @@ of a bank that is missing from the archive does nothing.
 | 8 | 4 | the cycle's start |
 | 12 | 4 | the cycle's end |
 | 16 | 1 | the cycle: 1 while it's on, 0 while it's off |
-| 17 | 1 | the selected track, or 0xFF for none |
-| 18 | 1 | the track that the Key Editor shows, or 0xFF while the editor is closed |
-| 19 | 1 | the track that the List Editor shows, or 0xFF while the editor is closed |
+| 17 | 1 | the selected track up to 31, or 0xFF for none |
+| 18 | 1 | the track up to 31 that the Key Editor shows, or 0xFF while the editor is closed |
+| 19 | 1 | the track up to 31 that the List Editor shows, or 0xFF while the editor is closed |
 | 20 | 4 | the arrangement's width of a beat |
 | 24 | 4 | the arrangement's height of a track |
 | 28 | 4 | the quarter note at the arrangement's left edge |
 | 32 | 4 | the track at the arrangement's top edge |
-| 36 | 4 | the muted tracks |
-| 40 | 4 | the soloed tracks |
+| 36 | 4 | the muted tracks up to 31 |
+| 40 | 4 | the soloed tracks up to 31 |
 | 44 | 4 | the Key Editor's width of a beat |
 | 48 | 4 | the Key Editor's height of a key |
 | 52 | 4 | the quarter note at the Key Editor's left edge |
@@ -2291,12 +2291,20 @@ of a bank that is missing from the archive does nothing.
 | 60 | 4 | the number of controller lanes |
 | 64 | 4 for each | a lane: the kind's number (2 bytes), the index (1 byte) and 0 (1 byte) |
 | after the lanes | 1 | the window in front: 0 for the mixer, 1 for the Key Editor, 2 for the List Editor |
+| after the window | 1 | the selected track, or 0xFF for none (version 2.1) |
+| next | 1 | the track that the Key Editor shows, or 0xFF while the editor is closed (version 2.1) |
+| next | 1 | the track that the List Editor shows, or 0xFF while the editor is closed (version 2.1) |
+| next | 32 | the muted tracks (version 2.1) |
+| next | 32 | the soloed tracks (version 2.1) |
 
 The view is what the program showed when the file was saved. The positions, the widths, the heights and the edges are
 32-bit floats. Positions count quarter notes from the sound's start. Sizes count points at a display scale of 1. The
 track at the top edge counts tracks from the first: at 1.5, the edge cuts the second track's row in half. The key at the
 top edge counts keys down from 127: at 120.5, the edge cuts key 121's row in half. A track is the track's number in the
-sound's sequence, from 0 to 31. Bit n of the muted or the soloed tracks stands for track n.
+sound's sequence, from 0 to 254: a song of DSE has up to 255 tracks. Bit n of the muted or the soloed tracks stands for
+track n: in the fields of version 2.1, bit n % 8 of byte n / 8. The fields of version 2.0 hold the tracks from 0 to 31
+for a reader of that version. A track past 31 there is 0xFF, and the sets leave out the tracks past 31. The fields of
+version 2.1 hold every track and replace them.
 
 A lane shows the commands of one kind, by the kind's number in the table of kinds. Its index is the bus of a `send`,
 from 0 for bus A, or the LFO of an LFO's command, from 0. Other kinds take 0. The lanes come in order from the top. The
@@ -2308,9 +2316,11 @@ gives way to the List Editor where it opens, then the Key Editor, then the mixer
 Editor in front: Hokuto opened such a file that way.
 
 Hokuto writes the chunk when it shows a sound of the file. A reader refuses a cycle byte other than 0 and 1, a track
-above 31 other than 0xFF, a number that isn't finite, and a size of 0 or less. It refuses a kind or a window in front
-that this specification doesn't define, with a message that a later version of Hokuto made the file. It skips any bytes
-after the window in front. A later version can add to the chunk there. A view of a sound that the archive lacks, or of a
+above 31 other than 0xFF in the fields of version 2.0, track 255 in a set of version 2.1, a number that isn't finite,
+and a size of 0 or less. It refuses a kind or a window in front that this specification doesn't define, with a message
+that a later version of Hokuto made the file. A chunk that ends after the window in front holds no fields of version
+2.1: Hokuto 2.2.x and earlier wrote it. A reader skips any bytes after the fields of version 2.1. A later version can
+add to the chunk there. A view of a sound that the archive lacks, or of a
 sound without a sequence, does nothing. A track that the sound lacks gets no selection and no editor. Hokuto takes the
 nearest sizes that it offers, and leaves out a lane that its menu of lanes doesn't offer.
 
@@ -2726,9 +2736,9 @@ in front: `mixer`, `key_editor` or `list_editor`. The sound, the tracks and the 
 values are decimal numbers, written as a parameter's value.
 
 A view gives each part once, and `lane` once for each lane. It gives `sound`, `position`, `cycle`, `zoom`, `scroll`,
-`key_zoom` and `key_scroll`. Hokuto leaves out `track`, `mute`, `solo` and each editor's line when they have no value,
-and writes the lines in the order above. A view without `front` puts the List Editor in front. So does a chunk without
-its byte. The view comes before the first sequence.
+`key_zoom` and `key_scroll`. A track runs from 0 to 254. Hokuto leaves out `track`, `mute`, `solo` and each editor's
+line when they have no value, and writes the lines in the order above. A view without `front` puts the List Editor in
+front. So does a chunk without its byte. The view comes before the first sequence.
 
 The timelines follow the view, after a blank line:
 
@@ -3009,8 +3019,13 @@ the text form (see "Files with more than one archive"). A reader of version 1 wo
 fail at its export without a message about the version. A reader of version 1 refuses
 a file of version 2.0. A reader of version 2.0 reads every file of version 1.
 
+Version 2.1 adds the tracks of a view past 31, for a song of DSE of up to 255 tracks: the fields after the window in
+front in EDTR, and tracks up to 254 in the text form's `view` lines. A reader of version 2.0 reads EDTR without them, and
+refuses a text form that names a track past 31 in its view.
+
 Hokuto 1.0.0 writes version 1.0. Hokuto 2.0.0 writes version 1.1, and reads both. The versions after 2.0.0 up to 2.1.1
-write version 1.2, and read all three. The versions after 2.1.1 write version 2.0, and read every version 1 too.
+write version 1.2, and read all three. The versions after 2.1.1 up to 2.2.x write version 2.0, and read every version 1
+too. The versions after 2.2.x write version 2.1, and read every earlier version.
 
 ## The hok tool
 

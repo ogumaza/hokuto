@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
@@ -37,7 +40,9 @@ double ArrangementPosition(const Sequence& sequence, double ticks)
 
 } // namespace
 
-PlaybackClock::PlaybackClock(uint64_t frame_samples) : frame_samples_(std::max<uint64_t>(frame_samples, 1))
+PlaybackClock::PlaybackClock(uint64_t frame_samples)
+    : frame_samples_(std::max<uint64_t>(frame_samples, 1)),
+      peaks_(std::make_unique<std::atomic<float>[]>(kMarks * kMeters * 2))
 {
     SetBusVolumes(kFullVolumes);
 }
@@ -45,8 +50,8 @@ PlaybackClock::PlaybackClock(uint64_t frame_samples) : frame_samples_(std::max<u
 void PlaybackClock::Mark(uint64_t frame, double ticks, const Peaks& peaks, const Variables& variables)
 {
     marks_[frame % kMarks].store(ticks, std::memory_order_relaxed);
-    std::array<std::atomic<float>, kMeters * 2>& kept = peaks_[frame % kMarks];
-    for (std::size_t i = 0; i < kept.size(); i++)
+    std::atomic<float>* kept = &peaks_[frame % kMarks * kMeters * 2];
+    for (std::size_t i = 0; i < kMeters * 2; i++)
     {
         const std::size_t meter = i / 2;
         const float peak = meter < SequenceModel::kTracks ? peaks.tracks[meter][i % 2]
@@ -127,8 +132,8 @@ PlaybackClock::Peaks PlaybackClock::PeaksBetween(uint64_t from, uint64_t to) con
     const uint64_t last = std::min((to - 1) / frame_samples_ + 1, marked);
     for (uint64_t frame = std::max(from / frame_samples_, oldest); frame < last; frame++)
     {
-        const std::array<std::atomic<float>, kMeters * 2>& kept = peaks_[frame % kMarks];
-        for (std::size_t i = 0; i < kept.size(); i++)
+        const std::atomic<float>* kept = &peaks_[frame % kMarks * kMeters * 2];
+        for (std::size_t i = 0; i < kMeters * 2; i++)
         {
             const std::size_t meter = i / 2;
             float& peak = meter < SequenceModel::kTracks ? peaks.tracks[meter][i % 2]
@@ -174,14 +179,16 @@ PlaybackClock::CycleRange PlaybackClock::Cycle() const
             static_cast<uint32_t>(locators)};
 }
 
-void PlaybackClock::SetMutes(uint32_t tracks)
+void PlaybackClock::SetMutes(const TrackSet& tracks)
 {
-    mutes_.store(tracks, std::memory_order_relaxed);
+    const std::lock_guard lock(mutes_mutex_);
+    mutes_ = tracks;
 }
 
-uint32_t PlaybackClock::Mutes() const
+TrackSet PlaybackClock::Mutes() const
 {
-    return mutes_.load(std::memory_order_relaxed);
+    const std::lock_guard lock(mutes_mutex_);
+    return mutes_;
 }
 
 void PlaybackClock::SetBusVolumes(const AuxVolumes& volumes)

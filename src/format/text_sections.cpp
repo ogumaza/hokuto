@@ -690,12 +690,12 @@ void WriteView(TextOut& out, const EditorView& view, const NativeTables* tables)
     std::string sound = "view sound " + std::to_string(view.sound);
     sound += SoundNameComment(view.sound, tables);
 
-    const auto tracks = [](uint32_t set)
+    const auto tracks = [](const ViewTracks& set)
     {
         std::string text;
-        for (uint32_t track = 0; track <= kLastViewTrack; ++track)
+        for (std::size_t track = 0; track < set.size(); ++track)
         {
-            if ((set >> track & 1) != 0)
+            if (set.test(track))
             {
                 text += " " + std::to_string(track);
             }
@@ -719,12 +719,12 @@ void WriteView(TextOut& out, const EditorView& view, const NativeTables* tables)
         out.Line(0, "view track " + std::to_string(*view.selected_track));
     }
 
-    if (view.muted != 0)
+    if (view.muted.any())
     {
         out.Line(0, "view mute" + tracks(view.muted));
     }
 
-    if (view.soloed != 0)
+    if (view.soloed.any())
     {
         out.Line(0, "view solo" + tracks(view.soloed));
     }
@@ -838,10 +838,10 @@ void ParseView(const std::vector<Token>& tokens, std::size_t line, EditorView& v
             Fail(line, "the view's " + part + " has to list the numbers of tracks");
         }
 
-        uint32_t& set = part == "mute" ? view.muted : view.soloed;
+        ViewTracks& set = part == "mute" ? view.muted : view.soloed;
         for (std::size_t t = 2; t < tokens.size(); ++t)
         {
-            set |= uint32_t{1} << track(tokens[t]);
+            set.set(track(tokens[t]));
         }
     }
     else if (part == "front")

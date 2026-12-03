@@ -379,10 +379,11 @@ rules of the later builds.
   the SDK's reverb or output effect. Some also take channels away from a sequence while it plays, such as the channels
   of a stream that a cutscene prepares. Hokuto has these settings for a number of games, by the game code in the image,
   and plays and exports the sequences with them. In enhanced mixing, Hokuto leaves out the output effect and takes no
-  channels away: the notes on those channels play on. The arrangement and the exports show the console's notes in both
-  modes. In other states, a game can play a sequence another way. Hokuto leaves those states out, with one
-  exception. Spirit Tracks usually starts two sequences past their intro, and a choice of -1 for variable 0 plays the
-  intro and its fade as the game does.
+  channels away: the notes on those channels play on. The Key Editor marks a note whose channel the game takes as it
+  marks a note that a later note cuts, and its tooltip says that the game locked the channel. The arrangement and the
+  exports show the console's notes in both modes. In other states, a game can play a sequence another way. Hokuto
+  leaves those states out, with one exception. Spirit Tracks usually starts two sequences past their intro, and a
+  choice of -1 for variable 0 plays the intro and its fade as the game does.
 
 ### DS with DSE
 
@@ -404,8 +405,8 @@ rate goes up to 65,535 Hz. Hokuto refuses an edit or a replacement past those li
 - Tracks on the same driver channel share volume and pan. A mixer edit changes the channel.
 - The Bank menu lists the banks that the sound loads. A change of bank adds bank selects around the track's notes, and
   is refused where they would reset the track's bend range, LFOs or envelope. There are no sends.
-- Add Track requires a free channel. A sound effect has 4 tracks at most. Paste Track requires the same timebase and
-  banks.
+- A song has 255 tracks at most, and a sound effect has 4. Add Track requires a free channel, in a song one from 0
+  to 15. Paste Track requires the same timebase and banks.
 - Replace… puts a song file or a MIDI file in place of a sound, a bank file in place of a bank, and a WAV file in place
   of a wave. See [DSE items](#dse-items). File > Import adds nothing to DSE files yet, a bank can't come from a
   SoundFont 2 or SFZ file, and you can't drop files on a DSE bank.
@@ -1043,11 +1044,11 @@ moved song. Always test an exported ROM in an emulator.
 The export writes the image with the edited archive, or the archive alone if you opened an `.sdat` file. DSE files go
 back into their image too, except the ones that a game keeps inside a pack. The export refuses an edited song or bank in
 a pack and names it. Export it from the browser instead, and put it into the pack with another tool. A bank of sound
-effects doesn't export as a file. Its edits stay in the project. An image that also runs on the DSi contains hashes.
-With the DSi digest key set in Studio Setup, Hokuto updates them. Without it, they stay out of date. Either way, the
-signature covers the old hashes, and a DSi in DSi mode may refuse the image. A DS image can also contain a signature and
-two whitelist hashes that no key updates. The Export window lists the ones that the export leaves out of date, and a DSi
-or a 3DS may refuse to run such an image.
+effects doesn't export as a file. Its edits stay in the project. DSiWare images open and play, but an edited one can't
+be exported. An image that also runs on the DSi contains hashes. With the DSi digest key set in Studio Setup, Hokuto
+updates them. Without it, they stay out of date. Either way, the signature covers the old hashes, and a DSi in DSi mode
+may refuse the image. A DS image can also contain a signature and two whitelist hashes that no key updates. The Export
+window lists the ones that the export leaves out of date, and a DSi or a 3DS may refuse to run such an image.
 
 ### MIDI with SoundFont 2 or SFZ
 
@@ -1064,6 +1065,10 @@ a built-in renderer, and SFZ files with sfizz.
 Play Export and Play Hokuto play the three worst places. The overall level doesn't count, and only the first 5 minutes
 are measured. Sounds with random numbers play differently each time, and the window says so. Other players may sound
 different. On the GBA, the model plays without the reverb or the echo of the driver.
+
+In enhanced mixing on the DS, Hokuto gives a note a channel of its own where the DS would cut it short or never play
+it, and it ignores the channels that a game locks for a stream. The export still follows the DS. The window marks
+each place where Hokuto plays such notes, and then says why in the Measured section.
 
 ### Another console
 
@@ -1094,10 +1099,28 @@ The new file is for the June 2008 build.
 
 #### From the GBA
 
-The song becomes a MIDI file and a SoundFont, as File > Export > MIDI and SoundFont… writes them, and then a
-NintendoWare song that opens as a timeline. The loop plays once, and a note held for ever before the loop lasts 200
-beats. NintendoWare tempos are whole numbers. The song alternates between neighbouring tempos bar by bar to keep the GBA
-timing. The reverb send goes to bus A without an effect. Add one to FX A.
+The song becomes a MIDI file and a SoundFont, and then a NintendoWare song that opens as a timeline. The files aren't
+quite those of File > Export > MIDI and SoundFont…. A few changes bring the new song closer to the GBA:
+
+- The new song plays at the GBA's level. The MIDI export's files play up to about 3 dB louder or quieter, depending on
+  the driver.
+- On MusicPlayer2000, a note that's still loud where a later note takes its channel on the GBA stops there. On the
+  3DS, the Wii U, the Switch and the Wii, a PSG channel's next note also cuts off the release of the note before it.
+- For the DS, the levels and pans follow the DS's linear pan. The GBA's other drivers can play both sides of a voice at
+  full volume, and one DS channel can't. A track that one channel would play more than 1 dB too quietly gets a copy
+  track, which plays the same notes on a second channel at a lower priority. Together the two channels play at the
+  GBA's level. The arrangement shows only the original track, with a channel mark whose tooltip mentions the copy, and
+  its edits, mute and solo reach the copy too. Hokuto folds the copy back into its track whenever it reads the
+  sequence, after an import of the SDAT included. When the DS runs out of channels, a copy's note can shorten the
+  release of another track's note, and the DS drops the copy's notes before any other. The track then plays up to 6 dB
+  quieter, and no track loses the start or the held part of a note. A sequence has 16 tracks, so a loud track that no
+  copy fits stays on one channel, and a warning says how much quieter it plays.
+- A sample of fixed pitch doesn't follow the pitch bend. Where it sounds together with a bent note, it bends too, and a
+  warning counts those notes.
+
+The loop plays once, and a note held for ever before the loop lasts 200 beats. NintendoWare tempos are whole numbers.
+The song alternates between neighbouring tempos bar by bar to keep the GBA timing. The reverb send goes to bus A
+without an effect. Add one to FX A.
 
 #### To the DS
 
@@ -1230,6 +1253,10 @@ on the song's beat. Everything else works like this:
   and each combination becomes a preset. A legato becomes a pitch bend of the sounding note.
 - **One path.** MIDI has no variables. The file plays the path that the starting values and changes give, with random
   numbers from one performance.
+- **Two voices of one wave.** A note that starts while another voice plays the same wave at the same pitch adds to it
+  by the phase between them. The console starts each voice on one of its frames, and MIDI can't hold that phase. Such
+  notes can play louder or quieter in the file than on the console. For DSE, the Export window lists them where the
+  two voices play within 20 dB of each other.
 
 ## The hok tool
 

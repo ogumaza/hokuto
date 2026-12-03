@@ -51,11 +51,15 @@
 
 #pragma once
 
+#include <bitset>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ntdlib/commands/sequence.h"
@@ -64,6 +68,58 @@
 
 namespace hokuto::edit
 {
+
+// A note of a MIDI file: the track of the file that contains it, from 0, the MIDI tick of its note-on and its key.
+struct MidiNote
+{
+    friend auto operator<=>(const MidiNote&, const MidiNote&) = default;
+
+    std::size_t midi_track = 0;
+    uint64_t tick = 0;
+    uint8_t key = 0;
+};
+
+// The release command's values that give a note its region's release, and the fastest release: a fall to silence in a
+// millisecond. SequenceTrack::NoteOn takes a track's release of 0 to 127 in place of the region's.
+inline constexpr uint8_t kRegionRelease = 255;
+inline constexpr uint8_t kFastestRelease = 127;
+
+// The notes that a bank plays at their pitch whatever the pitch bend, such as the notes of a sample of fixed pitch: the
+// velocities of each program and key.
+using UnbentNotes = std::map<std::pair<int, int>, std::bitset<128>>;
+
+// A second MIDI file of the same events as the file of SongOfMidi, whose levels play each voice on two channels of a
+// mixer that pans linearly, such as the DS's sound unit (agblib's ConvertSettings::linear_channels). `levels`
+// contains the level of each track of the first file against the full level of one channel (ntdlib's
+// ConversionOf::track_levels), and `above` the level above which a track takes a copy.
+struct SecondChannels
+{
+    std::span<const uint8_t> midi;
+    std::span<const double> levels;
+    double above = 1.0;
+};
+
+// A track of a song that plays on two channels (MidiOptions::second_channels): track `track` takes its events from the
+// second MIDI file, and track `copy` plays them again at priority `priority`. `level` is the track's highest level
+// against the full level of one channel.
+struct TrackCopy
+{
+    friend bool operator==(const TrackCopy&, const TrackCopy&) = default;
+
+    uint8_t track = 0;
+    uint8_t copy = 0;
+    uint8_t priority = 0;
+    double level = 0;
+};
+
+// A track above the full level of one channel that no copy was left for (MidiOptions::second_channels).
+struct LoudTrack
+{
+    friend bool operator==(const LoudTrack&, const LoudTrack&) = default;
+
+    uint8_t track = 0;
+    double level = 0;
+};
 
 // How a MIDI file becomes a song.
 struct MidiOptions
@@ -79,7 +135,9 @@ struct MidiOptions
     // Control change 120 stops the track's notes at once: a mute command that stops the track's channels, then one
     // that ends the mute (SequenceTrack::SetMute's modes 3 and 0). Every note of the song lasts a tick at least. Where
     // a note that the MIDI file ends before the controller lasts longer for that reason, the mute waits for its end.
-    // Without the option, the song leaves the controller out.
+    // Where that end is the loop's start or end, the mute goes in before the loop's label or jump. It then runs once
+    // before the loop, or at the end of each pass. A command that the MIDI file places after the controller follows
+    // the mute, and a note's length counts from there. Without the option, the song leaves the controller out.
     bool stops_sounds = false;
 
     // The engine that plays the song. The warning about whole tempos names it: "NintendoWare", or "DS" and "DSE". The
@@ -89,6 +147,28 @@ struct MidiOptions
     // What plays the notes of MIDI's drum channel, 10. A note with a pairing gets the program and the key of the
     // pairing. Each other note on the channel plays as it stands in the file.
     const format::MidiDrumNotes* drum_notes = nullptr;
+
+    // The MIDI tick at which each note that the map names stops, at or after its note-off, such as where the GBA's
+    // driver gives a later note the channel that plays it. Such a note ends at the song's tick of that one, and stops
+    // there at once: a release command of kFastestRelease goes before it, and one of kRegionRelease after it.
+    // The notes of a layer that joins its track take none.
+    const std::map<MidiNote, uint64_t>* cuts = nullptr;
+
+    // The notes that the song's bank plays without the pitch bend, by the program that the track selects, the key and
+    // the velocity. NintendoWare's banks bend every note. On a track that bends, from such a note that starts while no
+    // other note sounds, the song holds the bend at 0 until the track's next other note. That note takes the bend that
+    // the MIDI file sets there. From the first note of the loop, each pass plays the bends of the first pass. Where
+    // such a note sounds with another note under a bend, it bends with it, and the warnings count those notes.
+    const UnbentNotes* unbent = nullptr;
+
+    // A track whose level passes the full level of one channel takes its events from the second MIDI file, and a copy
+    // plays them again on a second channel (MidiSong::copies). Tracks that share a track of the MIDI file, or a port
+    // and a channel, take their events from the same file, and go in together. The loudest go first, by the loudest
+    // MIDI track of each, while the song has room for their copies among 16 tracks. Each copy takes the next track
+    // after the song's tracks, and priority 63: the tracks of the defaults play at 64. Copies of one priority drop
+    // fewer notes when the channels run out than a priority for each copy. A track that no copy is left for stays on
+    // one channel (MidiSong::clamped). Where the second file's notes differ from the first's, no track takes a copy.
+    const SecondChannels* second_channels = nullptr;
 };
 
 // A MIDI file's song, laid out with every bar in its track, and the converter's hints for its layout with subroutines
@@ -99,6 +179,13 @@ struct MidiSong
     format::ConverterHints hints;
     std::vector<std::string> warnings;
     std::size_t moved = 0; // with `imports`, the events that moved to the nearer tick
+
+    // With `second_channels`, the tracks that play on two channels, the loudest first, and the tracks that stay on one
+    // channel above its full level for want of a track for a copy. `uncopied` contains the tracks above it that take no
+    // copy because the second file's notes differ from the first's.
+    std::vector<TrackCopy> copies;
+    std::vector<LoudTrack> clamped;
+    std::vector<LoudTrack> uncopied;
 };
 
 // The song of the MIDI file `midi`, with labels from `name`: SMF_, the name, an underscore and the label's part, such
