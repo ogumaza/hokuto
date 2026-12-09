@@ -3,6 +3,7 @@
 // The items of a sequence in the text form and back, and the checks of their commands against the console and the
 // driver.
 
+#include "format/messages.h"
 #include "format/text_parts.h"
 
 namespace hokuto::format::text_parts
@@ -183,7 +184,7 @@ std::vector<std::string> WriteSequence(TextOut& out, const Sequence& sequence, s
         {
             if (item.target > count)
             {
-                throw std::invalid_argument("a command of sequence " + std::to_string(number) + " goes past its end");
+                throw std::invalid_argument(CommandPastEnd(number));
             }
 
             targeted[item.target] = true;

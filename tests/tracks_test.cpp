@@ -556,8 +556,8 @@ void TestWii()
 
     CopiedTrack other = track;
     other.banks = {sar::ItemId(sar::kBankItem, 1)};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { PasteTrack(file, WiiPlacesOf(file), 0, before, other); }) ==
-                 "The track uses a bank, but the sound uses BANK_TEST. A Wii sound can use only one bank.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { PasteTrack(file, WiiPlacesOf(file), 0, before, other); }),
+                    "The track uses a bank, but the sound uses BANK_TEST. A Wii sound can use only one bank.");
 }
 
 } // namespace

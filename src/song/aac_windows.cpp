@@ -28,6 +28,7 @@
 
 #include "song/adts.h"
 #include "song/ffmpeg.h"
+#include "song/messages.h"
 
 namespace hokuto::song
 {
@@ -128,7 +129,7 @@ Header HeaderOf(std::span<const uint8_t> frame)
     header.channels = ((frame[2] & 0x01u) << 2) | (frame[3] >> 6);
     if (header.rate_index >= kRates.size() || header.channels == 0)
     {
-        throw std::runtime_error("The AAC stream header has a sample rate or channel count that Hokuto can't read.");
+        throw std::runtime_error(kUnreadableAacHeader);
     }
 
     return header;

@@ -33,6 +33,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 
+#include "format/messages.h"
 #include "song/driver_player.h"
 #include "song/gba_bytes.h"
 #include "song/midi_export.h"
@@ -282,7 +283,7 @@ const DriverRules& KonamiRules(agblib::konami::Revision revision)
     const auto index = static_cast<std::size_t>(revision);
     if (index >= rules.size())
     {
-        throw std::invalid_argument("Konami's driver has no revision " + std::to_string(index));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kKonami, index));
     }
 
     return rules[index];
@@ -460,9 +461,9 @@ ntdlib::sequence_export::BankConversion KonamiRom::ConvertSamples(std::span<cons
         const std::string name = KonamiSampleName(sample);
         file.instruments.push_back(agb::MakeInstrument(
             name, {agb::RootKeyZone(index, sample_info.Looped(), 0, 127, builder.DsRootKey(sample))}));
-        file.presets.push_back(agb::MakePreset(name, static_cast<uint16_t>(sample / 128),
-                                               static_cast<uint16_t>(sample % 128),
-                                               static_cast<int>(file.instruments.size()) - 1));
+        file.presets.push_back(seqlib::sf2::InstrumentPreset(name, static_cast<uint16_t>(sample / 128),
+                                                             static_cast<uint16_t>(sample % 128),
+                                                             static_cast<uint16_t>(file.instruments.size() - 1)));
     }
 
     // Each sample's SFZ file plays the sample by itself, like its preset: "Samples_0012.sfz" for sample 12.
@@ -511,9 +512,7 @@ std::shared_ptr<const KonamiRom> LoadKonamiRom(std::vector<uint8_t> bytes)
     std::string error;
     if (!agblib::konami::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty()
-                                      ? "the ROM doesn't use Konami's driver"
-                                      : "the song table of Konami's driver has no song that Hokuto can read: " + error);
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kKonami, error));
     }
     if (KonamiSounds(*rom).empty())
     {
@@ -594,6 +593,16 @@ int KonamiVelocityOf(int volume, agblib::konami::Revision revision, bool sample_
     return static_cast<int>(std::lround(std::clamp(volume, 0, 15) * 127.0 / 15.0));
 }
 
+bool IsKonamiVolume(const ntdlib::commands::Command& command)
+{
+    return command.kind == ntdlib::commands::Kind::kVolume && command.index == 0;
+}
+
+bool IsKonamiSilentNote(const ntdlib::commands::Command& command)
+{
+    return command.kind == ntdlib::commands::Kind::kNote && !command.sample && command.velocity == 0;
+}
+
 bool KonamiNoteStartsOn(const ntdlib::commands::Command& command, int holder, int number,
                         agblib::konami::Revision revision)
 {
@@ -636,18 +645,27 @@ std::optional<std::pair<std::size_t, uint32_t>> KonamiNoteCommandBefore(
 std::vector<KonamiRunStart> KonamiVolumeStartsAlong(std::span<const ntdlib::commands::Command> items,
                                                     std::span<const KonamiRun> runs, agblib::konami::Revision revision)
 {
+    using ntdlib::commands::Kind;
+    const bool dungeon = revision == agblib::konami::Revision::kDungeonDiceMonsters;
     std::vector<KonamiRunStart> starts;
     std::array<std::optional<uint32_t>, 2> last;
+
+    // The rates of the attack and the decay, and in the Dungeon Dice Monsters revision whether a vibrato or a fade came
+    // after the last note command.
+    int64_t attack = 0;
+    int64_t decay = 0;
+    bool changed = false;
+    bool program = false;
     for (const auto& [first, end] : runs)
     {
         for (uint32_t i = first; i < end && i < items.size(); ++i)
         {
             const ntdlib::commands::Command& command = items[i];
-            if (command.kind == ntdlib::commands::Kind::kVolume && command.index == 0)
+            if (IsKonamiVolume(command))
             {
-                starts.push_back({i, last});
+                starts.push_back({i, last, dungeon ? changed : attack != 0 || decay != 0, program});
             }
-            else if (command.kind == ntdlib::commands::Kind::kNote)
+            else if (command.kind == Kind::kNote)
             {
                 for (const int number : {0, 1})
                 {
@@ -655,6 +673,22 @@ std::vector<KonamiRunStart> KonamiVolumeStartsAlong(std::span<const ntdlib::comm
                                                                  ? std::optional(i)
                                                                  : last[static_cast<std::size_t>(number)];
                 }
+
+                changed = false;
+                program = false;
+            }
+            else if (command.kind == Kind::kAttack || command.kind == Kind::kDecay)
+            {
+                (command.kind == Kind::kAttack ? attack : decay) = command.value.value;
+            }
+            else if (command.kind == Kind::kProgram && command.index <= 1)
+            {
+                program = true;
+            }
+            else if ((command.kind == Kind::kLfoDepth && command.value.value != 0) ||
+                     (command.kind == Kind::kRelease && command.index == 1))
+            {
+                changed = true;
             }
         }
     }

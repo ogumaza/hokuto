@@ -382,7 +382,7 @@ void App::Execute(Command command)
                 views_.mixer = true;
                 behind_mixer_ = front;
                 lower_front_ = LowerZone::kMixer;
-                ImGui::SetWindowFocus(kMixer);
+                ImGui::SetWindowFocus(kMixer.id);
             }
             else
             {

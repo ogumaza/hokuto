@@ -26,8 +26,10 @@
 #include "ntdlib/rvl/snd/rsar_options.h"
 #include "ntdlib/sar/formats.h"
 #include "xsflib/files.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_view.h"
 #include "edit/bytecode.h"
@@ -63,9 +65,10 @@ using replace_common::kWiiLastGroup;
 using replace_common::MidiSource;
 using replace_common::NameRefusal;
 using replace_common::NameTaken;
+using replace_common::NewSoundNumberWarning;
 using replace_common::NumberList;
-using replace_common::Placed;
 using replace_common::ProgramsOfBank;
+using replace_common::ProposedSourceGroups;
 using replace_common::Refused;
 using replace_common::SizeGroups;
 using replace_common::SoundBanks;
@@ -73,6 +76,18 @@ using replace_common::TakenNames;
 using replace_common::TrackList;
 using replace_common::WiiFilesOfSound;
 using replace_common::WiiTakenNames;
+
+// The texts that more than one place of this file writes.
+constexpr char kEmptySongInfo[] = "An empty song to write in the editors. It opens as a timeline.";
+constexpr char kStartSetsVariable[] = "A command added at the start sets variable ";
+constexpr char kNoSettingsSource[] =
+    "The archive has no sequence sound to copy settings from. The new sound uses the first player, volume 127";
+
+// The warning about the size of the commands of a new sequence of `size` bytes.
+std::string CommandsSizeWarning(std::size_t size)
+{
+    return "The new commands take up " + SizeText(size) + ".";
+}
 
 // The name of sound `sound` of `source`'s archive.
 std::string SoundName(const ReplaceSource& source, uint32_t sound)
@@ -423,7 +438,7 @@ std::vector<std::string> NumberNames(const ReplaceSource& source, uint64_t used,
         if (others > 0)
         {
             notes.push_back("read by " + std::to_string(others) + (import ? "" : " other") +
-                            (others == 1 ? " sound" : " sounds"));
+                            xsflib::Plural(others, " sound", " sounds"));
         }
         std::string name = "Variable " + std::to_string(number);
         for (std::size_t i = 0; i < notes.size(); i++)
@@ -485,7 +500,7 @@ void AddVariableWarnings(const ReplaceSource& source, const std::vector<Variable
         else if (!others.empty())
         {
             warnings.push_back(std::string("The new commands ") + (row.read ? "read " : "set ") + global + ". " +
-                               NameList(others) + (others.size() == 1 ? " also reads" : " also read") +
+                               NameList(others) + xsflib::Plural(others.size(), " also reads", " also read") +
                                " it. Global variables are shared by all sounds.");
         }
     }
@@ -507,13 +522,12 @@ void AddVariableWarnings(const ReplaceSource& source, const std::vector<Variable
         const std::string value = row != rows.end() ? std::to_string(row->value) : "the fixed value";
         if (holder == number)
         {
-            warnings.push_back("A command added at the start sets variable " + std::to_string(number) + " to " + value +
-                               ".");
+            warnings.push_back(kStartSetsVariable + std::to_string(number) + " to " + value + ".");
         }
         else
         {
-            warnings.push_back("A command added at the start sets variable " + std::to_string(holder) +
-                               " (in place of variable " + std::to_string(number) + ") to " + value + ". " +
+            warnings.push_back(kStartSetsVariable + std::to_string(holder) + " (in place of variable " +
+                               std::to_string(number) + ") to " + value + ". " +
                                (number >= edit::kSoundVariables
                                     ? "Global variables are shared by all sounds."
                                     : "The game sets variable " + std::to_string(number) + " for this sound."));
@@ -748,7 +762,7 @@ void AddNewSoundTrackWarning(const edit::MappedVariables& mapped, ReplaceView& v
     if (tracks != 1)
     {
         view.warnings.push_back("The new sound allocates " + TrackList(tracks) + " because the new commands open " +
-                                (std::popcount(tracks) == 1 ? "it." : "them."));
+                                xsflib::Plural(std::popcount(tracks), "it.", "them."));
     }
 }
 
@@ -757,19 +771,14 @@ void AddNewSoundTrackWarning(const edit::MappedVariables& mapped, ReplaceView& v
 void FillNewSoundGroups(ReplaceView& view, const ReplaceSource& source, const std::vector<uint32_t>& new_files)
 {
     const ntdlib::sar::SoundArchive& archive = *source.played.Sar();
-    constexpr char kNoGroup[] =
-        "No group loads the new sound. If the game loads sound files through groups, it won't load this sound.";
     if (source.models.empty())
     {
-        FillGroups(view, source, {}, new_files, "", kNoGroup);
+        FillGroups(view, source, {}, new_files, "", kNoGroupForSound);
     }
     else
     {
-        FillGroups(
-            view, source, edit::FilesOfItem(archive, ntdlib::sar::ItemId(ntdlib::sar::kSoundItem, source.sound)),
-            new_files,
-            "Proposed: groups that load " + archive.Sounds()[source.sound].name + ". The new sound uses its settings.",
-            kNoGroup);
+        FillGroups(view, source, edit::FilesOfItem(archive, ntdlib::sar::ItemId(ntdlib::sar::kSoundItem, source.sound)),
+                   new_files, ProposedSourceGroups(archive.Sounds()[source.sound].name), kNoGroupForSound);
     }
 }
 
@@ -777,20 +786,15 @@ void FillNewSoundGroups(ReplaceView& view, const ReplaceSource& source, const st
 void FillNewWiiSoundGroups(ReplaceView& view, const ReplaceSource& source, const std::vector<uint32_t>& new_files)
 {
     const ntdlib::rsar::SoundArchive& archive = *source.played.Wii();
-    const std::string none = std::string(
-                                 "No named group loads the new sound. If the game loads sound files through "
-                                 "named groups, it won't load this sound. ") +
-                             kWiiLastGroup;
+    const std::string none = std::string(kNoNamedGroupForSound) + kWiiLastGroup;
     if (source.models.empty())
     {
         FillWiiGroups(view, source, {}, new_files, "", none);
     }
     else
     {
-        FillWiiGroups(
-            view, source, WiiFilesOfSound(archive, source.sound), new_files,
-            "Proposed: groups that load " + archive.Sounds()[source.sound].name + ". The new sound uses its settings.",
-            none);
+        FillWiiGroups(view, source, WiiFilesOfSound(archive, source.sound), new_files,
+                      ProposedSourceGroups(archive.Sounds()[source.sound].name), none);
     }
 }
 
@@ -881,7 +885,7 @@ void AddReplaceTrackWarnings(ReplaceView& view, uint32_t added, bool all_tracks)
     if (added != 0)
     {
         view.warnings.push_back("The sound now also allocates " + TrackList(added) + " because the new commands open " +
-                                (std::popcount(added) == 1 ? "it." : "them."));
+                                xsflib::Plural(std::popcount(added), "it.", "them."));
     }
     if (view.left_out != 0 && !all_tracks)
     {
@@ -1023,7 +1027,7 @@ ReplaceView MakeImportView(const ReplaceSource& source, std::optional<std::size_
     if (source.new_song)
     {
         view.heading = "Sequence";
-        view.source = "An empty song to write in the editors. It opens as a timeline.";
+        view.source = kEmptySongInfo;
     }
     else
     {
@@ -1071,9 +1075,7 @@ ReplaceView MakeImportView(const ReplaceSource& source, std::optional<std::size_
     AddNewSoundTrackWarning(mapped, view);
     if (source.models.empty())
     {
-        view.warnings.push_back(
-            "The archive has no sequence sound to copy settings from. The new sound uses the first player, volume "
-            "127, pan centre and priority 64.");
+        view.warnings.push_back(std::string(kNoSettingsSource) + ", pan centre and priority 64.");
     }
     if (std::ranges::all_of(slots, [](uint32_t bank) { return bank == ntdlib::sar::kNoItem; }))
     {
@@ -1081,10 +1083,8 @@ ReplaceView MakeImportView(const ReplaceSource& source, std::optional<std::size_
             "The new sound has no banks. Notes stay silent until a bank slot has a bank with an instrument for their "
             "program. The editors show only notes that sound.");
     }
-    view.warnings.push_back("The new sound is number " + std::to_string(tables.sounds.size()) +
-                            Placed(tables.sounds.size(), "sounds") +
-                            ". The game plays it only if the game code requests that number or name.");
-    view.warnings.push_back("The new commands take up " + SizeText(size) + ".");
+    view.warnings.push_back(NewSoundNumberWarning(tables.sounds.size()));
+    view.warnings.push_back(CommandsSizeWarning(size));
 
     return view;
 }
@@ -1147,7 +1147,7 @@ ReplaceView MakeWiiImportView(const ReplaceSource& source, std::optional<std::si
     if (source.new_song)
     {
         view.heading = "Sequence";
-        view.source = "An empty song to write in the editors. It opens as a timeline.";
+        view.source = kEmptySongInfo;
     }
     else
     {
@@ -1201,14 +1201,10 @@ ReplaceView MakeWiiImportView(const ReplaceSource& source, std::optional<std::si
     AddNewSoundTrackWarning(mapped, view);
     if (source.models.empty())
     {
-        view.warnings.push_back(
-            "The archive has no sequence sound to copy settings from. The new sound uses the first player, volume "
-            "127 and priority 64.");
+        view.warnings.push_back(std::string(kNoSettingsSource) + " and priority 64.");
     }
-    view.warnings.push_back("The new sound is number " + std::to_string(archive.Sounds().size()) +
-                            Placed(archive.Sounds().size(), "sounds") +
-                            ". The game plays it only if the game code requests that number or name.");
-    view.warnings.push_back("The new commands take up " + SizeText(size) + ".");
+    view.warnings.push_back(NewSoundNumberWarning(archive.Sounds().size()));
+    view.warnings.push_back(CommandsSizeWarning(size));
     AddWiiGroupWarning(view);
 
     return Refused(source, std::move(view));

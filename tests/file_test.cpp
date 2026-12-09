@@ -225,7 +225,7 @@ void TestTrackColours()
                      .starts_with("Line 5: the tracks' colours come before the sequences"));
 
     // The binary form refuses a track with two colours. The second colour's track becomes the first one's.
-    XSFLIB_CHECK(Patched(binary, 7, 16, 0) == "The file is damaged: it sets two colours for track 0 of sound 0.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 16, 0), "The file is damaged: it sets two colours for track 0 of sound 0.");
 
     // A file without colours has no TCOL chunk.
     XSFLIB_CHECK(ChunkIds(format::Write(WithScenes())).size() == kIds.size() - 1);
@@ -292,13 +292,13 @@ void TestInstrumentMaps()
 
     // The binary form refuses a second map of a voice group, a voice past 127, a drum channel's flag past 1, and a
     // program that a map pairs twice.
-    XSFLIB_CHECK(Patched(binary, 8, 16, 0x10) ==
-                 "The file is damaged: it has two instrument maps for the voice group at address 134217744.");
-    XSFLIB_CHECK(Patched(binary, 8, 26, 128) ==
-                 "The file is damaged: an instrument map pairs a program or a voice past 127.");
-    XSFLIB_CHECK(Patched(binary, 8, 12, 2) ==
-                 "The file is damaged: an instrument map holds a drum flag other than 0 or 1.");
-    XSFLIB_CHECK(Patched(binary, 8, 29, 0) == "The file is damaged: an instrument map pairs program 0 twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 16, 0x10),
+                    "The file is damaged: it has two instrument maps for the voice group at address 134217744.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 26, 128),
+                    "The file is damaged: an instrument map pairs a program or a voice past 127.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 12, 2),
+                    "The file is damaged: an instrument map holds a drum flag other than 0 or 1.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 29, 0), "The file is damaged: an instrument map pairs program 0 twice.");
 
     // A file without maps has no IMAP chunk.
     XSFLIB_CHECK(ChunkIds(format::Write(WithScenes())).size() == kIds.size() - 2);
@@ -323,7 +323,7 @@ void TestBankMaps()
     const std::vector<std::string> ids = ChunkIds(binary);
     const auto at = static_cast<std::size_t>(std::ranges::find(ids, "BMAP") - ids.begin());
     SEQLIB_REQUIRE(at < ids.size());
-    XSFLIB_CHECK(ids[at - 1] == "SCEN");
+    SEQLIB_CHECK_EQ(ids[at - 1], "SCEN");
     const std::span<const uint8_t> maps = ChunkBytes(binary, at);
     SEQLIB_REQUIRE(maps.size() == 4 + 12 + 8 + 12 + 8 * 2 + 8);
     XSFLIB_CHECK(xsflib::LoadLe32(&maps[0]) == 2);
@@ -364,12 +364,12 @@ void TestBankMaps()
                      .starts_with("Line 5: the instrument maps come before the sequences"));
 
     // The binary form refuses a second map of a bank, numbers past their ranges, and a pairing twice.
-    XSFLIB_CHECK(Patched(binary, at, 24, 1) == "The file is damaged: it has two instrument maps for bank 1.");
-    XSFLIB_CHECK(Patched(binary, at, 16, 128) ==
-                 "The file is damaged: an instrument map pairs a MIDI program past 127 or a program past 65,535.");
-    XSFLIB_CHECK(Patched(binary, at, 53, 128) ==
-                 "The file is damaged: an instrument map pairs a note or a key past 127, or a program past 65,535.");
-    XSFLIB_CHECK(Patched(binary, at, 44, 0) == "The file is damaged: an instrument map pairs program 0 twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, at, 24, 1), "The file is damaged: it has two instrument maps for bank 1.");
+    SEQLIB_CHECK_EQ(Patched(binary, at, 16, 128),
+                    "The file is damaged: an instrument map pairs a MIDI program past 127 or a program past 65,535.");
+    SEQLIB_CHECK_EQ(Patched(binary, at, 53, 128),
+                    "The file is damaged: an instrument map pairs a note or a key past 127, or a program past 65,535.");
+    SEQLIB_CHECK_EQ(Patched(binary, at, 44, 0), "The file is damaged: an instrument map pairs program 0 twice.");
 }
 
 struct TimelinesFixture
@@ -490,9 +490,10 @@ void TestTimelinesDamaged()
     const std::vector<uint8_t>& binary = fixture.binary;
 
     // The binary form refuses a run of no ticks, and a timeline of a sequence that the file lacks.
-    XSFLIB_CHECK(Patched(binary, 7, 12, 0) ==
-                 "The file is damaged: the timelines have a run of bars of sequence 0 with no ticks or no bars.");
-    XSFLIB_CHECK(Patched(binary, 7, 4, 9) == "The file is damaged: the timelines name sequence 9, and the file has 2.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 12, 0),
+                    "The file is damaged: the timelines have a run of bars of sequence 0 with no ticks or no bars.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 4, 9),
+                    "The file is damaged: the timelines name sequence 9, and the file has 2.");
 
     // Neither form writes a timeline of a sequence that the file lacks.
     File past = file;
@@ -629,24 +630,24 @@ void TestBanksAndWavesDamaged()
 
     // The binary form refuses banks whose IDs don't rise, a console, a flag of a later version, a bank that the tools
     // can't lay out and more programs than the chunk holds. The second bank's ID lies at byte 84 of BANK.
-    XSFLIB_CHECK(Patched(binary, 6, 84, 9) == "The file is damaged: the file IDs of its banks don't rise.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 84, 9), "The file is damaged: the file IDs of its banks don't rise.");
     XSFLIB_CHECK(Patched(binary, 6, 8, 9).starts_with("The file contains a bank for a console that this version"));
     XSFLIB_CHECK(
         Patched(binary, 6, 40, 3).starts_with("The file contains an instrument with a flag that this version"));
     XSFLIB_CHECK(Patched(binary, 6, 67, 2).starts_with("The file contains a region with a flag that this version"));
     XSFLIB_CHECK(Patched(binary, 6, 56, 0x80).starts_with("The file is damaged: bank 9 can't be laid out: "));
-    XSFLIB_CHECK(Patched(binary, 6, 31, 0x40) ==
-                 "The file is damaged: bank 9 has more programs than its chunk can contain.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 31, 0x40),
+                    "The file is damaged: bank 9 has more programs than its chunk can contain.");
 
     // It refuses waves whose places don't rise, an encoding or a flag of a later version, more samples than the chunk
     // holds, and a loop past the samples. The second wave starts at byte 32 of WAVE.
-    XSFLIB_CHECK(Patched(binary, 7, 36, 1) == "The file is damaged: the places of its waves don't rise.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 36, 1), "The file is damaged: the places of its waves don't rise.");
     XSFLIB_CHECK(Patched(binary, 7, 12, 3).starts_with("The file contains a wave in an encoding that this version"));
     XSFLIB_CHECK(Patched(binary, 7, 13, 4).starts_with("The file contains a wave with a flag that this version"));
-    XSFLIB_CHECK(Patched(binary, 7, 56, 9) ==
-                 "The file is damaged: wave 2 of file 4 has more samples than its chunk can contain.");
-    XSFLIB_CHECK(Patched(binary, 7, 52, 4) ==
-                 "The file is damaged: wave 2 of file 4 ends its loop after its last sample.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 56, 9),
+                    "The file is damaged: wave 2 of file 4 has more samples than its chunk can contain.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 52, 4),
+                    "The file is damaged: wave 2 of file 4 ends its loop after its last sample.");
     XSFLIB_CHECK(Patched(binary, 7, 20, 30).starts_with("The file is damaged: wave 1 of file 4 has a loop that"));
 }
 
@@ -658,12 +659,12 @@ void TestBanksAndWavesUnsaved()
     // can't hold doesn't save.
     File loose;
     loose.banks = {{9, SmallBank()}};
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::Read(format::Write(loose)); }) ==
-                 "The file is damaged: it contains banks or waves, but no archive.");
+    SEQLIB_CHECK_EQ(ErrorOf<xsflib::FormatError>([&] { format::Read(format::Write(loose)); }),
+                    "The file is damaged: it contains banks or waves, but no archive.");
     File silent = Unusual();
     silent.waves = {{WavePlace{4, 1}, WaveModel{ntdlib::sar::WaveEncoding::kPcm16, 0, false, 0, 3, 3, {}}}};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(silent); }) ==
-                 "wave 1 of file 4 plays at a rate of 0");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(silent); }),
+                    "wave 1 of file 4 plays at a rate of 0");
 
     // The text form takes each chunk once, after the archive.
     const std::string kEmptyChunk = "chunk BANK 4\n    AAAAAA==\n";

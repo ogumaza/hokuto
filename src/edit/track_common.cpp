@@ -17,6 +17,7 @@
 #include "ntdlib/commands/units.h"
 
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 
 namespace hokuto::edit
 {
@@ -40,9 +41,7 @@ SoundStart StartOf(const format::File& file, std::span<const std::optional<Sound
 {
     if (sound >= places.size() || !places[sound])
     {
-        throw std::invalid_argument(
-            "This sound has no sequence that Hokuto can edit. Either it isn't a sequence sound, or its sequence file "
-            "contains bytes that no command reaches.");
+        throw std::invalid_argument(kNoSequence);
     }
 
     const SoundPlace& place = *places[sound];

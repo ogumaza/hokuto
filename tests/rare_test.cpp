@@ -192,7 +192,7 @@ void TestRead()
 {
     const std::shared_ptr<const RareRom> rom = song::LoadRareRom(Cart());
     XSFLIB_CHECK(rom->Sounds() == (std::vector<uint32_t>{0, 1}));
-    XSFLIB_CHECK(rom->SoundName(0) == "Song 00");
+    SEQLIB_CHECK_EQ(rom->SoundName(0), "Song 00");
     XSFLIB_CHECK(rom->Rules().DriverEngine() == format::Engine::kRare);
 
     const Sequence tune0 = rom->ReadSequence(0);
@@ -459,9 +459,9 @@ void TestMix()
     XSFLIB_CHECK(PlaysAsReference(half_file, 0));
 
     const edit::MixEdit panned{.setting = song::Mix::kPan, .from = 0, .to = 32};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { edit::EditMix(file, sequence, 1, TrackOf(tune0, 1)->stretches, panned); }) ==
-                 "Tracks of Rare's driver have no pan.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { edit::EditMix(file, sequence, 1, TrackOf(tune0, 1)->stretches, panned); }),
+        "Tracks of Rare's driver have no pan.");
 }
 
 // A tune keeps its count of tracks: a new track, a copy and a paste are refused. A removal drops the track's

@@ -5,6 +5,7 @@
 // lengths, timelines and the engine.
 
 #include "format/file_parts.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -215,7 +216,7 @@ std::vector<uint8_t> MixerChunk(const File& file)
         {
             if (const std::optional<std::string> problem = EffectProblem(effect))
             {
-                throw std::invalid_argument("an effect on aux bus " + BusName(bus) + " " + *problem);
+                throw std::invalid_argument(BusEffectProblem(BusName(bus), *problem));
             }
 
             out.U8(CodeOf(effect.kind));
@@ -273,7 +274,7 @@ void ReadMixer(std::span<const uint8_t> chunk, File& file)
 
             if (const std::optional<std::string> problem = EffectProblem(effect))
             {
-                Damaged("an effect on aux bus " + BusName(bus) + " " + *problem);
+                Damaged(BusEffectProblem(BusName(bus), *problem));
             }
         }
     }
@@ -1172,8 +1173,17 @@ std::string EngineWords(Engine engine)
         return "DSE's";
     }
 
-    const Driver* driver = DriverOf(engine);
-    return driver ? std::string(driver->Facts().engine_name) : std::string(FactsOf(engine).title);
+    // The words of a driver's engine come from the driver's title: "Konami's" from "Konami's driver", "Krawall's" from
+    // "Krawall".
+    const std::string_view title = FactsOf(engine).title;
+    if (!IsDriverEngine(engine))
+    {
+        return std::string(title);
+    }
+
+    constexpr std::string_view kDriver = " driver";
+    return title.ends_with(kDriver) ? std::string(title.substr(0, title.size() - kDriver.size()))
+                                    : std::string(title) + "'s";
 }
 
 } // namespace hokuto::format

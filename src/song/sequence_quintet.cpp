@@ -9,6 +9,7 @@
 #include "ntdlib/sequence_export/instruments.h"
 
 #include "format/quintet.h"
+#include "song/messages.h"
 #include "song/quintet.h"
 #include "song/sequence_parts.h"
 
@@ -142,7 +143,7 @@ Sequence ReadSequence(const QuintetRom& rom, uint32_t sound)
     const auto file = rom.FileOf(static_cast<int>(sound));
     if (!file)
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     // The performer plays one pass of the loop. A song whose header can't be read makes a performance with a warning

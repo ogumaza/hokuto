@@ -3,8 +3,9 @@
 // Tests the note edits of DSE's songs (src/edit/notes.cpp). A song of DSE's files accepts the edits by the rules of
 // DSE's bytes.
 
-#include "ntdlib/dse/player.h"
+#include "ntdlib/dse/driver.h"
 
+#include "dse_playing.h"
 #include "notes_fixtures.h"
 
 namespace
@@ -317,8 +318,8 @@ void TestDseOpeningInstrument()
         SEQLIB_REQUIRE(took.played.tracks.back().notes.size() == 1);
         XSFLIB_CHECK(took.played.tracks.back().program == 1);
 
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { EditOpeningInstrument(file, song.sequence, track, {1, 0}); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { EditOpeningInstrument(file, song.sequence, track, {1, 0}); }),
             "This sound has no bank in slot 1.");
     }
 }
@@ -482,39 +483,19 @@ void TestDseOtherBank()
         hokuto::edit::EditInstrument(edited.file, moved.sequence, again.number, again.stretches, {1, 0}, {0, 0});
     XSFLIB_CHECK((NoteInstruments(back.file) == Instruments{{0, 0}, {0, 1}, {0, 0}}));
 
-    XSFLIB_CHECK(
+    SEQLIB_CHECK_EQ(
         ErrorOf<std::invalid_argument>(
-            [&]
-            { hokuto::edit::EditInstrument(file, song.sequence, track.number, track.stretches, {0, 0}, {2, 0}); }) ==
+            [&] { hokuto::edit::EditInstrument(file, song.sequence, track.number, track.stretches, {0, 0}, {2, 0}); }),
         "This sound has no bank in slot 2.");
 }
 
-// The channel at each note of the first track of sound 1 of `file`, as ntdlib's DSE driver plays them in the first 20
-// seconds. A looped track plays several passes.
+// The channel at each note of the first track of sound 1 of `file` (DseNoteChannels).
 std::vector<ntdlib::dse::ChannelView> NoteChannels(const File& file)
 {
     const std::shared_ptr<const hokuto::song::DseSet> set =
         hokuto::song::LoadDseSet(hokuto::format::ExportArchive(file), ntdlib::dse::Build::kLater, {});
-    ntdlib::dse::Player player({.build = set->build});
-    std::vector<ntdlib::dse::ChannelView> channels;
-    ntdlib::dse::SequenceHooks hooks;
-    hooks.on_note = [&player, &channels](const ntdlib::dse::NoteEvent& note)
-    {
-        if (note.track == 0)
-        {
-            channels.push_back(player.Driver().GetChannel(note.channel));
-        }
-    };
-    player.Driver().SetHooks(std::move(hooks));
-    const ntdlib::dse::SequenceFiles files = set->sounds.at(1).Files();
-    player.LoadBanks(files);
-    XSFLIB_CHECK(player.Start(files));
-    for (int tick = 0; tick < 2000; tick++)
-    {
-        player.RunTick();
-    }
 
-    return channels;
+    return hokuto::testing::DseNoteChannels(*set, 1, 0);
 }
 
 // The bend range and the volume LFO (LFO 1) of the channel at each note (NoteChannels).
@@ -539,6 +520,32 @@ std::vector<uint16_t> NoteBanks(const File& file)
     }
 
     return banks;
+}
+
+// The edit of `file`'s first track of sound 1 from slot 0 to slot 1, for program 0.
+Edited OtherBankOf(const File& file)
+{
+    const DseSong song = DseSongOf(file, 1);
+    const hokuto::song::Track& track = song.played.tracks.at(0);
+    return hokuto::edit::EditInstrument(file, song.sequence, track.number, track.stretches, {0, 0}, {1, 0});
+}
+
+// A select of a whole bank id (0xA8) right after a run already selects the next notes' bank. The edit then puts in no
+// select back after the run, and the driver plays each note with its bank.
+void TestDseOtherBankBeforeSelect()
+{
+    namespace dse_files = ntdlib::testing::dse_song_files;
+    const File file = TwoBankImage(dse_files::Join({{0xA9, 0x7F, 0xAA, 0x00, 0xAC, 0x00},
+                                                    dse_files::Note(0x60, 0, 0, 0x18, 1),
+                                                    {0x92, 0x18, 0xA8, 0x7F, 0x00, 0xAC, 0x01},
+                                                    dse_files::Note(0x60, 2, 0, 0x18, 1),
+                                                    {0x92, 0x18, 0x98}}));
+    SEQLIB_REQUIRE((NoteBanks(file) == std::vector<uint16_t>{0x7F00, 0x7F00}));
+
+    const Edited edited = OtherBankOf(file);
+
+    XSFLIB_CHECK((NoteBanks(edited.file) == std::vector<uint16_t>{0x7E00, 0x7F00}));
+    XSFLIB_CHECK((WholeBankSelects(edited.file, DseSongOf(file, 1).sequence) == std::vector<uint16_t>{0x7E00, 0x7F00}));
 }
 
 // A bank select selects the channel's program again, and that resets the channel's bend range and LFOs. The new select
@@ -572,22 +579,14 @@ void TestDseOtherBankSettings()
                                                         {0x92, 0x18, 0x9D, 0x98}}));
     const DseSong looped = DseSongOf(repeated, 1);
     SEQLIB_REQUIRE(looped.played.tracks.size() == 1);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         hokuto::edit::EditInstrument(repeated, looped.sequence, looped.played.tracks[0].number,
-                                                      looped.played.tracks[0].stretches, {0, 0}, {1, 0});
-                     }) ==
-                 "Can't change the bank. A new bank select would reset this track's bend range, LFOs and "
-                 "envelope. Remove these commands in the List Editor first: Bend Range.");
-}
-
-// The edit of `file`'s first track of sound 1 from slot 0 to slot 1, for program 0.
-Edited OtherBankOf(const File& file)
-{
-    const DseSong song = DseSongOf(file, 1);
-    const hokuto::song::Track& track = song.played.tracks.at(0);
-    return hokuto::edit::EditInstrument(file, song.sequence, track.number, track.stretches, {0, 0}, {1, 0});
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&]
+                        {
+                            hokuto::edit::EditInstrument(repeated, looped.sequence, looped.played.tracks[0].number,
+                                                         looped.played.tracks[0].stretches, {0, 0}, {1, 0});
+                        }),
+                    "Can't change the bank. A new bank select would reset this track's bend range, LFOs and "
+                    "envelope. Remove these commands in the List Editor first: Bend Range.");
 }
 
 // A looped track starts each later pass with the bank that it ends with. A run of program 0 at the end of the loop
@@ -618,15 +617,15 @@ void TestDseOtherBankLoop()
     }
 
     const File bent = TwoBankImage(track({0xA9, 0x7F, 0xAA, 0x00, 0xDB, 0x0C}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { OtherBankOf(bent); }) ==
-                 "Can't change the bank. A new bank select would reset this track's bend range, LFOs and envelope. "
-                 "Remove these commands in the List Editor first: Bend Range.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { OtherBankOf(bent); }),
+                    "Can't change the bank. A new bank select would reset this track's bend range, LFOs and envelope. "
+                    "Remove these commands in the List Editor first: Bend Range.");
 
     // The List Editor can't add an envelope command again. The message names the command, and gives no remedy.
     const File enveloped = TwoBankImage(track({0xA9, 0x7F, 0xAA, 0x00, 0xB2, 0x10, 0xDB, 0x0C}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { OtherBankOf(enveloped); }) ==
-                 "Can't change the bank. A new bank select would reset this track's bend range, LFOs and envelope. "
-                 "These commands set them: Opcode 0xB2, Bend Range.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { OtherBankOf(enveloped); }),
+                    "Can't change the bank. A new bank select would reset this track's bend range, LFOs and envelope. "
+                    "These commands set them: Opcode 0xB2, Bend Range.");
 
     // The loop starts with program 0, and the track ends with program 1. A later pass would run a select after the
     // loop's point with program 1, and the edit refuses it.
@@ -637,8 +636,9 @@ void TestDseOtherBankLoop()
                                                         {0x92, 0x18, 0xAC, 0x01},
                                                         dse_files::Note(0x60, 4, 0, 0x18, 1),
                                                         {0x92, 0x18, 0x98}}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { OtherBankOf(changing); }) ==
-                 "Can't change the bank. This track's loop starts with another instrument than the track ends with.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { OtherBankOf(changing); }),
+        "Can't change the bank. This track's loop starts with another instrument than the track ends with.");
 
     const File alone = TwoBankImage(dse_files::Join({{0xA9, 0x7F, 0xAA, 0x00, 0xAC, 0x00, 0xDB, 0x0C, 0x99},
                                                      dse_files::Note(0x60, 0, 0, 0x18, 1),
@@ -830,6 +830,7 @@ int main()
                                         TestDseOpeningInstrument();
                                         TestDseProgramWithoutBank();
                                         TestDseOtherBank();
+                                        TestDseOtherBankBeforeSelect();
                                         TestDseOtherBankRepeat();
                                         TestDseOtherBankSettings();
                                         TestDseOtherBankLoop();

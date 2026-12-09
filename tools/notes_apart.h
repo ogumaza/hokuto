@@ -21,7 +21,7 @@ int GbaPsgChannel(const agblib::agb::Rom& rom, uint32_t voices, uint32_t program
 bool Roomless(const song::GbaRom& rom);
 
 // Whether the export of `edited` refuses it for want of room in the ROM's 32 MiB, or in the room of a list of songs on
-// Quintet's driver. ntdlib's joins name the 32 MiB or the room when they refuse such songs. Any other refusal of the
+// Quintet's driver. agblib's joins throw agb::NoRoom when they refuse such songs. Any other refusal of the
 // export throws std::runtime_error: a check that catches the edit's refusals as std::invalid_argument then doesn't
 // count it among them.
 bool ExportOutgrows(const format::File& edited);

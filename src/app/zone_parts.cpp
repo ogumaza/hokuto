@@ -34,7 +34,7 @@ using theme::Px;
 namespace zone_parts
 {
 
-bool BeginZone(const char* name, bool* open)
+bool BeginZone(const char* name, const char* id, bool* open)
 {
     ImGuiWindowClass zone;
     zone.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
@@ -42,7 +42,8 @@ bool BeginZone(const char* name, bool* open)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
-    const bool visible = ImGui::Begin(name, open, kFlags);
+    const std::string title = std::string(name) + id;
+    const bool visible = ImGui::Begin(title.c_str(), open, kFlags);
     ImGui::PopStyleVar();
 
     return visible;

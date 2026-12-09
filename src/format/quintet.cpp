@@ -28,6 +28,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -80,7 +81,6 @@ public:
         static const DriverFacts facts{
             .engine = Engine::kQuintet,
             .title = FactsOf(Engine::kQuintet).title,
-            .engine_name = "Quintet's",
             .most_revision = kQuintetMostRevision,
             .two_byte_fields = true,
             .filler_runs = false,
@@ -103,8 +103,7 @@ public:
         const std::vector<agblib::quintet::DriverInfo> files = Detect(read, error);
         if (files.empty())
         {
-            throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Quintet's driver"
-                                                    : "Can't read the tables of Quintet's driver: " + error);
+            throw xsflib::FormatError(DetectionFailure(Engine::kQuintet, error));
         }
 
         agblib::quintet::Layout layout = agblib::quintet::Cut(read, files);

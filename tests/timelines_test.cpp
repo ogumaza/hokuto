@@ -366,8 +366,8 @@ void TestEndingTrackMoves()
         std::vector<hokuto::edit::NotePlace>{{.command = last.command, .stretch = track->stretches.at(last.stretch)}});
     XSFLIB_CHECK(limits.size() == 1 && limits[0].shift && limits[0].shift->later == 287);
 
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::EditNotes(opened, 0, std::vector{edit_of(288)}); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::EditNotes(opened, 0, std::vector{edit_of(288)}); }),
         "A note can't start at or after the loop end. The song jumps back to the loop start there.");
 
     const File settled =
@@ -850,8 +850,8 @@ void TestWaitedTimeline()
 
     const Edited moved = hokuto::edit::MoveLoop(opened, kMain, {113, 209});
     XSFLIB_CHECK((hokuto::edit::TimelineLoop(moved.file, kMain) == ConvertedLoop{113, 209}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::MoveLoop(opened, kMain, {10, 209}); }) ==
-                 "The loop can't start before the tracks start.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::MoveLoop(opened, kMain, {10, 209}); }),
+                    "The loop can't start before the tracks start.");
 
     const hokuto::edit::TrackEdit added = hokuto::edit::AddTrack(opened, PlacesOf(opened), kMain, main, std::nullopt);
     const File settled = hokuto::edit::SettleTimelines(opened, added.file).file;

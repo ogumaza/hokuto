@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "agblib/agb/layout.h"
 #include "agblib/mp2k/commands.h"
 #include "agblib/mp2k/driver.h"
 #include "agblib/mp2k/layout.h"
@@ -48,6 +50,7 @@
 #include "format/dse_files.h"
 #include "format/file.h"
 #include "format/kinds.h"
+#include "format/sequence_encodings.h"
 #include "format/text.h"
 
 namespace hokuto::format
@@ -153,26 +156,68 @@ std::map<uint32_t, std::span<const uint8_t>> Spans(const std::map<uint32_t, std:
     return spans;
 }
 
-// The bytes of `pieces` with `fields`, joined as ntdlib joins an archive of `native`'s kind, with ntdlib's message as a
-// sentence for the user.
-std::vector<uint8_t> JoinPieces(const NativeArchive& native, std::span<const ntdlib::commands::Sequence> sequences,
-                                std::span<const ntdlib::sar::Piece> pieces, std::span<const ntdlib::sar::Field> fields)
+// The bytes that `join` gives, with ntdlib's message as a sentence for the user. An agblib::agb::NoRoom keeps its type.
+template <typename Join>
+std::vector<uint8_t> JoinAsSentences(Join join)
 {
-    const agblib::mp2k::JoinOptions mp2k_options{
-        .filler = native.gba_filler, .note_arguments = native.gba_note_arguments, .free_floor = native.gba_free_floor};
     try
     {
-        return native.engine == Engine::kWii ? ntdlib::rsar::Join(BuildOfWiiArchive(native), sequences, pieces, fields)
-               : native.engine == Engine::kGba ? agblib::mp2k::Join(sequences, pieces, fields, mp2k_options)
-               : native.engine == Engine::kDs  ? ntdlib::sdat::Join(sequences, pieces, fields)
-               : native.engine == Engine::kDse ? ntdlib::dse::Join(sequences, pieces, fields)
-               : native.driver                 ? DriverOf(native.engine)->Join(native, sequences, pieces, fields)
-                                               : ntdlib::sar::Join(FlavorOf(native), sequences, pieces, fields);
+        return join();
+    }
+    catch (const agblib::agb::NoRoom& error)
+    {
+        throw agblib::agb::NoRoom(error.Kind(), AsSentence(error.what()));
     }
     catch (const std::invalid_argument& error)
     {
         throw std::invalid_argument(AsSentence(error.what()));
     }
+}
+
+// The bytes of `pieces` with `fields`, joined as ntdlib joins an archive of `native`'s kind, with ntdlib's message as a
+// sentence for the user. An agblib::agb::NoRoom keeps its type.
+std::vector<uint8_t> JoinPieces(const NativeArchive& native, std::span<const ntdlib::commands::Sequence> sequences,
+                                std::span<const ntdlib::sar::Piece> pieces, std::span<const ntdlib::sar::Field> fields)
+{
+    const agblib::mp2k::JoinOptions mp2k_options{
+        .filler = native.gba_filler, .note_arguments = native.gba_note_arguments, .free_floor = native.gba_free_floor};
+
+    return JoinAsSentences(
+        [&]
+        {
+            return native.engine == Engine::kWii
+                       ? ntdlib::rsar::Join(BuildOfWiiArchive(native), sequences, pieces, fields)
+                   : native.engine == Engine::kGba ? agblib::mp2k::Join(sequences, pieces, fields, mp2k_options)
+                   : native.engine == Engine::kDs  ? ntdlib::sdat::Join(sequences, pieces, fields)
+                   : native.engine == Engine::kDse ? ntdlib::dse::Join(sequences, pieces, fields)
+                   : native.driver                 ? DriverOf(native.engine)->Join(native, sequences, pieces, fields)
+                                                   : ntdlib::sar::Join(FlavorOf(native), sequences, pieces, fields);
+        });
+}
+
+// The bytes of `pieces` with `fields` of `file`, joined as JoinPieces joins them, from `sequences` (ToJoin). The
+// encodings give the same bytes as the sequences. Debug builds check that.
+std::vector<uint8_t> JoinFilePieces(const File& file, const SequencesToJoin& sequences,
+                                    std::span<const ntdlib::sar::Piece> pieces,
+                                    std::span<const ntdlib::sar::Field> fields)
+{
+    const NativeArchive& native = *file.native;
+    if (!sequences.encodings)
+    {
+        return JoinPieces(native, sequences.copies, pieces, fields);
+    }
+
+    const ntdlib::sar::EncodedSequences encoded = sequences.encodings->joined;
+    std::vector<uint8_t> joined = JoinAsSentences(
+        [&]
+        {
+            return native.engine == Engine::kWii
+                       ? ntdlib::rsar::Join(BuildOfWiiArchive(native), encoded, pieces, fields)
+                       : ntdlib::sar::Join(FlavorOf(native), encoded, pieces, fields);
+        });
+    assert(joined == JoinPieces(native, CopySequences(file), pieces, fields));
+
+    return joined;
 }
 
 // The first piece of `native` when it holds the archive's header and its tables. The tables there lie where the
@@ -668,9 +713,8 @@ std::vector<uint8_t> ExportArchive(const File& file)
         throw std::invalid_argument("The file contains no archive to export.");
     }
 
-    // Join takes the sequences in one array. ntdlib's message names the sequence and what it can't encode.
-    std::vector<uint8_t> archive =
-        JoinPieces(*file.native, CopySequences(file), *file.native->pieces, file.native->fields);
+    // ntdlib's message names the sequence and what it can't encode.
+    std::vector<uint8_t> archive = JoinFilePieces(file, ToJoin(file), *file.native->pieces, file.native->fields);
 
     if (file.native->tables && file.native->engine == Engine::kWii)
     {
@@ -700,11 +744,11 @@ std::vector<std::vector<uint8_t>> ExportGroupFiles(const File& file)
         return {};
     }
 
-    const std::vector<ntdlib::commands::Sequence> sequences = CopySequences(file);
+    const SequencesToJoin sequences = ToJoin(file);
     std::vector<std::vector<uint8_t>> group_files;
     for (const NativeGroupFile& group_file : file.native->group_files)
     {
-        group_files.push_back(JoinPieces(*file.native, sequences, *group_file.pieces, group_file.fields));
+        group_files.push_back(JoinFilePieces(file, sequences, *group_file.pieces, group_file.fields));
     }
 
     return group_files;

@@ -20,6 +20,7 @@
 #include "edit/commands.h"
 #include "edit/drivers.h"
 #include "edit/instruments.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "format/drivers.h"
@@ -79,7 +80,7 @@ edit::NewNote DrawnNoteOf(const format::File& file, uint32_t sequence, const son
     }
     if (!stretch)
     {
-        throw std::invalid_argument("Can't add a note at that tick on this track.");
+        throw std::invalid_argument(edit::kNoNoteAtTick);
     }
     if (track.notes.empty())
     {
@@ -162,7 +163,7 @@ ControlEdit ControlEditOf(const KeyEdit& edit, const format::File& document, uin
             const std::optional<song::Stretch> stretch = edit::StretchAt(track->stretches, tick);
             if (!stretch)
             {
-                throw std::invalid_argument("Can't add a command at that tick on this track.");
+                throw std::invalid_argument(edit::kNoCommandAtTick);
             }
 
             settings.push_back({*stretch, tick, command});

@@ -217,7 +217,7 @@ void TestOpenAfterFailure(const std::filesystem::path& path)
     WriteTo(path);
     output.DevicesChanged();
     SEQLIB_CHECK(output.IsOpen());
-    SEQLIB_CHECK(output.Chosen() == "No such device");
+    SEQLIB_CHECK_EQ(output.Chosen(), "No such device");
 
     // After Close, a change opens nothing.
     output.Close();

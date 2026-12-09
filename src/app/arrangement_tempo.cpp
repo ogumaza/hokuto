@@ -392,8 +392,9 @@ void DrawTempoHeader(ImDrawList* draw, const ImRect& header, const SongView& son
     draw->AddRectFilled(header.Min, header.Max, theme::kRaised);
     draw->AddRectFilled(ImVec2(header.Min.x, header.Max.y - Px(1.0f)), header.Max, theme::kBorder);
     draw->AddRectFilled(ImVec2(header.Max.x - Px(1.0f), header.Min.y), header.Max, theme::kBorder);
-    const ImVec2 caps = CapsSize("TEMPO");
-    DrawCaps(draw, ImVec2(header.Min.x + Px(14.0f), header.GetCenter().y - caps.y * 0.5f), theme::kTextMuted, "TEMPO");
+    constexpr std::string_view kTitle = "TEMPO";
+    const ImVec2 caps = CapsSize(kTitle);
+    DrawCaps(draw, ImVec2(header.Min.x + Px(14.0f), header.GetCenter().y - caps.y * 0.5f), theme::kTextMuted, kTitle);
 
     // The scale lines up with the line's highest and lowest places.
     const TempoSpan span = TempoSpanOf(song);

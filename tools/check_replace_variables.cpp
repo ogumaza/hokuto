@@ -99,7 +99,7 @@ bool RunsAway(const sar::SoundArchive& archive, uint32_t sound, const song::Star
         archive, sound, banks, song::PerformOptionsOf(values, {}, archive.ReadOptions().flavor), settings);
     const auto runaway = [](const std::string& warning)
     {
-        return warning.find("running without waits") != std::string::npos;
+        return warning.find(export_::kRunawayTrackWarning) != std::string::npos;
     };
 
     return std::ranges::any_of(performance.warnings, runaway);

@@ -30,6 +30,7 @@
 
 #include "song/archive.h"
 #include "song/items.h"
+#include "song/messages.h"
 #include "song/played.h"
 #include "song/sequence_model.h"
 #include "song/starts.h"
@@ -204,7 +205,7 @@ export_::Conversion Convert(const Archive& archive, uint32_t sound, bool sequenc
 {
     if (!sequence)
     {
-        throw std::runtime_error("The archive has no sequence sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoSequenceSound(sound));
     }
 
     try
@@ -305,7 +306,7 @@ export_::Conversion ConvertToMidi(const DsArchive& archive, uint32_t sound, cons
 {
     if (sound >= archive.sounds.size() || !archive.sounds[sound])
     {
-        throw std::runtime_error("The archive has no sequence " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoArchiveSequence(sound));
     }
 
     const export_::ntr::PerformOptions options = DsPerformOptions(archive, sound, values);
@@ -327,7 +328,7 @@ export_::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::
 {
     if (sound >= set.sounds.size())
     {
-        throw std::runtime_error("The image has no DSE sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoDseSound(sound));
     }
 
     export_::dse::PerformOptions options;
@@ -335,6 +336,7 @@ export_::Conversion ConvertToMidi(const DseSet& set, uint32_t sound, const std::
     options.tick_microseconds = DseSoundTick(set, sound);
     options.song_start = DseSoundStart(set, sound);
     options.held_voices = set.held_voices;
+    options.voices = set.voices;
     options.linear_pans = target == FilesFor::kDsBank;
     options.volume_lfos_as_mean_power = target != FilesFor::kPlayers;
     options.one_velocity_range = target == FilesFor::kDsBank;

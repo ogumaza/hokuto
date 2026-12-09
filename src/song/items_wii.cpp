@@ -26,6 +26,7 @@
 
 #include "song/items.h"
 #include "song/items_parts.h"
+#include "song/messages.h"
 #include "song/streams.h"
 
 namespace hokuto::song
@@ -37,6 +38,12 @@ namespace sar = ntdlib::sar;
 
 using items_parts::AtPitch;
 using items_parts::kCutShort;
+
+// The message of the waves of the wave archive `name`. The archive can't give them, for `error`.
+std::string UnreadableWaves(const std::string& name, const std::string& error)
+{
+    return "Can't read the waves of " + name + ". " + error;
+}
 
 } // namespace
 
@@ -96,7 +103,7 @@ WaveSoundSet SetOf(const rsar::SoundArchive& archive, const Item& item)
         }
     }
 
-    throw std::logic_error("WaveSoundSets lists the file of every wave sound");
+    throw std::logic_error(kWaveSoundSetsComplete);
 }
 
 // The wave archive of file `file_id` among WaveArchivesOf. Throws std::runtime_error when the archive has none.
@@ -122,7 +129,7 @@ std::vector<std::span<const uint8_t>> RwavsOf(const rsar::SoundArchive& archive,
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read the waves of " + wave_archive.name + ". " + error.what());
+        throw std::runtime_error(UnreadableWaves(wave_archive.name, error.what()));
     }
 }
 
@@ -144,7 +151,7 @@ std::vector<rsar::Wave> BlockWavesOf(const rsar::SoundArchive& archive, const Wi
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read the waves of " + wave_archive.name + ". " + error.what());
+        throw std::runtime_error(UnreadableWaves(wave_archive.name, error.what()));
     }
 }
 
@@ -178,8 +185,7 @@ rsar::Wave WaveOf(const rsar::SoundArchive& archive, const WiiWaveArchive& wave_
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read wave " + std::to_string(wave) + " of " + wave_archive.name + ". " +
-                                 error.what());
+        throw std::runtime_error(UnreadableWave(wave, wave_archive.name, error.what()));
     }
 }
 
@@ -287,7 +293,7 @@ std::span<const uint8_t> ItemFile(const rsar::SoundArchive& archive, const Item&
     case ItemKind::kBank:
         if (item.index >= archive.Banks().size())
         {
-            throw std::runtime_error("The archive has no bank " + std::to_string(item.index) + ".");
+            throw std::runtime_error(NoArchiveBank(item.index));
         }
 
         file_id = archive.Banks()[item.index].file_id;
@@ -319,14 +325,13 @@ std::span<const uint8_t> ItemFile(const rsar::SoundArchive& archive, const Item&
         }
 
     case ItemKind::kStream:
-        throw std::runtime_error("The stream of " + SoundOf(archive, item).name + " is stored outside the archive.");
+        throw std::runtime_error(StreamOutside(SoundOf(archive, item).name));
     }
 
     const std::span<const uint8_t> file = archive.FileData(file_id);
     if (file.empty())
     {
-        throw std::runtime_error(archive.FileMissing(file_id) ? CutShortNote(name)
-                                                              : "The archive has no file for " + name + ".");
+        throw std::runtime_error(archive.FileMissing(file_id) ? CutShortNote(name) : NoFileFor(name));
     }
 
     return file;
@@ -371,7 +376,7 @@ std::vector<uint8_t> ItemBytes(const rsar::SoundArchive& archive, const Item& it
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read the waves of " + wave_archive.name + ". " + error.what());
+        throw std::runtime_error(UnreadableWaves(wave_archive.name, error.what()));
     }
 
     if (item.kind == ItemKind::kWave && item.wave >= waves.size())
@@ -516,8 +521,7 @@ std::vector<uint8_t> LaterWaveFileOf(const rsar::SoundArchive& archive, const It
             }
             catch (const std::exception& error)
             {
-                throw std::runtime_error("Can't read wave " + std::to_string(wave) + " of " + wave_archive.name + ". " +
-                                         error.what());
+                throw std::runtime_error(UnreadableWave(wave, wave_archive.name, error.what()));
             }
         }
     }
@@ -592,13 +596,12 @@ WaveSoundNote WaveSoundNoteOf(const rsar::SoundArchive& archive, uint32_t sound)
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read the wave sound file of " + info.name + ". " + error.what());
+        throw std::runtime_error(UnreadableWaveSoundFile(info.name, error.what()));
     }
 
     if (info.sub_index < 0 || static_cast<std::size_t>(info.sub_index) >= parsed.Sounds().size())
     {
-        throw std::runtime_error("The wave sound file of " + info.name + " has no wave sound " +
-                                 std::to_string(info.sub_index) + ".");
+        throw std::runtime_error(NoWaveSound(info.name, info.sub_index));
     }
 
     // NW4R SND plays note 0, at the sound's pitch.
@@ -611,7 +614,7 @@ WaveSoundNote WaveSoundNoteOf(const rsar::SoundArchive& archive, uint32_t sound)
     const rsar::WaveSoundFile::Note& first = wave_sound.notes.front();
     if (first.wave_index < 0 || static_cast<std::size_t>(first.wave_index) >= WaveCountOf(archive, info.file_id))
     {
-        throw std::runtime_error("The wave sound file of " + info.name + " is missing the wave that the sound uses.");
+        throw std::runtime_error(MissingSoundWave(info.name));
     }
 
     WaveSoundNote note;

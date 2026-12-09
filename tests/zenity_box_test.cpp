@@ -69,15 +69,15 @@ void TestOtherArguments()
     const std::vector<std::string> old = {"zenity",      "--question",   "--switch", "--no-wrap", "--no-markup",
                                           "--icon-name", "dialog-error", "--title=", "--text=",   "--extra-button=OK"};
     XSFLIB_CHECK(ZenityArguments(box, "3.44.0\n") == old);
-    XSFLIB_CHECK(ZenityArguments(box, "3.32").at(5) == "--icon-name");
-    XSFLIB_CHECK(ZenityArguments(box, "3").at(5) == "--icon-name");
-    XSFLIB_CHECK(ZenityArguments(box, "3.90.0\n").at(5) == "--icon");
-    XSFLIB_CHECK(ZenityArguments(box, "3.92.0\n").at(5) == "--icon");
-    XSFLIB_CHECK(ZenityArguments(box, "5.0\n").at(5) == "--icon");
-    XSFLIB_CHECK(ZenityArguments(box, "").at(5) == "--icon");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "3.32").at(5), "--icon-name");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "3").at(5), "--icon-name");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "3.90.0\n").at(5), "--icon");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "3.92.0\n").at(5), "--icon");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "5.0\n").at(5), "--icon");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "").at(5), "--icon");
 
     box.flags = SDL_MESSAGEBOX_INFORMATION;
-    XSFLIB_CHECK(ZenityArguments(box, "4.2.1\n").at(6) == "dialog-information");
+    SEQLIB_CHECK_EQ(ZenityArguments(box, "4.2.1\n").at(6), "dialog-information");
 
     const SDL_MessageBoxButtonData unnamed[] = {{0, 0, ""}, {0, 1, nullptr}};
     box.numbuttons = 2;

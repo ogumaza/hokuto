@@ -120,14 +120,14 @@ song:
 )";
 
     const GbaSongSource source = ReadGbaAssembly(kText, 0x08001000);
-    XSFLIB_CHECK(source.name == "song");
+    SEQLIB_CHECK_EQ(source.name, "song");
     XSFLIB_CHECK(source.base == 0x08001000);
     XSFLIB_CHECK(source.entries == std::vector<uint32_t>{0x08001000});
     XSFLIB_CHECK(source.blocks == 0);
     XSFLIB_CHECK(source.priority == 3);
     XSFLIB_CHECK(source.reverb == 0x80 + 50);
     XSFLIB_CHECK(!source.voices.has_value());
-    XSFLIB_CHECK(source.voices_symbol == "voicegroup_title");
+    SEQLIB_CHECK_EQ(source.voices_symbol, "voicegroup_title");
 
     const Bytes expected = {0xBC, 0,   0xBB, 60,   0xBD, 38,   0xBE, 100,  0xBF, 52, 0xE7, 60, 100, 0x98,
                             0xCF, 127, 127,  0x8C, 0xCE, 0xB2, 0x0E, 0x10, 0,    8,  0xB1, 0,  0,   0};
@@ -149,7 +149,7 @@ head:
 	.word	second, first
 )");
 
-    XSFLIB_CHECK(source.name == "head");
+    SEQLIB_CHECK_EQ(source.name, "head");
     XSFLIB_CHECK(source.base == 0x0E000000);
     XSFLIB_CHECK(source.entries == (std::vector<uint32_t>{0x0E000008, 0x0E000000}));
     XSFLIB_CHECK(source.blocks == 1);
@@ -289,7 +289,7 @@ void TestOfSong()
     }
 
     const GbaSongSource source = ReadGbaAssembly(text, base);
-    XSFLIB_CHECK(source.name == "the_song_");
+    SEQLIB_CHECK_EQ(source.name, "the_song_");
     XSFLIB_CHECK(source.bytes == expected);
     XSFLIB_CHECK(source.entries == header.tracks);
     XSFLIB_CHECK(source.priority == 5);
@@ -692,20 +692,20 @@ void TestVoiceGroupText()
         "\t.byte 255, 0, 255, 165\n"
         "kit:\n"
         "\t.byte 1, 2\n");
-    XSFLIB_CHECK(plain.name == "vg");
+    SEQLIB_CHECK_EQ(plain.name, "vg");
     XSFLIB_CHECK(plain.voices == 1);
     XSFLIB_CHECK(plain.table == 0);
     XSFLIB_CHECK(plain.bytes.size() == 14);
     XSFLIB_CHECK(plain.bytes[4] == 0x56 && plain.bytes[5] == 0x34 && plain.bytes[6] == 0x12 && plain.bytes[7] == 0x08);
     SEQLIB_REQUIRE(plain.parts.size() == 1);
-    XSFLIB_CHECK(plain.parts[0].label == "kit");
+    SEQLIB_CHECK_EQ(plain.parts[0].label, "kit");
     XSFLIB_CHECK(plain.parts[0].offset == 12);
     XSFLIB_CHECK(plain.parts[0].size == 2);
 
     // `.global` names the table, and a label in `placed` stands for that address.
     const std::string text = "\t.global b\na:\n\t.byte 9, 9, 9, 9\nb:\n\t.word a, 0, 0\n";
     const hokuto::song::GbaVoiceGroupSource global = hokuto::song::ReadGbaVoiceGroup(text);
-    XSFLIB_CHECK(global.name == "b");
+    SEQLIB_CHECK_EQ(global.name, "b");
     XSFLIB_CHECK(global.table == 4);
     XSFLIB_CHECK(global.voices == 1);
     const hokuto::song::GbaVoiceGroupSource placed = hokuto::song::ReadGbaVoiceGroup(text, {{"a", 0x08000010}});
@@ -829,8 +829,8 @@ void TestSampleAiff()
         Must(found != aiff.end());
         return static_cast<std::size_t>(found - aiff.begin()) + 8;
     };
-    XSFLIB_CHECK(std::string(aiff.begin(), aiff.begin() + 4) == "FORM");
-    XSFLIB_CHECK(std::string(aiff.begin() + 8, aiff.begin() + 12) == "AIFF");
+    SEQLIB_CHECK_EQ(std::string(aiff.begin(), aiff.begin() + 4), "FORM");
+    SEQLIB_CHECK_EQ(std::string(aiff.begin() + 8, aiff.begin() + 12), "AIFF");
 
     // One channel, 9 frames and 8 bits. 13,379 Hz is 0x3443: an exponent of 13 over 0x3FFF, and the mantissa from the
     // top bit on.

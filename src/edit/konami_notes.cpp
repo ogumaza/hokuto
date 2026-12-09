@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -21,6 +22,7 @@
 
 #include "edit/bytecode.h"
 #include "edit/konami.h"
+#include "edit/messages.h"
 #include "edit/note_blocks.h"
 #include "edit/note_edits.h"
 #include "edit/notes.h"
@@ -41,10 +43,13 @@ using note_detail::Code;
 using note_detail::EditNotesIn;
 using note_detail::EndOf;
 using note_detail::Examine;
+using note_detail::KonamiEnd;
+using note_detail::KonamiEndOf;
 using note_detail::KonamiKey;
-using note_detail::KonamiKeyEndsInBlock;
+using note_detail::KonamiSilences;
 using note_detail::KonamiSilentNote;
 using note_detail::KonamiStartsAlone;
+using note_detail::KonamiVolumesAfter;
 using note_detail::NoteAt;
 using note_detail::Spot;
 using note_detail::SpotOf;
@@ -52,6 +57,24 @@ using note_detail::StretchEnd;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
+
+// The texts that more than one place of this file writes.
+constexpr char kPastNextNote[] =
+    "A note can't last past the next note on the track. Move or remove the next note first.";
+constexpr char kPastSectionEnd[] = "A note can't last past the end of its section of the track.";
+constexpr char kPastKeyCommand[] =
+    "A note can't last past the command that sets the key of the next notes on the track.";
+constexpr char kPastNoteOrRest[] =
+    "Can't move this note past another note or a rest on the track. Move or remove that one first.";
+constexpr char kKeyCommandEndsNote[] =
+    "Can't move this note there. The command that sets the key of the next notes on the track would end it early.";
+
+// Why an edit of Konami's driver is refused that would change another note: a volume command would start the note of
+// another note command again (CheckVolumeStarts), or a note command at volume 0 would set the key of other notes
+// (EditKonamiNote).
+constexpr std::string_view kAddChangesNote = "Can't add a note there. It would change another note on the track.";
+constexpr std::string_view kMoveChangesNote = "Can't move this note there. It would change another note on the track.";
+constexpr std::string_view kRemoveChangesNote = "Can't remove this note. It would change another note on the track.";
 
 } // namespace
 
@@ -117,82 +140,105 @@ const NoteEdit* EditOf(const Code& code, std::span<const NoteEdit> edits, std::s
     return moved != silent.end() ? &*moved : nullptr;
 }
 
-// Whether a note of block `block` other than the note command `item` starts after `start` and at or before `end` once
-// `edits` apply. A command that starts the track's note again counts too. `ticks` contains the ticks of the block
-// (BlockTicks). A note that an edit of the same stretch removes doesn't count. A note that such an edit moves counts at
-// its new tick. `silent` contains the moves of the silent note commands (TakeSilentNote).
-bool NoteBetween(const Code& code, std::size_t block, const std::vector<uint32_t>& ticks,
-                 std::span<const NoteEdit> edits, std::span<const NoteEdit> silent, const NoteEdit& edit, uint32_t item,
-                 int64_t start, int64_t end)
+// The tick of item `i` of block `block` of `code` once `edits` apply: an edit of the stretch `stretch` that moves the
+// item moves its tick. `ticks` contains the ticks of the block (BlockTicks). `silent` contains the moves of the silent
+// note commands (TakeSilentNote).
+int64_t MovedTick(const Code& code, std::size_t block, const std::vector<uint32_t>& ticks,
+                  std::span<const NoteEdit> edits, std::span<const NoteEdit> silent, const song::Stretch& stretch,
+                  uint32_t i)
+{
+    const NoteEdit* edit = EditOf(code, edits, silent, i, stretch);
+    return int64_t{ticks[i - code.starts[block]]} + (edit != nullptr && !edit->remove ? edit->shift : 0);
+}
+
+// The first command of block `block` of `code` that starts a note after tick `start` and at or before tick `end` once
+// `edits` apply: a note command, or a command that starts the track's note again. The note command `item`, the
+// commands of `ends` and the commands that make no sound (KonamiSilences) don't count. Nor does a command that an
+// edit of the same stretch removes. A command that such an edit moves counts at its new tick. `ticks` contains the
+// ticks of the block (BlockTicks). `silent` contains the moves of the silent note commands (TakeSilentNote). Of two
+// such commands, the one at the earlier tick comes first.
+std::optional<uint32_t> StartBetween(const Code& code, std::size_t block, const std::vector<uint32_t>& ticks,
+                                     std::span<const NoteEdit> edits, std::span<const NoteEdit> silent,
+                                     const NoteEdit& edit, uint32_t item, std::span<const uint32_t> ends, int64_t start,
+                                     int64_t end)
 {
     const std::vector<Command>& items = *code.items;
+    std::optional<uint32_t> first;
+    int64_t first_tick = 0;
     for (uint32_t i = code.starts[block]; i < code.starts[block + 1]; ++i)
     {
-        if (i == item || !StartsKonamiNote(code, items[i], items[item]))
+        if (i == item || std::ranges::find(ends, i) != ends.end() || !StartsKonamiNote(code, items[i], items[item]) ||
+            KonamiSilences(code, i, items[item]))
         {
             continue;
         }
 
-        int64_t tick = ticks[i - code.starts[block]];
-        if (const NoteEdit* other = EditOf(code, edits, silent, i, edit.stretch))
+        const NoteEdit* other = EditOf(code, edits, silent, i, edit.stretch);
+        if (other != nullptr && other->remove)
         {
-            if (other->remove)
-            {
-                continue;
-            }
-
-            tick += other->shift;
+            continue;
         }
-        if (tick > start && tick <= end)
+
+        const int64_t tick = MovedTick(code, block, ticks, edits, silent, edit.stretch, i);
+        if (tick > start && tick <= end && (!first || tick < first_tick))
         {
-            return true;
+            first = i;
+            first_tick = tick;
         }
     }
 
-    return false;
+    return first;
 }
 
-// Adds to `changes` the change of the silent note command of `edit`, an edit of the note that the volume command at
-// item `item` of `code` starts (KonamiSilentNote). The note command sets the note's key. A move of the note takes the
-// note command along and keeps the ticks between the two commands. `pairs` gains each pair that moves. A removal
-// leaves the note command: it still ends the note before it. Throws std::invalid_argument with a message for the user
-// where the edit could change a note that it doesn't name:
-// - any edit where the note command is in another block (kKonamiFarKey);
-// - a move or a new key where the note command sets the key of another note too (KonamiStartsAlone);
-// - a new key where no note command follows in the block (KonamiKeyEndsInBlock).
-void TakeSilentNote(const Code& code, uint32_t item, const NoteEdit& edit, std::vector<NoteEdit>& changes,
-                    std::vector<MovedPair>& pairs)
+// Whether `edits` move or transpose every note that the volume commands after the silent note command `silent` of
+// `code` start (KonamiVolumesAfter) as `edit` does: in its stretch, by its shift and its key. A volume command of
+// volume 0 starts no note that sounds, and counts for none.
+bool EveryStartEdited(const Code& code, uint32_t silent, std::span<const NoteEdit> edits, const NoteEdit& edit)
 {
-    const std::optional<uint32_t> silent = KonamiSilentNote(code, item);
-    if (!silent)
+    for (const uint32_t i : KonamiVolumesAfter(code, silent).items)
     {
-        throw std::invalid_argument(std::string(note_detail::kKonamiFarKey));
+        if ((*code.items)[i].value.value == 0)
+        {
+            continue;
+        }
+
+        const NoteEdit* other = EditOf(code, edits, {}, i, edit.stretch);
+        if (other == nullptr || other->remove || other->shift != edit.shift || other->transpose != edit.transpose)
+        {
+            return false;
+        }
     }
 
+    return true;
+}
+
+// Adds to `changes` the change of the silent note command of `edit`, one of `edits`, an edit of the note that the
+// volume command at item `item` of `code` starts (KonamiSilentNote). The note command takes the change where it sets
+// the key of this note alone (KonamiStartsAlone), or where `edits` move or transpose every note that it sets the key
+// of as one (EveryStartEdited). The note command sets the notes' key. A move of the note takes the note command along
+// and keeps the ticks between the two commands. `pairs` gains each pair that moves. Any other edit changes only the
+// volume command: a new velocity, a new length, a removal and a move. A new key of such a note is emitted before the
+// volume command (KeepVolumeStarts).
+void TakeSilentNote(const Code& code, uint32_t item, std::span<const NoteEdit> edits, const NoteEdit& edit,
+                    std::vector<NoteEdit>& changes, std::vector<MovedPair>& pairs)
+{
+    const std::optional<uint32_t> silent = KonamiSilentNote(code, item);
     const bool moves = !edit.remove && edit.shift != 0;
     const bool transposes = !edit.remove && edit.transpose != 0;
-    const bool alone = KonamiStartsAlone(code, *silent);
-    if (moves && !alone)
-    {
-        throw std::invalid_argument(note_detail::KonamiSharedKeyRefusal("move"));
-    }
-    if (transposes && !alone)
-    {
-        throw std::invalid_argument(note_detail::KonamiSharedKeyRefusal("transpose"));
-    }
-    if (transposes && !KonamiKeyEndsInBlock(code, *silent))
-    {
-        throw std::invalid_argument(std::string(note_detail::kKonamiOpenKey));
-    }
-    if (!moves && !transposes)
+    if (!silent || (!moves && !transposes) ||
+        (!KonamiStartsAlone(code, *silent) && !EveryStartEdited(code, *silent, edits, edit)))
     {
         return;
     }
 
-    changes.push_back({.command = code.offsets[*silent],
-                       .stretch = edit.stretch,
-                       .shift = moves ? edit.shift : 0,
-                       .transpose = transposes ? edit.transpose : 0});
+    // Each note of a group names the note command once.
+    if (EditOf(code, changes, {}, *silent, edit.stretch) == nullptr)
+    {
+        changes.push_back({.command = code.offsets[*silent],
+                           .stretch = edit.stretch,
+                           .shift = moves ? edit.shift : 0,
+                           .transpose = transposes ? edit.transpose : 0});
+    }
     if (moves)
     {
         pairs.push_back({*silent, item, edit.stretch, edit.shift});
@@ -230,8 +276,7 @@ void CheckMovedPairs(const Code& code, std::span<const NoteEdit> changes, std::s
             const bool passed = rest ? tick > to : i < pair.silent ? tick >= from : tick <= to;
             if (passed)
             {
-                throw std::invalid_argument(
-                    "Can't move this note past another note or a rest on the track. Move or remove that one first.");
+                throw std::invalid_argument(kPastNoteOrRest);
             }
         }
     }
@@ -304,28 +349,12 @@ void PlaceAdditions(const Code& code, const Command& rest, std::span<const NewNo
     }
 }
 
-// The first item of block `block` of `code` after item `from` that starts a note like the note command `item`, or with
-// `notes_only` false that ends one: a note-off (EditKonamiNote). Nothing where the block has none.
-std::optional<uint32_t> NextAfter(const Code& code, std::size_t block, uint32_t item, uint32_t from, bool notes_only)
-{
-    const std::vector<Command>& items = *code.items;
-    for (uint32_t i = from + 1; i < code.starts[block + 1]; ++i)
-    {
-        if (StartsKonamiNote(code, items[i], items[item]) || (!notes_only && items[i].kind == Kind::kNoteOff))
-        {
-            return i;
-        }
-    }
-
-    return std::nullopt;
-}
-
 // The item of the volume command that `edit` names as its note in `code`: the command starts the note
 // (KonamiSilentNote). Nothing for an edit that names another command.
 std::optional<uint32_t> VolumeStartOf(const Code& code, const NoteEdit& edit)
 {
     const std::optional<uint32_t> item = ItemAtOffset(code.offsets, edit.command);
-    const bool volume = item && (*code.items)[*item].kind == Kind::kVolume && (*code.items)[*item].index == 0;
+    const bool volume = item && song::IsKonamiVolume((*code.items)[*item]);
     return volume ? item : std::nullopt;
 }
 
@@ -338,16 +367,121 @@ void AddRest(const Code& code, const NoteEdit& edit, std::size_t block, int64_t 
     const auto block_start = starts.find(block);
     if (block_start == starts.end())
     {
-        throw std::invalid_argument("Can't find the command of this note in the sequence.");
+        throw std::invalid_argument(kNoNoteCommand);
     }
 
     rests.push_back({edit.stretch, static_cast<uint32_t>(block_start->second + end), rest});
 }
 
-// Adds the change of `edit`, one of `edits`, to `changes`: the note's change without its length, then the change of
-// its rest. `rests` gains a new rest that the note's new length takes (EditKonamiNotes). `rest` is the command of a
-// rest. `silent` contains the moves of the silent note commands (TakeSilentNote). Throws std::invalid_argument with a
-// message for the user for a length past the next note or the end of the note's part of the track.
+// Adds to `changes` the changes of the commands of other notes that make no sound and that the moved note at item
+// `item` of `code`, the note of `edit`, now starts before (EditKonamiNote). Such a command ended the note before it,
+// and would end the moved note. `end` contains the commands that end the moved note (KonamiEndOf), and the note runs
+// from tick `start` to tick `new_end` after the edit. `ticks` contains the ticks of its block (BlockTicks). `silent`
+// contains the moves of the silent note commands (TakeSilentNote).
+//
+// The first moved start between the note before and the command takes the command. A note command that came after the
+// command takes it along to its new tick, where the command runs first: the moved note cuts the note before it at its
+// start. A command that came after the moved note would run after it there. Before the moved note's new end, it moves
+// to that end where no command ends that note and no other note starts first. Otherwise it is removed. At or after
+// that end, it stays. In the Eternal Duelist revision, a PSG note command after a note that sounds may only move that
+// note's pitch (agblib src/konami/sequencer_wct2004.cpp, Op::kPsgNote): a command after the moved note refuses the
+// move there instead. A volume command that starts a note refuses the move: it stays after the rests and the note
+// commands before it (VolumeGap). A command that ends a note that an edit moves or lengthens moves with that note,
+// and the edit of that note places it.
+void PassSilentCommands(const Code& code, const std::vector<uint32_t>& ticks, std::span<const NoteEdit> edits,
+                        std::span<const NoteEdit> silent, const NoteEdit& edit, uint32_t item, const KonamiEnd& end,
+                        int64_t start, int64_t new_end, std::vector<NoteEdit>& changes)
+{
+    const std::vector<Command>& items = *code.items;
+    const Command& note = items[item];
+    const std::size_t block = BlockOf(code, item);
+    const uint32_t first = code.starts[block];
+    const auto moving = [&](uint32_t i, bool shifts)
+    {
+        const NoteEdit* other = EditOf(code, edits, {}, i, edit.stretch);
+        return other != nullptr && !other->remove && (other->shift != 0 || (!shifts && other->length));
+    };
+    // Whether another moved start comes first after tick `from`: before `start`, or at `start` and before the item.
+    const auto taken_first = [&](int64_t from)
+    {
+        for (uint32_t j = first; j < code.starts[block + 1]; ++j)
+        {
+            if (j == item || !StartsKonamiNote(code, items[j], note) || !moving(j, true) ||
+                KonamiSilences(code, j, note))
+            {
+                continue;
+            }
+
+            const int64_t moved = MovedTick(code, block, ticks, edits, silent, edit.stretch, j);
+            if (moved > from && (moved < start || (moved == start && j < item)))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (edit.shift == 0)
+    {
+        return;
+    }
+
+    // The note that each command ends: the last start before it.
+    std::optional<uint32_t> before;
+    for (uint32_t i = first; i < code.starts[block + 1]; ++i)
+    {
+        if (!KonamiSilences(code, i, note))
+        {
+            before = StartsKonamiNote(code, items[i], note) ? std::optional<uint32_t>(i) : before;
+            continue;
+        }
+        if (i == item || std::ranges::find(end.silent, i) != end.silent.end())
+        {
+            continue;
+        }
+
+        // The moved note takes the command where it is the first moved start after the note before the command and
+        // before the command.
+        const int64_t from = before ? int64_t{ticks[*before - first]} : -1;
+        const int64_t tick = ticks[i - first];
+        if (from >= start || start >= tick || (i > item && tick >= new_end) || (before && moving(*before, false)) ||
+            taken_first(from))
+        {
+            continue;
+        }
+
+        const bool pitch_moves = *code.konami == agblib::konami::Revision::kEternalDuelist && !note.sample;
+        if (note.kind != Kind::kNote || (i > item && pitch_moves))
+        {
+            throw std::invalid_argument(kPastNoteOrRest);
+        }
+        const bool ends_moved = i > item && end.silent.empty() &&
+                                !StartBetween(code, block, ticks, edits, silent, edit, item, {}, start, new_end);
+        if (i < item || ends_moved)
+        {
+            const int64_t to = i < item ? start : std::min<int64_t>(new_end, ticks.back());
+            changes.push_back(
+                {.command = code.offsets[i], .stretch = edit.stretch, .shift = static_cast<int32_t>(to - tick)});
+            continue;
+        }
+        changes.push_back({.command = code.offsets[i], .stretch = edit.stretch, .remove = true});
+    }
+}
+
+// Adds the change of `edit`, one of `edits`, to `changes`: the note's change without its length, then the changes of
+// the commands that end it (KonamiEndOf). `rests` gains a new rest that the note's new length takes (EditKonamiNotes).
+// `rest` is the command of a rest. `silent` contains the moves of the silent note commands (TakeSilentNote).
+//
+// The commands that end the note make no sound: a rest, a volume command of volume 0, or a PSG note command at volume
+// 0 that sets no key. They move with the note, and after a new length they move to its new end. The note then keeps
+// its length. One that would then follow the start of another note cuts that note. A rest or a volume command stops
+// at the tick of a note command, and runs first there. Before a volume command that starts a note, it is removed. A
+// note command that sets no key is refused there: it could then set a key. The commands of the other notes that the
+// moved note now starts before move or are removed (PassSilentCommands). A note command at volume 0 that sets keys
+// can't move with the note, and ends it early: that move is refused. Where such a command ends the note at once, a move
+// earlier puts a rest at the note's new end.
+//
+// Throws std::invalid_argument with a message for the user for a length past the next note or the end of the note's
+// part of the track, and for a move that the commands around the note refuse.
 void EditKonamiNote(const Code& code, const Command& rest, std::span<const NoteEdit> edits,
                     std::span<const NoteEdit> silent, const NoteEdit& edit, std::vector<NoteEdit>& changes,
                     std::vector<Addition>& rests)
@@ -372,65 +506,103 @@ void EditKonamiNote(const Code& code, const Command& rest, std::span<const NoteE
     {
         return int64_t{ticks[i - code.starts[block]]};
     };
+    const auto moved_tick = [&](uint32_t i)
+    {
+        return MovedTick(code, block, ticks, edits, silent, edit.stretch, i);
+    };
 
     const int64_t last_tick = ticks.back();
     const int64_t start = tick_of(item) + edit.shift;
-    const std::optional<uint32_t> next = NextAfter(code, block, item, item, false);
-    if (next && items[*next].kind == Kind::kNoteOff)
+    const KonamiEnd end = KonamiEndOf(code, item);
+    const auto start_between = [&](int64_t from, int64_t to)
     {
-        const std::optional<uint32_t> after = NextAfter(code, block, item, *next, true);
-        if (edit.length && start + *edit.length > (after ? tick_of(*after) : last_tick))
-        {
-            throw std::invalid_argument(after ? "A note can't last past the next note on the track. Move or remove "
-                                                "the next note first."
-                                              : "A note can't last past the end of its section of the track.");
-        }
+        return StartBetween(code, block, ticks, edits, silent, edit, item, end.silent, from, to);
+    };
 
-        const int64_t to = edit.length ? start + *edit.length : std::min(tick_of(*next) + edit.shift, last_tick);
-        if (!edit.length && NoteBetween(code, block, ticks, edits, silent, edit, item, start, to))
+    // Where the note ends after the edit.
+    const int64_t old_end = !end.silent.empty() ? tick_of(end.silent.front())
+                            : end.next          ? tick_of(*end.next)
+                                                : last_tick;
+    int64_t new_end = old_end + edit.shift;
+    if (edit.length)
+    {
+        new_end = start + *edit.length;
+        const std::optional<uint32_t> next = start_between(start, new_end - 1);
+        if (next)
         {
-            // Another note cuts the moved note before its rest would. The rest would then cut that note short.
-            changes.push_back({.command = code.offsets[*next], .stretch = edit.stretch, .remove = true});
-            return;
+            throw std::invalid_argument(song::IsKonamiSilentNote(items[*next]) ? kPastKeyCommand : kPastNextNote);
         }
-
-        if (to != tick_of(*next))
+        if (new_end > last_tick)
         {
-            changes.push_back({.command = code.offsets[*next],
-                               .stretch = edit.stretch,
-                               .shift = static_cast<int32_t>(to - tick_of(*next))});
+            throw std::invalid_argument(kPastSectionEnd);
+        }
+    }
+
+    PassSilentCommands(code, ticks, edits, silent, edit, item, end, start, new_end, changes);
+
+    if (end.silent.empty())
+    {
+        // A note command at volume 0 that sets keys ends the note at once. A new length or a move earlier puts a rest
+        // at the note's new end. A later end can't pass the command while the note stays before it. A note that moves
+        // past it ends at the next note.
+        const bool key_end = end.next && song::IsKonamiSilentNote(items[*end.next]) && start < tick_of(*end.next) &&
+                             EditOf(code, edits, silent, *end.next, edit.stretch) == nullptr;
+        if (edit.length || key_end)
+        {
+            if (!edit.length && edit.shift > 0)
+            {
+                throw std::invalid_argument(kKeyCommandEndsNote);
+            }
+            if (new_end < (end.next ? moved_tick(*end.next) : last_tick) && !start_between(start, new_end))
+            {
+                AddRest(code, edit, block, new_end, rest, rests);
+            }
         }
 
         return;
     }
 
-    if (!edit.length)
+    // The commands that end the note move with it, as far as the start of another note.
+    for (const uint32_t ending : end.silent)
     {
-        return;
-    }
+        const int64_t to = std::min(tick_of(ending) + (new_end - old_end), last_tick);
+        const std::optional<uint32_t> next = start_between(start, to);
+        const auto move_to = [&](int64_t tick)
+        {
+            if (tick != tick_of(ending))
+            {
+                changes.push_back({.command = code.offsets[ending],
+                                   .stretch = edit.stretch,
+                                   .shift = static_cast<int32_t>(tick - tick_of(ending))});
+            }
+        };
+        if (!next)
+        {
+            move_to(to);
+            continue;
+        }
 
-    const int64_t end = start + *edit.length;
-    const int64_t limit = next ? tick_of(*next) : last_tick;
-    if (end > limit)
-    {
-        throw std::invalid_argument(next ? "A note can't last past the next note on the track. Move or remove the "
-                                           "next note first."
-                                         : "A note can't last past the end of its section of the track.");
-    }
-
-    if (end < limit)
-    {
-        AddRest(code, edit, block, end, rest, rests);
+        // A rest or a volume command runs before a note command of its tick. A moved note command that came before it
+        // would run first.
+        const int64_t next_tick = moved_tick(*next);
+        const bool first = items[*next].kind == Kind::kNote && items[ending].kind != Kind::kNote &&
+                           (*next > ending || EditOf(code, edits, silent, *next, edit.stretch) == nullptr);
+        if (song::IsKonamiSilentNote(items[*next]) && ending == end.silent.front() && (next_tick < to || !first))
+        {
+            throw std::invalid_argument(edit.length ? kPastKeyCommand : kKeyCommandEndsNote);
+        }
+        if (first)
+        {
+            move_to(next_tick);
+            continue;
+        }
+        if (items[ending].kind == Kind::kNote || items[*next].kind == Kind::kNote)
+        {
+            throw std::invalid_argument(std::string(kMoveChangesNote));
+        }
+        changes.push_back({.command = code.offsets[ending], .stretch = edit.stretch, .remove = true});
     }
 }
-
-// Why an edit of Konami's driver is refused: a volume command would start the note of another note command again
-// (CheckVolumeStarts).
-constexpr std::string_view kAddChangesNote = "Can't add a note there. It would change another note on the track.";
-constexpr std::string_view kMoveChangesNote = "Can't move this note there. It would change another note on the track.";
-constexpr std::string_view kRemoveChangesNote =
-    "Can't remove this note. A volume after it starts it again. Remove that volume first.";
-constexpr std::string_view kVolumeChangesNote = "Can't move this volume there. It would start another note again.";
 
 // Why an edit of a song is refused: the check can't follow one of its tracks (WalkSong). Each text names what the
 // walk met on the track.
@@ -446,11 +618,6 @@ constexpr std::string_view kRunsIntoBytes =
     "commands. Edit its commands in the List Editor.";
 constexpr std::string_view kNoEnd =
     "Can't edit this song here. One of its tracks has no end. Edit its commands in the List Editor.";
-
-// Why an edit of a song is refused whose loop cuts a track short (WalkSong).
-constexpr std::string_view kLoopCutsTrack =
-    "Can't edit this song here. The song loops before one of its tracks has "
-    "played all its notes. Edit its commands in the List Editor.";
 
 // Why an edit is refused that makes a loop of the song cut a track short, on a song whose loops cut no track before
 // the edit (WalkSong). The first two are for a note command at the time of the song's first loop or later. The note
@@ -578,15 +745,16 @@ struct SongWalk
 {
     std::map<uint32_t, TrackWalk> tracks;
     std::optional<std::string_view> stopped;
-    uint32_t cut_item = 0;  // for kLoopCutsTrack: the last note command or loop point of the track that the loop cuts
-    bool later_cut = false; // for kLoopCutsTrack: the first loop cuts no track, and a later one does
+    uint32_t cut_item =
+        0; // for kKonamiLoopCutsTrack: the last note command or loop point of the track that the loop cuts
+    bool later_cut = false; // for kKonamiLoopCutsTrack: the first loop cuts no track, and a later one does
     bool apart = false;
 };
 
 // The walk of the tracks that start at `entries` of `items`: the first pass of each and, where the song loops, a
 // second pass.
 // The first track that reaches a loop of the song starts every track again that hasn't ended for good. Each starts at
-// the last loop point that it passed, or at its start, and keeps its key (ntdlib src/konami/sequencer.cpp, Step,
+// the last loop point that it passed, or at its start, and keeps its key (agblib src/konami/sequencer.cpp, Step,
 // ResetTracks and Op::kLoopPoint). A volume command at the top of the loop then starts the key of the last note command
 // of the first pass. A third pass starts as the second one does.
 // A loop cuts a longer track short. The walk follows each pass of a track to the track's end. That is right while the
@@ -595,11 +763,11 @@ struct SongWalk
 // Each later loop comes one loop length after the loop before it. The loop length is the shortest time from a track's
 // loop point to its loop of the song. In a song with an intro, a track without a loop point starts every later pass
 // at its start, and the later loops cut it earlier than the first one did. A song with a track that runs a note
-// command or a loop point at the time of a cut or later is not followed (kLoopCutsTrack): the driver starts the next
-// pass with another key or at another place than the walk would. The tracks of every song that the sequence contains
-// count together here. The reader shows a song until the state of its tracks repeats (song::ReadSequence). That is the
-// first pass, and the second pass too where a track starts it with another key. The walk checks both passes, whatever
-// the reader shows.
+// command or a loop point at the time of a cut or later is not followed (kKonamiLoopCutsTrack): the driver starts the
+// next pass with another key or at another place than the walk would. The tracks of every song that the sequence
+// contains count together here. The reader shows a song until the state of its tracks repeats (song::ReadSequence).
+// That is the first pass, and the second pass too where a track starts it with another key. The walk checks both
+// passes, whatever the reader shows.
 SongWalk WalkSong(const std::vector<Command>& items, std::span<const KonamiCallRange> ranges,
                   std::span<const std::optional<uint32_t>> entries)
 {
@@ -648,7 +816,7 @@ SongWalk WalkSong(const std::vector<Command>& items, std::span<const KonamiCallR
             const int64_t cut = later ? walk.loop_time + length : *loop;
             if (restarted(walk) && walk.last_state && *walk.last_state >= cut && (!later || length > 0))
             {
-                song.stopped = kLoopCutsTrack;
+                song.stopped = kKonamiLoopCutsTrack;
                 song.cut_item = walk.last_state_item;
                 song.later_cut = later;
                 return song;
@@ -700,16 +868,16 @@ bool VolumeMoved(const format::File& before, const Edited& edited, uint32_t sequ
            BlockTicks(was, block)[item - was.starts[block]] != BlockTicks(is, block)[now - is.starts[block]];
 }
 
-// The note commands of each time that a track runs each volume command (C0-CF) of `items` along `walk`, by the volume
-// command's item and in the order of the walk (song::KonamiVolumeStartsAlong).
-using VolumeTimes = std::map<uint32_t, std::vector<std::array<std::optional<uint32_t>, 2>>>;
+// Each time that a track runs each volume command (C0-CF) of `items` along `walk`, by the volume command's item and in
+// the order of the walk (song::KonamiVolumeStartsAlong).
+using VolumeTimes = std::map<uint32_t, std::vector<song::KonamiRunStart>>;
 
 VolumeTimes VolumeTimesOf(const std::vector<Command>& items, const TrackWalk& walk, agblib::konami::Revision revision)
 {
     VolumeTimes times;
     for (const song::KonamiRunStart& start : song::KonamiVolumeStartsAlong(items, walk.runs, revision))
     {
-        times[start.volume].push_back(start.notes);
+        times[start.volume].push_back(start);
     }
 
     return times;
@@ -719,9 +887,8 @@ VolumeTimes VolumeTimesOf(const std::vector<Command>& items, const TrackWalk& wa
 // that starts notes, a call, a loop point, a loop of the song or an end.
 bool OrdersVolumeStarts(const Command& command)
 {
-    return command.kind == Kind::kNote || (command.kind == Kind::kVolume && command.index == 0) ||
-           command.kind == Kind::kCall || command.kind == Kind::kLoopStart || command.kind == Kind::kLoopEnd ||
-           command.kind == Kind::kEnd;
+    return command.kind == Kind::kNote || song::IsKonamiVolume(command) || command.kind == Kind::kCall ||
+           command.kind == Kind::kLoopStart || command.kind == Kind::kLoopEnd || command.kind == Kind::kEnd;
 }
 
 // Whether the edit `edited` keeps every command in its order, and adds and removes none of those that order the volume
@@ -775,48 +942,10 @@ std::vector<int64_t> WaitsBetween(const std::vector<Command>& items)
     return waits;
 }
 
-// Checks `edited`, an edit of sequence `sequence` of `before`: every volume command that starts a note again still
-// starts it at the key that it had before the edit. The volume command starts the note at the key of the last note
-// command that its track ran before it (song::KonamiNoteCommandBefore, the rule of the reader). That command has to be
-// the same command as before. Another command of the same key and sample doesn't pass: the note of the volume command
-// would name that command and show its velocity, and the edit didn't name that note. A command whose key the edit
-// changed is still the same command: the notes that it starts change with it. Throws std::invalid_argument with a
-// message for the user otherwise, by the edit that put another command there: a new note, a removal, a move of a note
-// or a move of the volume command.
-// A volume command of volume 0 starts its channel at no level, and the reader shows no note for it. The check leaves
-// it out: a new note before it is cut there, and no other note changes.
-// A song without a volume command after the edit has nothing to check. Neither has an edit that keeps the commands in
-// their order, adds or removes no note command and no volume command (KeepsCommandOrder) and keeps the time of each of
-// them (WaitsBetween): a new velocity, a new length, a new key or a setting's new value. A move of a note that keeps
-// the order is still walked. The song's loop can cut the track before the note's new time (WalkSong).
-// For any other edit, the check walks each track's commands in the driver's order, before and after the edit
-// (WalkSong), and takes the rule's note command for each time that the track runs a volume command
-// (song::KonamiVolumeStartsAlong). Commands that two tracks run count for each of them. Such an edit of a song with a
-// track that the walk doesn't follow is refused. So is an edit that doesn't say where each command went. An edit after
-// which a track runs a volume command more or fewer times is refused as a move.
-void CheckVolumeStarts(const format::File& before, const Edited& edited, uint32_t sequence)
+// The item before the edit `edited` of each item after it, for `size` items after it. A new command has none.
+std::vector<std::optional<uint32_t>> ItemsBefore(const Edited& edited, std::size_t size)
 {
-    const ntdlib::commands::Sequence& old = *before.sequences[sequence];
-    const ntdlib::commands::Sequence& changed = *edited.file.sequences[sequence];
-    const std::vector<Command>& was = old.items;
-    const std::vector<Command>& now = changed.items;
-    const auto starts_notes = [](const Command& command)
-    {
-        return command.kind == Kind::kVolume && command.index == 0;
-    };
-    if (std::ranges::none_of(now, starts_notes))
-    {
-        return;
-    }
-
-    if (edited.items.size() != was.size())
-    {
-        throw std::invalid_argument(std::string(kUnmapped));
-    }
-
-    // The item before the edit of each item after it. A new command has none.
-    const agblib::konami::Revision revision = *KonamiOf(ConsoleOf(before));
-    std::vector<std::optional<uint32_t>> from(now.size());
+    std::vector<std::optional<uint32_t>> from(size);
     for (uint32_t i = 0; i < edited.items.size(); ++i)
     {
         if (edited.items[i] && *edited.items[i] < from.size())
@@ -825,124 +954,471 @@ void CheckVolumeStarts(const format::File& before, const Edited& edited, uint32_
         }
     }
 
-    if (KeepsCommandOrder(was, now, edited, from) && WaitsBetween(was) == WaitsBetween(now))
+    return from;
+}
+
+// Whether each note command of `was` that the edit `edited` keeps has its key, sample and index in `now`.
+bool KeepsKeys(const std::vector<Command>& was, const std::vector<Command>& now, const Edited& edited)
+{
+    for (uint32_t i = 0; i < was.size(); ++i)
     {
-        return;
+        const std::optional<uint32_t> place = edited.items[i];
+        if (place && was[i].kind == Kind::kNote &&
+            (now[*place].key != was[i].key || now[*place].sample != was[i].sample || now[*place].index != was[i].index))
+        {
+            return false;
+        }
     }
 
-    const std::vector<std::optional<uint32_t>> entries = TrackEntries(before, sequence);
-    const std::vector<std::optional<uint32_t>> new_entries = TrackEntries(edited.file, sequence);
-    if (new_entries.size() != entries.size())
+    return true;
+}
+
+// Looks for a note command among the items `first` up to `end` of `items` that a track runs in one frame
+// (NoteAfterInFrame). `note` gets the first one. A call runs the commands of its range (`ranges`) in the same frame,
+// and the track then goes on after the call. `called` is set inside a call. Returns false where the scan ends before
+// `end`: at a note command, a wait that isn't 0, an end, a jump, a return, a loop of the song, bytes that aren't
+// commands, a call without a range or a call inside a call.
+bool NoteInFrame(const std::vector<Command>& items, std::span<const KonamiCallRange> ranges, uint32_t first,
+                 uint32_t end, bool called, std::optional<uint32_t>& note)
+{
+    for (uint32_t i = first; i < end && i < items.size(); ++i)
+    {
+        const Kind kind = items[i].kind;
+        if (kind == Kind::kNote)
+        {
+            note = i;
+            return false;
+        }
+        if (kind == Kind::kCall)
+        {
+            const auto range = std::ranges::find(ranges, i, &KonamiCallRange::call);
+            if (called || range == ranges.end() || !NoteInFrame(items, ranges, range->first, range->end, true, note))
+            {
+                return false;
+            }
+        }
+        else if ((kind == Kind::kWait && items[i].value.value != 0) || kind == Kind::kEnd || kind == Kind::kJump ||
+                 kind == Kind::kReturn || kind == Kind::kLoopEnd || kind == Kind::kData)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The note command that runs after the volume command at item `volume` of `items` in the same frame, before the next
+// wait that isn't 0: in the commands after it, or at the start of the commands of a call (NoteInFrame). `ranges` are
+// the ranges of the calls of `items`. The note command then starts its note or moves its pitch, and the note of the
+// volume command doesn't play. Nothing where a wait, an end, a jump or a return comes first.
+std::optional<uint32_t> NoteAfterInFrame(const std::vector<Command>& items, std::span<const KonamiCallRange> ranges,
+                                         uint32_t volume)
+{
+    std::optional<uint32_t> note;
+    NoteInFrame(items, ranges, volume + 1, static_cast<uint32_t>(items.size()), false, note);
+    return note;
+}
+
+// The key to emit before a volume command that a track runs at the times `times` before an edit, and at `now_times`
+// after it, for its note on track `number` of the two (song::KonamiNoteStartsOn): a PSG note command at volume 0 with
+// the key of `old_note` and `transpose` semitones more. Nothing where no key can be emitted there: a note command
+// would change more than the key at one of the times (song::KonamiRunStart::resets), the times have different keys,
+// or the note isn't a PSG note.
+std::optional<Command> EmittedKey(const std::vector<Command>& was, std::span<const song::KonamiRunStart> times,
+                                  std::span<const song::KonamiRunStart> now_times, std::size_t number,
+                                  const Command& old_note, int transpose, agblib::konami::Revision revision)
+{
+    if (old_note.sample)
+    {
+        return std::nullopt;
+    }
+
+    const auto resets = [](const song::KonamiRunStart& start)
+    {
+        return start.resets;
+    };
+    if (std::ranges::any_of(times, resets) || std::ranges::any_of(now_times, resets))
+    {
+        return std::nullopt;
+    }
+
+    for (const song::KonamiRunStart& time : times)
+    {
+        const std::optional<uint32_t> note = time.notes[number];
+        if (!note || was[*note].kind != Kind::kNote || was[*note].sample || was[*note].key != old_note.key)
+        {
+            return std::nullopt;
+        }
+    }
+
+    Command key = old_note;
+    key.key = note_detail::KonamiKey(key, old_note.key + transpose, revision);
+    key.velocity = 0;
+    key.encoding = {};
+    key.bytes.clear();
+    return key;
+}
+
+// The most rounds of emitted keys (KeepVolumeStarts). An emitted key sets the key of the volume commands after it, up
+// to the next note command, and the next of them can take one too. A round puts in every key that the round before it
+// made necessary.
+constexpr int kMostKeyRounds = 8;
+
+// KeepKonamiVolumeStarts. Each volume command after the edit takes the key of the last note command that its track ran
+// before it (song::KonamiNoteCommandBefore, the rule of the reader), each time that the track runs it. That key, with
+// its sample and index, has to be the one before the edit, with the new key where the edit names the note. Where a
+// note command would change more than the key at the volume command (song::KonamiRunStart::resets), it also has to be
+// the same note command as before. A volume command of volume 0 starts its channel at no level, and the reader shows
+// no note for it. It is left out, before and after the edit.
+// A song without a volume command after the edit has nothing to keep. Neither has an edit that keeps the commands in
+// their order, adds or removes no note command and no volume command (KeepsCommandOrder), keeps the time of each of
+// them (WaitsBetween), keeps the key of each note command (KeepsKeys) and names no new key of a volume command's note:
+// a new velocity, a new length or a setting's new value. For any other edit, the check walks each track's commands in
+// the driver's order, before and after the edit (WalkSong), and takes the rule's note command for each time that the
+// track runs a volume command (song::KonamiVolumeStartsAlong). Commands that two tracks run count for each of them.
+// Such an edit of a song with a track that the walk doesn't follow is refused. So is an edit that doesn't say where
+// each command went. An edit after which a track runs a volume command more or fewer times is refused as a move. So is
+// an edit that puts a note command after a volume command that starts a note in one frame, by a move of either
+// (NoteAfterInFrame). Where a key differs, a key is emitted before the volume command (EmittedKey). The walk after the
+// keys goes in again, until no key differs. Where an emitted key would change another start, the walk shows it, not a
+// model of the driver: the walk doesn't run the driver's frames, and a start that only the frames change can get past
+// it.
+Edited KeepVolumeStarts(const format::File& before, Edited edited, uint32_t sequence,
+                        const std::map<uint32_t, int>& named)
+{
+    const ntdlib::commands::Sequence& old = *before.sequences[sequence];
+    const std::vector<Command>& was = old.items;
+    if (std::ranges::none_of(edited.file.sequences[sequence]->items, song::IsKonamiVolume))
+    {
+        return edited;
+    }
+
+    if (edited.items.size() != was.size())
     {
         throw std::invalid_argument(std::string(kUnmapped));
     }
 
-    // Refuses the edit that took the volume command at item `volume` from the note command `old_command` to
-    // `new_command`. A new note in front of a call's commands shortens their first wait. The volume command then runs
-    // at another tick of its block, and the new note is still the cause.
-    const auto refuse = [&](uint32_t volume, std::optional<uint32_t> old_command, std::optional<uint32_t> new_command)
+    const agblib::konami::Revision revision = *KonamiOf(ConsoleOf(before));
+    const std::vector<Command>& edited_items = edited.file.sequences[sequence]->items;
+    const bool keeps_order = KeepsCommandOrder(was, edited_items, edited, ItemsBefore(edited, edited_items.size())) &&
+                             WaitsBetween(was) == WaitsBetween(edited_items);
+    const bool no_new_keys = std::ranges::all_of(named, [](const auto& entry) { return entry.second == 0; });
+    const bool transposes = !no_new_keys || !KeepsKeys(was, edited_items, edited);
+    if (keeps_order && !transposes)
     {
-        if (new_command && !from[*new_command])
-        {
-            throw std::invalid_argument(std::string(kAddChangesNote));
-        }
-        if (old_command && !edited.items[*old_command])
-        {
-            throw std::invalid_argument(std::string(kRemoveChangesNote));
-        }
-        if (VolumeMoved(before, edited, sequence, *from[volume], volume))
-        {
-            throw std::invalid_argument(std::string(kVolumeChangesNote));
-        }
+        return edited;
+    }
 
-        throw std::invalid_argument(std::string(kMoveChangesNote));
-    };
-    const auto same = [&](std::optional<uint32_t> old_command, std::optional<uint32_t> new_command)
+    // A note that a volume command starts doesn't play before a note command in one frame (NoteAfterInFrame). An edit
+    // that moves a note command there, or moves such a note there, is refused. A new note there takes the place of the
+    // note, as a new note at the tick of any note does. A volume point moved there sets the level that the note command
+    // then replaces.
+    const std::vector<std::optional<uint32_t>> came_from = ItemsBefore(edited, edited_items.size());
+    const std::vector<KonamiCallRange> was_ranges = KonamiCallRanges(old);
+    const std::vector<KonamiCallRange> edited_ranges =
+        KonamiCallRangesAfter(old, *edited.file.sequences[sequence], edited);
+    for (uint32_t volume = 0; volume < edited_items.size(); ++volume)
     {
-        return old_command && new_command ? from[*new_command] == old_command : !old_command && !new_command;
-    };
+        const std::optional<uint32_t> old_volume = came_from[volume];
+        const std::optional<uint32_t> note = old_volume && song::IsKonamiVolume(edited_items[volume]) &&
+                                                     edited_items[volume].value.value != 0 &&
+                                                     !NoteAfterInFrame(was, was_ranges, *old_volume)
+                                                 ? NoteAfterInFrame(edited_items, edited_ranges, volume)
+                                                 : std::nullopt;
+        if (!note || !came_from[*note] || !KonamiStartsNoteAgain(edited_items[volume], edited_items[*note], revision))
+        {
+            continue;
+        }
+        if (!VolumeMoved(before, edited, sequence, *old_volume, volume))
+        {
+            throw std::invalid_argument(std::string(kMoveChangesNote));
+        }
+        if (named.contains(*old_volume))
+        {
+            throw std::invalid_argument(std::string(kKonamiVolumeStartsNote));
+        }
+    }
 
-    const std::vector<KonamiCallRange> ranges = KonamiCallRanges(old);
-    const std::vector<KonamiCallRange> new_ranges = KonamiCallRangesAfter(old, changed, edited);
-    const SongWalk old_song = WalkSong(was, ranges, entries);
-    const SongWalk new_song = WalkSong(now, new_ranges, new_entries);
+    // In a song that the walk doesn't follow, a new key of a note command changes the notes that volume commands start
+    // at that key too.
+    const std::vector<std::optional<uint32_t>> entries = TrackEntries(before, sequence);
+    const SongWalk old_song = WalkSong(was, KonamiCallRanges(old), entries);
+    if (old_song.stopped && keeps_order)
+    {
+        return edited;
+    }
     if (old_song.stopped)
     {
         throw std::invalid_argument(std::string(*old_song.stopped));
     }
-    if (new_song.stopped)
-    {
-        // The song is followed as it is, and the edit would make its loop cut a track: the text is about the edit.
-        const bool cuts = *new_song.stopped == kLoopCutsTrack;
-        const bool added = cuts && now[new_song.cut_item].kind == Kind::kNote && !from[new_song.cut_item];
-        const std::string_view add = new_song.later_cut ? kAddInLaterLoop : kAddAfterLoop;
-        const std::string_view move = new_song.later_cut ? kMoveInLaterLoop : kMoveAfterLoop;
-        throw std::invalid_argument(std::string(!cuts ? *new_song.stopped : added ? add : move));
-    }
 
-    std::set<std::pair<uint32_t, uint32_t>> walked;
-    for (std::size_t field = 0; field < entries.size(); ++field)
+    for (int round = 0;; ++round)
     {
-        if (!entries[field] && !new_entries[field])
-        {
-            continue;
-        }
-        if (!entries[field] || !new_entries[field])
+        const ntdlib::commands::Sequence& changed = *edited.file.sequences[sequence];
+        const std::vector<Command>& now = changed.items;
+        const std::vector<std::optional<uint32_t>> from = ItemsBefore(edited, now.size());
+        const std::vector<std::optional<uint32_t>> new_entries = TrackEntries(edited.file, sequence);
+        if (new_entries.size() != entries.size())
         {
             throw std::invalid_argument(std::string(kUnmapped));
         }
-        if (!walked.emplace(*entries[field], *new_entries[field]).second)
+
+        // Refuses the edit that took the volume command at item `volume` from the note command `old_command` to
+        // `new_command`. A new note in front of a call's commands shortens their first wait. The volume command then
+        // runs at another tick of its block, and the new note is still the cause. A key that an earlier round wrote is
+        // new too, and the edit that made it write the key is the cause.
+        const auto refuse =
+            [&](uint32_t volume, std::optional<uint32_t> old_command, std::optional<uint32_t> new_command)
         {
-            continue;
+            const auto name = named.find(*from[volume]);
+            if ((name != named.end() && name->second != 0) ||
+                (old_command && new_command && from[*new_command] == old_command))
+            {
+                throw std::invalid_argument(std::string(kKonamiKeyChangesNote));
+            }
+            if (new_command && !from[*new_command] &&
+                std::ranges::find(edited.added, *new_command) != edited.added.end())
+            {
+                throw std::invalid_argument(std::string(kAddChangesNote));
+            }
+            if (new_command && !from[*new_command] && transposes)
+            {
+                throw std::invalid_argument(std::string(kKonamiKeyChangesNote));
+            }
+            if (old_command && !edited.items[*old_command])
+            {
+                throw std::invalid_argument(std::string(kRemoveChangesNote));
+            }
+            if (VolumeMoved(before, edited, sequence, *from[volume], volume))
+            {
+                throw std::invalid_argument(std::string(kKonamiVolumeStartsNote));
+            }
+
+            throw std::invalid_argument(std::string(kMoveChangesNote));
+        };
+
+        // Whether the note command `new_command` gives the volume command the note that `old_command` gave it before
+        // the edit, with `transpose` semitones more.
+        const auto keeps =
+            [&](std::optional<uint32_t> old_command, std::optional<uint32_t> new_command, bool resets, int transpose)
+        {
+            if (!old_command || !new_command)
+            {
+                return !old_command && !new_command;
+            }
+
+            const Command& old_note = was[*old_command];
+            const Command& new_note = now[*new_command];
+            return new_note.key == old_note.key + transpose && old_note.sample == new_note.sample &&
+                   old_note.index == new_note.index && (!resets || from[*new_command] == old_command);
+        };
+
+        const SongWalk new_song = WalkSong(now, KonamiCallRangesAfter(old, changed, edited), new_entries);
+        if (new_song.stopped)
+        {
+            // The song is followed as it is, and the edit would make its loop cut a track: the text is about the edit.
+            const bool cuts = *new_song.stopped == kKonamiLoopCutsTrack;
+            const bool added = cuts && now[new_song.cut_item].kind == Kind::kNote && !from[new_song.cut_item];
+            const std::string_view add = new_song.later_cut ? kAddInLaterLoop : kAddAfterLoop;
+            const std::string_view move = new_song.later_cut ? kMoveInLaterLoop : kMoveAfterLoop;
+            throw std::invalid_argument(std::string(!cuts ? *new_song.stopped : added ? add : move));
         }
 
-        const TrackWalk& old_walk = old_song.tracks.at(*entries[field]);
-        const TrackWalk& new_walk = new_song.tracks.at(*new_entries[field]);
-
-        // The track can run a volume command more than once: in a call's commands, and on the second pass. Each time
-        // after the edit is compared with the same time before it. An edit that moves a volume command into a call's
-        // commands or out of them changes how often the command runs, and how often its note starts.
-        const VolumeTimes old_times = VolumeTimesOf(was, old_walk, revision);
-        for (const auto& [volume, new_notes] : VolumeTimesOf(now, new_walk, revision))
+        // The key to emit before each volume command, by its item after the edit.
+        std::map<uint32_t, Command> keys;
+        std::set<std::pair<uint32_t, uint32_t>> walked;
+        for (std::size_t field = 0; field < entries.size(); ++field)
         {
-            // A volume command of volume 0 starts no note that sounds, before and after the edit.
-            if (!from[volume] || (now[volume].value.value == 0 && was[*from[volume]].value.value == 0))
+            if (!entries[field] && !new_entries[field])
+            {
+                continue;
+            }
+            if (!entries[field] || !new_entries[field])
+            {
+                throw std::invalid_argument(std::string(kUnmapped));
+            }
+            if (!walked.emplace(*entries[field], *new_entries[field]).second)
             {
                 continue;
             }
 
-            const auto old_notes = old_times.find(*from[volume]);
-            if (old_notes == old_times.end() || old_notes->second.size() != new_notes.size())
-            {
-                throw std::invalid_argument(std::string(VolumeMoved(before, edited, sequence, *from[volume], volume)
-                                                            ? kVolumeChangesNote
-                                                            : kMoveChangesNote));
-            }
+            const TrackWalk& old_walk = old_song.tracks.at(*entries[field]);
+            const TrackWalk& new_walk = new_song.tracks.at(*new_entries[field]);
 
-            for (std::size_t time = 0; time < new_notes.size(); ++time)
+            // The track can run a volume command more than once: in a call's commands, and on the second pass. Each
+            // time after the edit is compared with the same time before it. An edit that moves a volume command into
+            // a call's commands or out of them changes how often the command runs, and how often its note starts.
+            const VolumeTimes old_times = VolumeTimesOf(was, old_walk, revision);
+            for (const auto& [volume, new_notes] : VolumeTimesOf(now, new_walk, revision))
             {
-                // A note command of the track, or of the track before it, can set the key (song::KonamiNoteStartsOn).
-                for (const std::size_t number : {0U, 1U})
+                // A volume command of volume 0 starts no note that sounds, before and after the edit.
+                if (!from[volume] || (now[volume].value.value == 0 && was[*from[volume]].value.value == 0))
                 {
-                    const std::optional<uint32_t> old_command = old_notes->second[time][number];
-                    const std::optional<uint32_t> new_command = new_notes[time][number];
-                    if ((old_command || new_command) && !same(old_command, new_command) &&
-                        KonamiStartsNoteAgain(now[volume], new_command ? now[*new_command] : was[*old_command],
-                                              revision))
+                    continue;
+                }
+
+                const auto old_notes = old_times.find(*from[volume]);
+                if (old_notes == old_times.end() || old_notes->second.size() != new_notes.size())
+                {
+                    throw std::invalid_argument(std::string(VolumeMoved(before, edited, sequence, *from[volume], volume)
+                                                                ? kKonamiVolumeStartsNote
+                                                                : kMoveChangesNote));
+                }
+
+                const auto name = named.find(*from[volume]);
+                const int transpose = name != named.end() ? name->second : 0;
+                for (std::size_t time = 0; time < new_notes.size(); ++time)
+                {
+                    // A note command of the track, or of the track before it, can set the key
+                    // (song::KonamiNoteStartsOn).
+                    const bool resets = old_notes->second[time].resets || new_notes[time].resets;
+                    for (const std::size_t number : {0U, 1U})
                     {
-                        refuse(volume, old_command, new_command);
+                        const std::optional<uint32_t> old_command = old_notes->second[time].notes[number];
+                        const std::optional<uint32_t> new_command = new_notes[time].notes[number];
+                        if ((!old_command && !new_command) || keeps(old_command, new_command, resets, transpose) ||
+                            !KonamiStartsNoteAgain(now[volume], new_command ? now[*new_command] : was[*old_command],
+                                                   revision))
+                        {
+                            continue;
+                        }
+
+                        const std::optional<Command> key = old_command && round < kMostKeyRounds
+                                                               ? EmittedKey(was, old_notes->second, new_notes, number,
+                                                                            was[*old_command], transpose, revision)
+                                                               : std::nullopt;
+                        if (!key)
+                        {
+                            refuse(volume, old_command, new_command);
+                        }
+
+                        const auto [placed, added] = keys.emplace(volume, *key);
+                        if (!added && placed->second.key != key->key)
+                        {
+                            refuse(volume, old_command, new_command);
+                        }
                     }
                 }
             }
         }
+
+        if (keys.empty())
+        {
+            return edited;
+        }
+
+        // A key sets the key of the volume commands after it up to the next note command. A later key that is the same,
+        // with no note command, call or jump between, is left out. The next round checks every volume command again.
+        for (auto key = keys.begin(); key != keys.end() && std::next(key) != keys.end();)
+        {
+            const auto next = std::next(key);
+            const bool same = next->second.key == key->second.key && next->second.sample == key->second.sample &&
+                              next->second.index == key->second.index;
+            const bool apart =
+                std::any_of(now.begin() + key->first + 1, now.begin() + next->first, [](const Command& command)
+                            { return command.kind == Kind::kNote || ntdlib::commands::HasTarget(command.kind); });
+            if (same && !apart)
+            {
+                keys.erase(next);
+            }
+            else
+            {
+                key = next;
+            }
+        }
+
+        // The keys go in from the last one back, and the items before each stay where they are.
+        ntdlib::commands::Sequence keyed = changed;
+        for (auto key = keys.rbegin(); key != keys.rend(); ++key)
+        {
+            InsertKonamiCommand(edited, keyed, sequence, key->first, key->second);
+        }
+
+        edited.file.sequences[sequence] = std::move(keyed);
+    }
+}
+
+// Adds the notes that the volume commands of `times`, the volume commands that one track runs, start again to
+// `restarts` (KonamiRestarts).
+void CountRestarts(const std::vector<Command>& items, const VolumeTimes& times, agblib::konami::Revision revision,
+                   KonamiRestarts& restarts)
+{
+    const auto silent = [&items](uint32_t note)
+    {
+        return song::IsKonamiSilentNote(items[note]);
+    };
+    const auto same_key = [&items](uint32_t one, uint32_t other)
+    {
+        return items[one].key == items[other].key && items[one].sample == items[other].sample &&
+               items[one].index == items[other].index;
+    };
+    std::map<uint32_t, std::size_t> groups;
+    for (const auto& [volume, runs] : times)
+    {
+        if (items[volume].value.value == 0)
+        {
+            continue;
+        }
+
+        // Outside the Dungeon Dice Monsters revision, a note command starts its note on the track after it too
+        // (song::KonamiNoteStartsOn). Each volume command counts once: for its track where a note command of the track
+        // came before it, and else for the track after it.
+        const auto with_note = [&runs](std::size_t number)
+        {
+            return std::ranges::find_if(
+                runs, [number](const song::KonamiRunStart& start) { return start.notes[number].has_value(); });
+        };
+        const std::size_t number = with_note(0) != runs.end() ? 0 : 1;
+        if (with_note(number) == runs.end())
+        {
+            ++restarts.without_note;
+            continue;
+        }
+
+        const uint32_t first = *with_note(number)->notes[number];
+        if (!KonamiStartsNoteAgain(items[volume], items[first], revision))
+        {
+            continue;
+        }
+
+        bool all_silent = true;
+        bool one_command = true;
+        bool differ = false;
+        bool rated = false;
+        bool programmed = false;
+        for (const song::KonamiRunStart& start : runs)
+        {
+            const std::optional<uint32_t> note = start.notes[number];
+            all_silent = all_silent && (!note || silent(*note));
+            one_command = one_command && note == first;
+            differ = differ || !note || !same_key(*note, first);
+            rated = rated || start.resets;
+            programmed = programmed || start.program;
+        }
+
+        ++(all_silent ? restarts.after_silent : restarts.after_audible);
+        restarts.level_differs += !all_silent && items[volume].value.value != items[first].velocity ? 1 : 0;
+        restarts.keys_differ += differ ? 1 : 0;
+        restarts.rated += rated ? 1 : 0;
+        restarts.programmed += programmed ? 1 : 0;
+        if (one_command)
+        {
+            ++groups[first];
+        }
+    }
+
+    for (const auto& [note, size] : groups)
+    {
+        ++restarts.groups[size + (silent(note) ? 0 : 1)];
     }
 }
 
 } // namespace
 
-void CheckKonamiVolumeStarts(const format::File& before, const Edited& edited, uint32_t sequence)
+Edited KeepKonamiVolumeStarts(const format::File& before, Edited edited, uint32_t sequence,
+                              const std::map<uint32_t, int>& named)
 {
-    CheckVolumeStarts(before, edited, sequence);
+    return KeepVolumeStarts(before, std::move(edited), sequence, named);
 }
 
 KonamiWalked KonamiWalkOf(const format::File& file, uint32_t sequence)
@@ -956,7 +1432,7 @@ KonamiWalked KonamiWalkOf(const format::File& file, uint32_t sequence)
     if (song.stopped)
     {
         walked.stopped = std::string(*song.stopped);
-        walked.loop_cuts = *song.stopped == kLoopCutsTrack;
+        walked.loop_cuts = *song.stopped == kKonamiLoopCutsTrack;
         walked.later_loop_cuts = song.later_cut;
         return walked;
     }
@@ -973,6 +1449,8 @@ KonamiWalked KonamiWalkOf(const format::File& file, uint32_t sequence)
                                number == 1});
             }
         }
+
+        CountRestarts(items, VolumeTimesOf(items, walk, *code.konami), *code.konami, walked.restarts);
     }
 
     walked.starts.assign(starts.begin(), starts.end());
@@ -985,10 +1463,14 @@ KonamiWalked KonamiWalkOf(const format::File& file, uint32_t sequence)
 // note. It can't take the note past the next note, or past its part of the track's commands. A moved note's rest moves
 // with it. The rest is placed where another note would start before it. A new note takes a rest after its length,
 // unless a note or a rest comes sooner. A PSG note command at volume 0 starts no note. A volume command after it starts
-// one, and the note names the volume command (ntdlib src/konami/sequencer.cpp and sequencer_wct2004.cpp, Op::kPsgNote
-// and Op::kVolume). A new velocity of such a note changes the volume command, and a new key the note command. A move
-// moves both commands. A removal takes the volume command out. A new length moves or adds the rest after the volume
-// command. An edit that could change a note that it doesn't name is refused (TakeSilentNote, CheckMovedPairs).
+// one, and the note names the volume command (agblib src/konami/sequencer.cpp and sequencer_wct2004.cpp, Op::kPsgNote
+// and Op::kVolume). A volume command starts the note again after a note command that sounds too. A new velocity of such
+// a note changes the volume command. Where the note command at volume 0 sets the key of this note alone, a new key
+// changes that command, and a move moves both commands (TakeSilentNote, CheckMovedPairs). So does an edit that moves or
+// transposes every note whose key the command sets as one. Otherwise a move moves the volume command, and a new key is
+// emitted before it. A removal takes the volume command out. A new length moves or
+// adds the rest after the volume command. Last, every note that the edit doesn't name keeps its key
+// (KeepVolumeStarts).
 Edited EditKonamiNotes(const format::File& file, uint32_t sequence, std::span<const NoteEdit> edits,
                        std::span<const NewNote> additions)
 {
@@ -1001,14 +1483,17 @@ Edited EditKonamiNotes(const format::File& file, uint32_t sequence, std::span<co
     std::vector<Addition> rests;
     PlaceAdditions(code, rest, additions, added, rests);
 
-    // The silent note commands first: the rests of the other notes follow where those commands move.
+    // The silent note commands first: the rests of the other notes follow where those commands move. `named` contains
+    // the new key of each note that a volume command starts (KeepVolumeStarts).
     std::vector<NoteEdit> changes;
     std::vector<MovedPair> pairs;
+    std::map<uint32_t, int> named;
     for (const NoteEdit& edit : edits)
     {
         if (const std::optional<uint32_t> volume = VolumeStartOf(code, edit))
         {
-            TakeSilentNote(code, *volume, edit, changes, pairs);
+            TakeSilentNote(code, *volume, edits, edit, changes, pairs);
+            named[*volume] = edit.remove ? 0 : edit.transpose;
         }
     }
 
@@ -1021,7 +1506,43 @@ Edited EditKonamiNotes(const format::File& file, uint32_t sequence, std::span<co
     CheckMovedPairs(code, changes, pairs);
     added.insert(added.end(), rests.begin(), rests.end());
 
-    return EditNotesIn(file, sequence, changes, added, false, false);
+    return KeepVolumeStarts(file, EditNotesIn(file, sequence, changes, added, false, false), sequence, named);
+}
+
+std::set<uint32_t> KonamiKeyedVolumes(const format::File& file, uint32_t sequence)
+{
+    const Code code = Examine(file, sequence);
+    const std::vector<Command>& items = *code.items;
+    const SongWalk song = WalkSong(items, KonamiCallRanges(*file.sequences[sequence]), TrackEntries(file, sequence));
+    std::set<uint32_t> keyed;
+    if (song.stopped)
+    {
+        return keyed;
+    }
+
+    std::set<uint32_t> refused;
+    for (const auto& [entry, walk] : song.tracks)
+    {
+        for (const auto& [volume, times] : VolumeTimesOf(items, walk, *code.konami))
+        {
+            const std::optional<uint32_t> first = times.front().notes[0];
+            const bool keys = first && std::ranges::none_of(times,
+                                                            [&](const song::KonamiRunStart& time)
+                                                            {
+                                                                return time.resets || !time.notes[0] ||
+                                                                       items[*time.notes[0]].sample ||
+                                                                       items[*time.notes[0]].key != items[*first].key;
+                                                            });
+            (keys ? keyed : refused).insert(volume);
+        }
+    }
+
+    for (const uint32_t volume : refused)
+    {
+        keyed.erase(volume);
+    }
+
+    return keyed;
 }
 
 NewNote NewKonamiNote(const format::File& file, uint32_t sequence, const song::Track& track,
@@ -1066,10 +1587,10 @@ NewNote NewKonamiNote(const format::File& file, uint32_t sequence, const song::T
 
     if (like != nullptr)
     {
-        // A note that a volume command starts takes its key from the note command before it (KonamiSilentNote).
+        // A note that a volume command starts takes its key from the note command before it (KonamiKeyNote).
         const std::optional<uint32_t> named = ItemAtOffset(code.offsets, like->command);
-        const std::optional<uint32_t> silent = named ? KonamiSilentNote(code, *named) : std::nullopt;
-        const std::optional<uint32_t> item = silent ? silent : named;
+        const bool volume = named && (*code.items)[*named].kind == Kind::kVolume;
+        const std::optional<uint32_t> item = volume ? note_detail::KonamiKeyNote(code, *named) : named;
         if (item && (*code.items)[*item].kind == Kind::kNote)
         {
             const Command& command = (*code.items)[*item];

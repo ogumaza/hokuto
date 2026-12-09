@@ -42,6 +42,7 @@ using hokuto::app::KeyNote;
 using hokuto::app::KeyRequest;
 using hokuto::app::KeySelection;
 using hokuto::app::KeyTrack;
+using hokuto::app::NotesRange;
 using hokuto::app::ParseKeyName;
 using hokuto::app::Pasting;
 using hokuto::app::Quantization;
@@ -343,8 +344,8 @@ void TestReleasedDrags()
     fixed.selected = {10};
     fixed.limits[10].fixed = "This note can't move.";
     fixed.limits[10].fixed_length = "This note keeps its length.";
-    XSFLIB_CHECK(FixedText(fixed, true) == "This note can't move.");
-    XSFLIB_CHECK(FixedText(fixed, false) == "This note keeps its length.");
+    SEQLIB_CHECK_EQ(FixedText(fixed, true), "This note can't move.");
+    SEQLIB_CHECK_EQ(FixedText(fixed, false), "This note keeps its length.");
 
     KeyGesture move{.kind = KeyGesture::Kind::kMove};
     XSFLIB_CHECK(!ReleasedNoteEdit(track, fixed, move));
@@ -362,7 +363,7 @@ void TestReleasedDrags()
     // A tie gives one reason for both.
     KeyEditorState tied = fixed;
     tied.limits[10].fixed_length.clear();
-    XSFLIB_CHECK(FixedText(tied, false) == "This note can't move.");
+    SEQLIB_CHECK_EQ(FixedText(tied, false), "This note can't move.");
 
     // Notes with room move and size.
     KeyEditorState roomy = StateFor({10, 11});
@@ -400,19 +401,19 @@ void TestWobbles()
                             .stopped = StoppedText(track, fixed, false, 3.0, 0.0, 9.0, {})};
     XSFLIB_CHECK(!ReleasedNoteEdit(track, fixed, wobble));
 
-    XSFLIB_CHECK(StoppedText(track, fixed, false, 40.0, 0.0, 9.0, {}) == "This note keeps its length.");
-    XSFLIB_CHECK(StoppedText(track, fixed, true, -40.0, 0.0, 9.0, "Stops.") == "This note can't move.");
-    XSFLIB_CHECK(StoppedText(track, roomy, true, 40.0, 20.0, 9.0, "Stops.") == "Stops.");
+    SEQLIB_CHECK_EQ(StoppedText(track, fixed, false, 40.0, 0.0, 9.0, {}), "This note keeps its length.");
+    SEQLIB_CHECK_EQ(StoppedText(track, fixed, true, -40.0, 0.0, 9.0, "Stops."), "This note can't move.");
+    SEQLIB_CHECK_EQ(StoppedText(track, roomy, true, 40.0, 20.0, 9.0, "Stops."), "Stops.");
     XSFLIB_CHECK(StoppedText(track, roomy, true, 40.0, 2.0, 9.0, "Stops.").empty());
     XSFLIB_CHECK(StoppedText(track, roomy, false, 40.0, 0.0, 9.0, {}).empty());
 
     // The edge: 8.9 pixels say nothing, and 9 give the reason, to the side and short of the pointer alike.
     XSFLIB_CHECK(StoppedText(track, fixed, false, 8.9, 0.0, 9.0, {}).empty());
-    XSFLIB_CHECK(StoppedText(track, fixed, false, 9.0, 0.0, 9.0, {}) == "This note keeps its length.");
+    SEQLIB_CHECK_EQ(StoppedText(track, fixed, false, 9.0, 0.0, 9.0, {}), "This note keeps its length.");
     XSFLIB_CHECK(StoppedText(track, fixed, true, -8.9, 0.0, 9.0, "Stops.").empty());
-    XSFLIB_CHECK(StoppedText(track, fixed, true, -9.0, 0.0, 9.0, "Stops.") == "This note can't move.");
+    SEQLIB_CHECK_EQ(StoppedText(track, fixed, true, -9.0, 0.0, 9.0, "Stops."), "This note can't move.");
     XSFLIB_CHECK(StoppedText(track, roomy, true, 40.0, 8.9, 9.0, "Stops.").empty());
-    XSFLIB_CHECK(StoppedText(track, roomy, true, 40.0, -9.0, 9.0, "Stops.") == "Stops.");
+    SEQLIB_CHECK_EQ(StoppedText(track, roomy, true, 40.0, -9.0, 9.0, "Stops."), "Stops.");
     const KeyGesture size{.kind = KeyGesture::Kind::kSize,
                           .stopped = StoppedText(track, fixed, false, 40.0, 0.0, 9.0, {})};
     const std::optional<KeyEdit> refused = ReleasedNoteEdit(track, fixed, size);
@@ -601,9 +602,9 @@ std::string KonamiRefusal(const File& file, uint32_t command, int32_t shift, int
     return ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, std::span(&edit, 1)); });
 }
 
-// On Konami's driver, two volume commands after one PSG note command at volume 0 start two notes at its key. The edit
-// layer refuses a move and a new key of either (TestNotesOfOneSilentCommand in konami_edits_test.cpp). The limits give
-// the same reasons: neither note moves, a drag and the arrow keys leave both at their keys, and each says why.
+// On Konami's driver, two volume commands after one PSG note command at volume 0 start two notes at its key. Each takes
+// a new key of its own: a key emitted before its volume command sets it (TestNotesOfOneSilentCommand in
+// konami_edits_test.cpp). The arrow keys transpose both notes. Each note moves inside its gap.
 //
 //     +0: 00          wait 0
 //     +1: D0 1A       note 26 at volume 0, at tick 0
@@ -626,30 +627,194 @@ void TestKonamiSharedKey()
         16);
     const std::map<uint32_t, edit::NoteLimits> limits = KonamiLimits(file);
     SEQLIB_REQUIRE(limits.size() == 3 && limits.contains(4) && limits.contains(6) && limits.contains(10));
-    const std::string move = KonamiRefusal(file, 4, 1, 0);
-    const std::string transpose = KonamiRefusal(file, 4, 0, 1);
-    XSFLIB_CHECK(!move.empty() && !transpose.empty() && move != transpose);
     for (const uint32_t command : {4u, 6u})
     {
         const edit::NoteLimits& limit = limits.at(command);
-        XSFLIB_CHECK(!limit.shift && limit.fixed == move && limit.fixed_key == transpose);
-        XSFLIB_CHECK(limit.fixed == KonamiRefusal(file, command, -1, 0));
-        XSFLIB_CHECK(limit.fixed_key == KonamiRefusal(file, command, 0, -1));
+        XSFLIB_CHECK(limit.shift && limit.fixed.empty() && limit.fixed_key.empty());
+        XSFLIB_CHECK(KonamiRefusal(file, command, -1, 0).empty());
+        XSFLIB_CHECK(KonamiRefusal(file, command, 0, -1).empty());
     }
     XSFLIB_CHECK(limits.at(10).fixed.empty() && limits.at(10).fixed_key.empty());
 
-    // The arrow keys and a drag up or down leave the notes at their keys, and say why.
+    // The arrow keys move both notes to the new key.
     const KeyTrack track = TrackOf({NoteAt(2, 4, 62), NoteAt(6, 6, 62), NoteAt(12, 10, 64)});
     KeyEditorState state;
     state.limits = limits;
     state.selected = {4, 10};
-    XSFLIB_CHECK(FixedKeyText(state) == transpose);
+    XSFLIB_CHECK(FixedKeyText(state).empty());
+    const std::optional<KeyEdit> up = Transposition(track, state, 1);
+    SEQLIB_REQUIRE(up);
+    XSFLIB_CHECK(up->refused.empty() && up->changes.size() == 2);
+    XSFLIB_CHECK(SharedRange(state, state.selected).has_value());
+}
+
+// The notes of one note command's group move as one where the selection contains them all (SelectedRange). The two
+// notes of TestKonamiSharedKey's song move together as far as the group can, up to a tick before note 28. Each move
+// in that range goes in. Each note keeps its key, and its length up to the start of note 28. Note 28 stays as it was.
+// One note alone keeps the room of its limits.
+void TestKonamiGroupMove()
+{
+    const File file = KonamiFileWithSong(
+        {0x00, 0xD0, 0x1A, 0x02, 0xC2, 0x04, 0xC3, 0x04, 0xE0, 0x02, 0xD3, 0x1C, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD},
+        16);
+    const std::map<uint32_t, edit::NoteLimits> limits = KonamiLimits(file);
+    SEQLIB_REQUIRE(limits.contains(4) && limits.contains(6) && limits.at(4).group && limits.at(6).group);
+    XSFLIB_CHECK(limits.at(4).group == limits.at(6).group && !limits.at(10).group);
+    XSFLIB_CHECK(limits.at(4).group->shift == (edit::ShiftRange{0, 5}));
+
+    KeyEditorState state;
+    state.limits = limits;
+    state.selected = {4, 6};
+    const std::optional<NotesRange> both = SelectedRange(state);
+    SEQLIB_REQUIRE(both);
+    XSFLIB_CHECK(both->range == (edit::ShiftRange{0, 5}) && both->stops.later == edit::ShiftStop::kNote);
+    // The Start field takes 120 ticks to the sixteenth: ticks 6 and 8 of the song are 1.1.60 and 1.1.80.
+    const KeyTrack track = TrackOf({NoteAt(2, 4, 62), NoteAt(6, 6, 62), NoteAt(12, 10, 64)});
+    const std::optional<KeyEdit> moved = TypedEdit(track, state, InfoValue::kStart, "1.1.60");
+    SEQLIB_REQUIRE(moved);
+    XSFLIB_CHECK(moved->refused.empty() && moved->changes.size() == 2);
+    const std::optional<KeyEdit> past = TypedEdit(track, state, InfoValue::kStart, "1.1.80");
+    SEQLIB_REQUIRE(past);
+    XSFLIB_CHECK(past->refused.ends_with("On this track, a note can't move onto or past the note next to it."));
+
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track& square = *TrackOf(song0, 0);
+    const song::Stretch& stretch = square.stretches.at(0);
+    for (int32_t shift = 0; shift <= 5; ++shift)
+    {
+        const std::vector<edit::NoteEdit> edits = {{.command = 4, .stretch = stretch, .shift = shift},
+                                                   {.command = 6, .stretch = stretch, .shift = shift}};
+        const Sequence after = ReadOf(edit::EditNotes(file, 0, edits).file, 0);
+        const std::vector<song::Note>& notes = TrackOf(after, 0)->notes;
+        SEQLIB_REQUIRE(notes.size() == 3);
+        const auto second = static_cast<uint32_t>(6 + shift);
+        XSFLIB_CHECK(notes[0].start == static_cast<uint32_t>(2 + shift) && notes[0].length == 4 && notes[0].key == 62);
+        XSFLIB_CHECK(notes[1].start == second && notes[1].length == std::min(4u, 12 - second) && notes[1].key == 62);
+        XSFLIB_CHECK(notes[2].start == 12 && notes[2].length == 4 && notes[2].key == 64);
+    }
+
+    state.selected = {6};
+    const std::optional<NotesRange> alone = SelectedRange(state);
+    SEQLIB_REQUIRE(alone && limits.at(6).shift);
+    XSFLIB_CHECK(alone->range == *limits.at(6).shift);
+}
+
+// A note that a volume command starts can't take a new key alone where no key can be written before its volume command
+// (TestLimitsStopWithoutWrittenKey in konami_edits_test.cpp). With the note command whose key it takes, it can: the
+// arrow keys transpose the whole group. Both notes then play a semitone higher, and note 26 stays as it was.
+//
+//     +0: 00          wait 0
+//     +1: F5 01       the track's tempo, at tick 0
+//     +3: 00          wait 0
+//     +4: DF 18       note 24 at volume 15, at tick 0
+//     +6: 04          wait 4
+//     +7: C2          volume 2, at tick 4: note 24 starts again
+//     +8: 04          wait 4
+//     +9: DF 1A       note 26 at volume 15, at tick 8
+//    +11: 04          wait 4
+//    +12: E0          rest, at tick 12
+//    +13: 00          wait 0
+//    +14: FF          the track's end
+//
+// Every other track shares the bytes at +15: 00 FD.
+void TestKonamiGroupTranspose()
+{
+    const File file = KonamiFileWithSong(
+        {0x00, 0xF5, 0x01, 0x00, 0xDF, 0x18, 0x04, 0xC2, 0x04, 0xDF, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 15);
+    const std::map<uint32_t, edit::NoteLimits> limits = KonamiLimits(file);
+    SEQLIB_REQUIRE(limits.contains(4) && limits.contains(7));
+    XSFLIB_CHECK(limits.at(7).fixed_key == edit::kKonamiKeyChangesNote);
+
+    const KeyTrack track = TrackOf({NoteAt(0, 4, 60), NoteAt(4, 7, 60), NoteAt(8, 9, 62)});
+    KeyEditorState state;
+    state.limits = limits;
+    state.selected = {7};
+    XSFLIB_CHECK(FixedKeyText(state) == edit::kKonamiKeyChangesNote);
+    state.selected = {4, 7};
+    XSFLIB_CHECK(FixedKeyText(state).empty());
+    const std::optional<KeyEdit> up = Transposition(track, state, 1);
+    SEQLIB_REQUIRE(up);
+    XSFLIB_CHECK(up->refused.empty() && up->changes.size() == 2);
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Stretch& stretch = TrackOf(song0, 0)->stretches.at(0);
+    const std::vector<edit::NoteEdit> edits = {{.command = 4, .stretch = stretch, .transpose = 1},
+                                               {.command = 7, .stretch = stretch, .transpose = 1}};
+    const Sequence after = ReadOf(edit::EditNotes(file, 0, edits).file, 0);
+    const std::vector<song::Note>& notes = TrackOf(after, 0)->notes;
+    SEQLIB_REQUIRE(notes.size() == 3);
+    XSFLIB_CHECK(notes[0].start == 0 && notes[0].length == 4 && notes[0].key == 61);
+    XSFLIB_CHECK(notes[1].start == 4 && notes[1].length == 4 && notes[1].key == 61);
+    XSFLIB_CHECK(notes[2].start == 8 && notes[2].length == 4 && notes[2].key == 62);
+}
+
+// A transposition that the song can't take says so, also where a key that the edit writes would change a note. In
+// TestKonamiKeyByPass's song, the volume command at tick 4 starts note 24 again. A new key of that note goes in
+// before it, and the volume command after the loop's start would then take that key on the first pass.
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 04          wait 4
+//     +4: C2          volume 2, at tick 4: note 24 starts again
+//     +5: 04          wait 4
+//     +6: F3          the loop's start, at tick 8
+//     +7: 00          wait 0
+//     +8: C2          volume 2, at tick 8: note 24 on the first pass, note 26 on the later ones
+//     +9: 04          wait 4
+//    +10: D3 1A       note 26 at volume 3, at tick 12
+//    +12: 04          wait 4
+//    +13: E0          rest, at tick 16
+//    +14: 04          wait 4
+//    +15: FE          loop the song, at tick 20
+void TestKonamiWrittenKeyRefusal()
+{
+    const File file = KonamiFileWithSong(
+        {0x00, 0xD3, 0x18, 0x04, 0xC2, 0x04, 0xF3, 0x00, 0xC2, 0x04, 0xD3, 0x1A, 0x04, 0xE0, 0x04, 0xFE, 0x00, 0xFD},
+        16);
+    XSFLIB_CHECK(KonamiRefusal(file, 4, 0, 1) ==
+                 "Can't transpose this note. It would change another note on the track.");
+}
+
+// A volume command after the loop's start follows note 24 on the first pass and note 26 on the later ones. No key can
+// be emitted before it, and the note of each pass takes no new key (KeepKonamiVolumeStarts). The limits give the same
+// reason: the arrow keys and a drag up or down leave the note at its key, and say why. The note moves.
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 04          wait 4
+//     +4: F3          the loop's start, at tick 4
+//     +5: 00          wait 0
+//     +6: C2          volume 2, at tick 4: note 24 on the first pass, note 26 on the later ones
+//     +7: 04          wait 4
+//     +8: D3 1A       note 26 at volume 3, at tick 8
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 12
+//    +12: 04          wait 4
+//    +13: FE          loop the song, at tick 16
+void TestKonamiKeyByPass()
+{
+    const File file = KonamiFileWithSong(
+        {0x00, 0xD3, 0x18, 0x04, 0xF3, 0x00, 0xC2, 0x04, 0xD3, 0x1A, 0x04, 0xE0, 0x04, 0xFE, 0x00, 0xFD}, 14);
+    const std::map<uint32_t, edit::NoteLimits> limits = KonamiLimits(file);
+    SEQLIB_REQUIRE(limits.contains(1) && limits.contains(6) && limits.contains(8));
+    const std::string by_pass = KonamiRefusal(file, 6, 0, 1);
+    XSFLIB_CHECK(by_pass == "Can't transpose this note. It would change another note on the track.");
+    XSFLIB_CHECK(KonamiRefusal(file, 6, 1, 0).empty());
+    const edit::NoteLimits& limit = limits.at(6);
+    XSFLIB_CHECK(limit.shift && limit.fixed.empty() && limit.fixed_key == by_pass);
+    XSFLIB_CHECK(limits.at(1).fixed_key.empty() && limits.at(8).fixed_key.empty());
+
+    // The arrow keys and a drag up or down leave the note at its key, and say why.
+    const KeyTrack track = TrackOf({NoteAt(0, 1, 60), NoteAt(4, 6, 60), NoteAt(8, 8, 62)});
+    KeyEditorState state;
+    state.limits = limits;
+    state.selected = {6};
+    XSFLIB_CHECK(FixedKeyText(state) == by_pass);
     XSFLIB_CHECK(TransposeRange(track, state) == (std::pair<int, int>{0, 0}));
     for (const int semitones : {1, -1, 12, -12})
     {
         const std::optional<KeyEdit> refused = Transposition(track, state, semitones);
         SEQLIB_REQUIRE(refused);
-        XSFLIB_CHECK(refused->changes.empty() && refused->refused == transpose);
+        XSFLIB_CHECK(refused->changes.empty() && refused->refused == by_pass);
     }
 
     // A drag up or down says why once the pointer has gone the drag distance, 9 pixels here, on another key's row. A
@@ -664,64 +829,14 @@ void TestKonamiSharedKey()
     {
         const KeyGesture drag{.kind = KeyGesture::Kind::kMove,
                               .stopped = StoppedText(track, state, true, 0.0, 0.0, 9.0, {}, rise)};
-        XSFLIB_CHECK(drag.stopped == transpose);
+        XSFLIB_CHECK(drag.stopped == by_pass);
         const std::optional<KeyEdit> dragged = ReleasedNoteEdit(track, state, drag);
         SEQLIB_REQUIRE(dragged);
-        XSFLIB_CHECK(dragged->changes.empty() && dragged->refused == transpose);
+        XSFLIB_CHECK(dragged->changes.empty() && dragged->refused == by_pass);
     }
 
-    // A drag to the side says why the notes can't move.
-    XSFLIB_CHECK(!SharedRange(state, state.selected));
-    XSFLIB_CHECK(StoppedText(track, state, true, 40.0, 0.0, 9.0, {}) == move);
-
-    // The note that note 28 starts takes a new key. A drag up or down of it says nothing.
-    state.selected = {10};
-    XSFLIB_CHECK(FixedKeyText(state).empty());
-    XSFLIB_CHECK(StoppedText(track, state, true, 0.0, 0.0, 9.0, {}, 40.0).empty());
-    const std::optional<KeyEdit> up = Transposition(track, state, 1);
-    SEQLIB_REQUIRE(up);
-    XSFLIB_CHECK(up->refused.empty() && up->changes.size() == 1 && up->changes[0].transpose == 1);
-}
-
-// A volume command without a PSG note command at volume 0 before it in its block can follow another note command on
-// another pass. The edit layer refuses every edit of the note that it starts (TestNoteStartedByVolumeAfterLoopStart in
-// konami_edits_test.cpp), and the limits give the same reason for a move, a size and a new key.
-//
-//     +0: 00          wait 0
-//     +1: D3 18       note 24 at volume 3, at tick 0
-//     +3: 04          wait 4
-//     +4: D0 1A       note 26 at volume 0, at tick 4
-//     +6: 02          wait 2
-//     +7: F3          the loop's start, at tick 6
-//     +8: 00          wait 0
-//     +9: C2          volume 2, at tick 6: note 26 starts
-//    +10: 04          wait 4
-//    +11: E0          rest, at tick 10
-//    +12: 06          wait 6
-//    +13: FD          the end, at tick 16
-void TestKonamiFarKey()
-{
-    const File file = KonamiFileWithSong(
-        {0x00, 0xD3, 0x18, 0x04, 0xD0, 0x1A, 0x02, 0xF3, 0x00, 0xC2, 0x04, 0xE0, 0x06, 0xFD, 0x00, 0xFD}, 14);
-    const std::map<uint32_t, edit::NoteLimits> limits = KonamiLimits(file);
-    SEQLIB_REQUIRE(limits.size() == 2 && limits.contains(1) && limits.contains(9));
-    const std::string far = KonamiRefusal(file, 9, 1, 0);
-    XSFLIB_CHECK(!far.empty() && far == KonamiRefusal(file, 9, 0, 1));
-    const edit::NoteLimits& limit = limits.at(9);
-    XSFLIB_CHECK(!limit.shift && !limit.length);
-    XSFLIB_CHECK(limit.fixed == far && limit.fixed_length == far && limit.fixed_key == far);
-    XSFLIB_CHECK(limits.at(1).fixed_key.empty());
-
-    const KeyTrack track = TrackOf({NoteAt(0, 1, 60), NoteAt(6, 9, 62)});
-    KeyEditorState state;
-    state.limits = limits;
-    state.selected = {9};
-    XSFLIB_CHECK(TransposeRange(track, state) == (std::pair<int, int>{0, 0}));
-    const std::optional<KeyEdit> refused = Transposition(track, state, 1);
-    SEQLIB_REQUIRE(refused);
-    XSFLIB_CHECK(refused->changes.empty() && refused->refused == far);
-    XSFLIB_CHECK(StoppedText(track, state, true, 40.0, 0.0, 9.0, {}) == far);
-    XSFLIB_CHECK(StoppedText(track, state, false, 40.0, 0.0, 9.0, {}) == far);
+    // A drag to the side moves the note.
+    XSFLIB_CHECK(SharedRange(state, state.selected).has_value());
 }
 
 // The instrument at a tick is the last note's that starts by then, or before the first note, the first note's.
@@ -887,7 +1002,10 @@ int main()
                                         TestTypedPitchAndVelocity();
                                         TestTransposition();
                                         TestKonamiSharedKey();
-                                        TestKonamiFarKey();
+                                        TestKonamiKeyByPass();
+                                        TestKonamiGroupMove();
+                                        TestKonamiGroupTranspose();
+                                        TestKonamiWrittenKeyRefusal();
                                         TestInstrumentAt();
                                         TestGoneGestures();
                                         TestFollowedSelection();

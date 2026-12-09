@@ -23,6 +23,7 @@
 #include "edit/bytecode.h"
 #include "edit/commands.h"
 #include "edit/krawall_parts.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "edit/tracks.h"
@@ -377,7 +378,7 @@ void EditKrawallNote(const Sequence& before, const std::vector<uint32_t>& offset
     const std::optional<uint32_t> item = ItemAtOffset(offsets, edit.command);
     if (!item)
     {
-        throw std::invalid_argument("The note's command isn't where the Key Editor shows it.");
+        throw std::invalid_argument(kNoteNotInKeyEditor);
     }
     if (before.items[*item].kind != Kind::kNote)
     {

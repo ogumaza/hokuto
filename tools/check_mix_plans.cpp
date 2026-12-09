@@ -3,6 +3,7 @@
 // The plans of hokuto_check_mix: the edits of each setting of a track, and the runs of its commands.
 
 #include "check_mix.h"
+#include "edit/dse_commands.h"
 
 namespace hokuto::tools::mix
 {
@@ -224,7 +225,8 @@ bool Has(const hokuto::song::Console& console, Mix setting)
 }
 
 // The item after the selects of a bank at a DSE track's opening, from item `opening` of `sequence`, or `opening`
-// where none comes before the track's first note, wait or end.
+// where none comes before the track's first note, wait or end. The loop stays apart from the one of the edit
+// (AfterDseBankSelects in src/edit/bytecode.cpp): the tool checks the place that the edit gives a new command.
 uint32_t AfterBankSelects(const ntdlib::commands::Sequence& sequence, uint32_t opening)
 {
     uint32_t after = opening;
@@ -235,7 +237,7 @@ uint32_t AfterBankSelects(const ntdlib::commands::Sequence& sequence, uint32_t o
         {
             break;
         }
-        if (command.kind == Kind::kOther && command.encoding.opcode >= 0xA8 && command.encoding.opcode <= 0xAA)
+        if (hokuto::edit::SelectsDseBank(command))
         {
             after = item + 1;
         }

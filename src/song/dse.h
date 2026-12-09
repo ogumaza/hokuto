@@ -90,6 +90,10 @@ struct DseSet
     // Kuni's player of streams holds voices 10 to 15. No note plays on them.
     uint16_t held_voices = 0;
 
+    // The count of the voices that the game's settings give the driver (ntdlib::dse::VoiceCountOf): 14 in Nine Hours,
+    // Nine Persons, Nine Doors, and 16 in the other games.
+    int voices = ntdlib::dse::Driver::kVoices;
+
     std::vector<ntdlib::dse::SongState> states; // the state in which each sound starts, by the sounds' numbers
     std::vector<DseBank> banks;                 // every wave bank of the files, in their order
     std::vector<std::string> warnings;          // the files that can't be read, and the songs without their banks
@@ -149,8 +153,8 @@ std::string DseSoundFolder(const DseSet& set, uint32_t sound);
 // The file and the slot of each sound, by the sounds' numbers.
 std::vector<ntdlib::dse::SequenceRef> DseSoundRefs(const DseSet& set);
 
-// The id that a track selects `bank` by, from its header.
-uint16_t DseBankId(const ntdlib::dse::WaveBank& bank);
+// The ids that a track selects `banks` by, in order.
+std::vector<uint16_t> DseBankIdsOf(std::span<const std::shared_ptr<const ntdlib::dse::WaveBank>> banks);
 
 // The name of `bank`: the name in its header, or BANK_ and its number.
 std::string DseBankName(const ntdlib::dse::WaveBank& bank);

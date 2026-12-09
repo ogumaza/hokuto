@@ -30,47 +30,50 @@ using hokuto::app::SignatureNote;
 using hokuto::song::Collisions;
 using hokuto::song::LevelComparison;
 using hokuto::song::LevelPlace;
+using ntdlib::ntr::HashKind;
 using ntdlib::ntr::StaleHash;
 
-const StaleHash kSignature{"the header's RSA signature", 0xF80, 1};
-const StaleHash kHeaderHash{"the whitelist's hash of the header and the binaries", 0x33C, 1};
-const StaleHash kOverlaysHash{"the whitelist's hash of the ARM9 overlays and the FAT", 0x350, 1};
+const StaleHash kSignature{"the header's RSA signature", 0xF80, 1, HashKind::kHeaderSignature};
+const StaleHash kHeaderHash{"the whitelist's hash of the header and the binaries", 0x33C, 1, HashKind::kWhitelist};
+const StaleHash kOverlaysHash{"the whitelist's hash of the ARM9 overlays and the FAT", 0x350, 1, HashKind::kWhitelist};
 
 // The note of a DSi image counts only the hashes of its digest. With a key, only the RSA signature stays out of date,
 // and the note says that the export recomputed the digest.
 void TestDsiNote()
 {
     const std::vector<StaleHash> keyed = {kSignature};
-    XSFLIB_CHECK(DsiNote(keyed) ==
-                 "The image is DSi-enhanced. The export recomputed the hashes of its digest with the DSi digest key.");
+    SEQLIB_CHECK_EQ(
+        DsiNote(keyed),
+        "The image is DSi-enhanced. The export recomputed the hashes of its digest with the DSi digest key.");
 
-    const std::vector<StaleHash> unkeyed = {{"the digest's master hash", 0x1B4, 1},
-                                            {"the digest's sector hashes", 0x4000000, 13'000},
-                                            {"the digest's block hashes", 0x4080000, 48},
+    const std::vector<StaleHash> unkeyed = {{"the digest's master hash", 0x1B4, 1, HashKind::kDigest},
+                                            {"the digest's sector hashes", 0x4000000, 13'000, HashKind::kDigest},
+                                            {"the digest's block hashes", 0x4080000, 48, HashKind::kDigest},
                                             kSignature};
-    XSFLIB_CHECK(DsiNote(unkeyed) ==
-                 "The image is DSi-enhanced. The export leaves 13,049 hashes of its digest out of "
-                 "date. To update them, set the DSi digest key in Studio Setup.");
-    XSFLIB_CHECK(DsiNote({{"the digest's master hash", 0x1B4, 1}}, true) ==
-                 "The image is DSi-enhanced. The export leaves 1 hash of its digest out of date. To update it, choose "
-                 "a DSi digest key file that Hokuto can read in Studio Setup.");
+    SEQLIB_CHECK_EQ(DsiNote(unkeyed),
+                    "The image is DSi-enhanced. The export leaves 13,049 hashes of its digest out of "
+                    "date. To update them, set the DSi digest key in Studio Setup.");
+    SEQLIB_CHECK_EQ(
+        DsiNote({{"the digest's master hash", 0x1B4, 1, HashKind::kDigest}}, true),
+        "The image is DSi-enhanced. The export leaves 1 hash of its digest out of date. To update it, choose "
+        "a DSi digest key file that Hokuto can read in Studio Setup.");
 }
 
 // The note of the hashes that no key updates lists them, on the DS and on the DSi. Without them, there's no note.
 void TestSignatureNote()
 {
     XSFLIB_CHECK(!SignatureNote({}, false));
-    XSFLIB_CHECK(!SignatureNote({{"the digest's master hash", 0x1B4, 1}}, true));
+    XSFLIB_CHECK(!SignatureNote({{"the digest's master hash", 0x1B4, 1, HashKind::kDigest}}, true));
 
     const std::vector<StaleHash> ds = {kSignature, kHeaderHash, kOverlaysHash};
     XSFLIB_CHECK(SignatureNote(ds, false) ==
                  "The export leaves these out of date, and no key can update them: the header's RSA signature, the "
                  "whitelist's hash of the header and the binaries, the whitelist's hash of the ARM9 overlays and the "
                  "FAT. A DSi or a 3DS may refuse to run the image.");
-    XSFLIB_CHECK(SignatureNote({{"the digest's sector hashes", 0x4000000, 2}, kSignature}, true) ==
+    XSFLIB_CHECK(SignatureNote({{"the digest's sector hashes", 0x4000000, 2, HashKind::kDigest}, kSignature}, true) ==
                  "The export leaves these out of date, and no key can update them: the header's RSA signature. A DSi "
                  "in DSi mode may refuse to run the image.");
-    XSFLIB_CHECK(SignatureNote({{"the signature for download play", 0x800000, 1}}, false) ==
+    XSFLIB_CHECK(SignatureNote({{"the signature for download play", 0x800000, 1, HashKind::kDownloadPlay}}, false) ==
                  "The export leaves these out of date, and no key can update them: the signature for download play. "
                  "Download play from the image may fail.");
 }
@@ -78,11 +81,12 @@ void TestSignatureNote()
 // Each kind of collision has its words. A note that a lock cuts short names the lock, not a later note.
 void TestCollisionText()
 {
-    XSFLIB_CHECK(CollisionText(Collisions{1, 0}, "the DS") == "1 note cut short by a later note");
-    XSFLIB_CHECK(CollisionText(Collisions{0, 0, 1}, "the DS") == "1 note cut short where the game locks its channel");
-    XSFLIB_CHECK(CollisionText(Collisions{2, 1, 3}, "the DS") ==
-                 "2 notes cut short by later notes, 3 notes cut short where the game locks their channels and 1 note "
-                 "that the DS never plays");
+    SEQLIB_CHECK_EQ(CollisionText(Collisions{1, 0}, "the DS"), "1 note cut short by a later note");
+    SEQLIB_CHECK_EQ(CollisionText(Collisions{0, 0, 1}, "the DS"), "1 note cut short where the game locks its channel");
+    SEQLIB_CHECK_EQ(
+        CollisionText(Collisions{2, 1, 3}, "the DS"),
+        "2 notes cut short by later notes, 3 notes cut short where the game locks their channels and 1 note "
+        "that the DS never plays");
 }
 
 // In enhanced mixing on the DS, a place where Hokuto plays notes that the console cuts short or never plays says so,
@@ -97,14 +101,15 @@ void TestConsoleNotesLines()
     const std::vector<std::string> plain =
         MeasuredLines(comparison, "Hokuto's SoundFont 2 renderer", "", "", 28.9, false, false);
 
-    XSFLIB_CHECK(PlaceLine(span, "the DS") ==
-                 "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter. Hokuto plays notes there "
-                 "that the DS cuts short or never plays.");
-    XSFLIB_CHECK(PlaceLine(span) == "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter.");
+    SEQLIB_CHECK_EQ(PlaceLine(span, "the DS"),
+                    "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter. Hokuto plays notes there "
+                    "that the DS cuts short or never plays.");
+    SEQLIB_CHECK_EQ(PlaceLine(span), "May be audible from 0:26.5 to 0:28.5: the export is 1.4\u00a0dB quieter.");
     XSFLIB_CHECK(lines.size() == plain.size() + 1);
-    XSFLIB_CHECK(lines[1] ==
-                 "In enhanced mixing, Hokuto plays notes that the DS cuts short or never plays. The export follows the "
-                 "DS.");
+    SEQLIB_CHECK_EQ(
+        lines[1],
+        "In enhanced mixing, Hokuto plays notes that the DS cuts short or never plays. The export follows the "
+        "DS.");
 }
 
 } // namespace

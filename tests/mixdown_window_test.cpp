@@ -65,51 +65,51 @@ MixdownView ThreeSongs()
 void TestPreview()
 {
     MixdownView view = ThreeSongs();
-    SEQLIB_CHECK(MixdownPreview(view) == "BGM_CTR_MSET_NET.wav");
+    SEQLIB_CHECK_EQ(MixdownPreview(view), "BGM_CTR_MSET_NET.wav");
     view.setup.stems = true;
-    SEQLIB_CHECK(MixdownPreview(view) == "BGM_CTR_MSET_NET.wav, BGM_CTR_MSET_NET - Track 0.wav");
+    SEQLIB_CHECK_EQ(MixdownPreview(view), "BGM_CTR_MSET_NET.wav, BGM_CTR_MSET_NET - Track 0.wav");
     view.setup.stems = false;
 
     view.setup.naming.tokens = {NameToken::kText, NameToken::kNumber, NameToken::kSong};
-    SEQLIB_CHECK(MixdownPreview(view) == "001 - BGM_CTR_MSET_NET.wav");
+    SEQLIB_CHECK_EQ(MixdownPreview(view), "001 - BGM_CTR_MSET_NET.wav");
 
     view.setup.naming.text = "Menu";
     view.setup.naming.separator = "_";
     view.setup.mix = false;
     view.setup.stems = true;
-    SEQLIB_CHECK(MixdownPreview(view) == "Menu_001_BGM_CTR_MSET_NET_Track 0.wav");
+    SEQLIB_CHECK_EQ(MixdownPreview(view), "Menu_001_BGM_CTR_MSET_NET_Track 0.wav");
 
     view.setup.type = MixdownFileType::kMidiSfz;
     view.setup.naming.tokens = {NameToken::kProject};
-    SEQLIB_CHECK(MixdownPreview(view) == "mset.mid");
+    SEQLIB_CHECK_EQ(MixdownPreview(view), "mset.mid");
 }
 
 // The queue's Format and Channels columns, and the lengths in the list of songs.
 void TestTexts()
 {
     MixdownSetup setup;
-    SEQLIB_CHECK(MixdownFormatText(setup, 32728) == "Wave, 32.728 kHz, 16-bit");
+    SEQLIB_CHECK_EQ(MixdownFormatText(setup, 32728), "Wave, 32.728 kHz, 16-bit");
     setup.settings.form = {.rate = 48000, .format = SampleFormat::kPcm24, .normalise = true, .dither = true};
-    SEQLIB_CHECK(MixdownFormatText(setup, 32728) == "Wave, 48 kHz, 24-bit, normalised");
+    SEQLIB_CHECK_EQ(MixdownFormatText(setup, 32728), "Wave, 48 kHz, 24-bit, normalised");
     setup.settings.form = {.rate = 44100, .format = SampleFormat::kPcm16, .dither = true};
-    SEQLIB_CHECK(MixdownFormatText(setup, 32728) == "Wave, 44.1 kHz, 16-bit, dither");
+    SEQLIB_CHECK_EQ(MixdownFormatText(setup, 32728), "Wave, 44.1 kHz, 16-bit, dither");
 
-    SEQLIB_CHECK(MixdownChannelsText(setup) == "Mix");
+    SEQLIB_CHECK_EQ(MixdownChannelsText(setup), "Mix");
     setup.stems = true;
     setup.settings.stem_effects = StemEffects::kDry;
-    SEQLIB_CHECK(MixdownChannelsText(setup) == "Mix and Stems (Dry)");
+    SEQLIB_CHECK_EQ(MixdownChannelsText(setup), "Mix and Stems (Dry)");
     setup.mix = false;
     setup.settings.stem_effects = StemEffects::kStereoOut;
-    SEQLIB_CHECK(MixdownChannelsText(setup) == "Stems (Through Stereo Out)");
+    SEQLIB_CHECK_EQ(MixdownChannelsText(setup), "Stems (Through Stereo Out)");
 
     setup.type = MixdownFileType::kMidiSoundFont;
-    SEQLIB_CHECK(MixdownFormatText(setup, 32728) == "MIDI and SoundFont 2");
-    SEQLIB_CHECK(MixdownChannelsText(setup) == "All tracks");
+    SEQLIB_CHECK_EQ(MixdownFormatText(setup, 32728), "MIDI and SoundFont 2");
+    SEQLIB_CHECK_EQ(MixdownChannelsText(setup), "All tracks");
 
-    SEQLIB_CHECK(MixdownLengthText(151.44) == "2:31.4");
-    SEQLIB_CHECK(MixdownLengthText(610.0) == "10:10.0");
-    SEQLIB_CHECK(MixdownLengthText(59.96) == "1:00.0");
-    SEQLIB_CHECK(MixdownLengthText(-1.0) == "0:00.0");
+    SEQLIB_CHECK_EQ(MixdownLengthText(151.44), "2:31.4");
+    SEQLIB_CHECK_EQ(MixdownLengthText(610.0), "10:10.0");
+    SEQLIB_CHECK_EQ(MixdownLengthText(59.96), "1:00.0");
+    SEQLIB_CHECK_EQ(MixdownLengthText(-1.0), "0:00.0");
 
     // The progress counts the files once the export has counted them, and the songs before.
     MixdownJob job{.songs = {{.sound = 1}, {.sound = 2}}, .done = 1};

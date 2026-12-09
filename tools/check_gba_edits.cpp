@@ -80,6 +80,7 @@
 #include <vector>
 
 #include "agblib/agb/gba.h"
+#include "agblib/agb/layout.h"
 #include "agblib/agb/rom.h"
 #include "agblib/mp2k/commands.h"
 #include "agblib/mp2k/driver.h"
@@ -440,10 +441,10 @@ std::optional<Exported> ExportEdits(const File& file, const std::string& rom_nam
         {
             exported = hokuto::format::ExportArchive(current);
         }
-        catch (const std::invalid_argument& error)
+        catch (const agblib::agb::NoRoom& error)
         {
             const std::vector<uint32_t> moved = hokuto::format::MovedSongs(current);
-            if (moved.empty() || std::string(error.what()).find("32 MiB") == std::string::npos)
+            if (moved.empty() || error.Kind() != agblib::agb::RoomKind::kRom)
             {
                 throw;
             }

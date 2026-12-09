@@ -504,6 +504,18 @@ void DrawDialogHeading(ImDrawList* draw, const char* text)
     ImGui::Dummy(CapsSize(text));
 }
 
+float ButtonsWidth(std::initializer_list<const char*> labels)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float width = 0.0f;
+    for (const char* label : labels)
+    {
+        width += ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f;
+    }
+
+    return width + style.ItemSpacing.x * static_cast<float>(std::max<std::size_t>(labels.size(), 1) - 1);
+}
+
 void SettingLabel(const char* label)
 {
     ImGui::TableNextRow();
@@ -805,8 +817,9 @@ bool FilteredCombo(const char* id, const std::vector<std::string>& items, int& c
 {
     const bool listed = chosen >= 0 && static_cast<std::size_t>(chosen) < items.size();
     ImGui::SetNextItemWidth(width);
-    const std::string preview =
-        ComboPreview(listed ? items[static_cast<std::size_t>(chosen)] : none != nullptr ? none : "");
+    const std::string preview = ComboPreview(listed            ? items[static_cast<std::size_t>(chosen)]
+                                             : none != nullptr ? none
+                                                               : "");
     if (!ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLargest))
     {
         return false;

@@ -168,8 +168,8 @@ void TestViewLaterTracks()
     old.view->soloed.reset();
     XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, view.first(73))) == old);
 
-    XSFLIB_CHECK(Patched(binary, 8, 139, 0x80) ==
-                 "The file is damaged: the view mutes or solos track 255, and tracks run from 0 to 254.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 139, 0x80),
+                    "The file is damaged: the view mutes or solos track 255, and tracks run from 0 to 254.");
     XSFLIB_CHECK(TextError("hok 2.1\nengine switch\nview sound 0\nview zoom 1 1\nview key_zoom 1 1\nview position 0\n"
                            "view cycle 0 1 off\nview scroll 0 0\nview key_scroll 0 127\nview mute 3 255\n")
                      .starts_with("Line 10: a track's number has to be a whole number from 0 to 254, not 255"));
@@ -259,14 +259,14 @@ void TestViewDamagedChunk()
     // the sign bit in its last byte. The form skips the bytes after the fields of version 2.1. A view of version 2.0
     // ends with the window in front, and its tracks run up to 31. A chunk without the window puts the List Editor in
     // front.
-    XSFLIB_CHECK(Patched(binary, 8, 16, 2) == "The file is damaged: the view's cycle is neither on nor off.");
-    XSFLIB_CHECK(Patched(binary, 8, 17, 32) ==
-                 "The file is damaged: the view names track 32, and tracks run from 0 to 31.");
-    XSFLIB_CHECK(Patched(binary, 8, 27, 0xC2) == "The file is damaged: the view has a size of 0 or less.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 16, 2), "The file is damaged: the view's cycle is neither on nor off.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 17, 32),
+                    "The file is damaged: the view names track 32, and tracks run from 0 to 31.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 27, 0xC2), "The file is damaged: the view has a size of 0 or less.");
     XSFLIB_CHECK(Patched(binary, 8, 65, 0xFF).starts_with("The file contains a lane for a command ("));
-    XSFLIB_CHECK(Patched(binary, 8, 72, 3) ==
-                 "The file contains a window in front of the editors (3) that this version of "
-                 "Hokuto doesn't support. A later version of Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, 8, 72, 3),
+                    "The file contains a window in front of the editors (3) that this version of "
+                    "Hokuto doesn't support. A later version of Hokuto saved it.");
     std::vector<uint8_t> later(view.begin(), view.end());
     later.insert(later.end(), {9, 9, 9});
     XSFLIB_CHECK(format::Read(WithChunkBytes(binary, 8, later)) == file);
@@ -452,12 +452,12 @@ void TestTagsDamagedChunk()
     const std::size_t second_sound = fixture.second_sound;
 
     // The binary form refuses a key twice, a key with a capital, a value of no bytes and a sound's tags twice.
-    XSFLIB_CHECK(Patched(binary, 7, last_key + 3, '8') == "The file is damaged: tag zz_8 comes twice.");
-    XSFLIB_CHECK(Patched(binary, 7, last_key + 3, 'Z') ==
-                 "The file is damaged: tag zz_Z has a key other than 1 to 64 lower-case letters, digits and "
-                 "underscores from a letter on.");
-    XSFLIB_CHECK(Patched(binary, 7, last_value, 0) == "The file is damaged: tag zz_9 has no value.");
-    XSFLIB_CHECK(Patched(binary, 7, second_sound, 0) == "The file is damaged: sound 0's tags come twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, last_key + 3, '8'), "The file is damaged: tag zz_8 comes twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, last_key + 3, 'Z'),
+                    "The file is damaged: tag zz_Z has a key other than 1 to 64 lower-case letters, digits and "
+                    "underscores from a letter on.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, last_value, 0), "The file is damaged: tag zz_9 has no value.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, second_sound, 0), "The file is damaged: sound 0's tags come twice.");
 }
 
 // The forms refuse to write tags that a reader refuses, and write no TAGS chunk for a file without tags.
@@ -473,8 +473,8 @@ void TestTagsNotWritten()
     valueless.sound_tags[0]["title"].clear();
     File capital = file;
     capital.tags.emplace("Title", "x");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(valueless); }) ==
-                 "sound 0's tag title has no value");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(valueless); }),
+                    "sound 0's tag title has no value");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(valueless); }));
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::Write(capital); }));
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(capital); }));
@@ -607,12 +607,12 @@ void TestLengthsRefused()
 
     // The binary form refuses a flag that this version doesn't define, a loop's ticks without loops, and a sound's
     // lengths twice.
-    XSFLIB_CHECK(Patched(binary, 7, 8, 6) ==
-                 "The file contains sound lengths with a flag that this version of Hokuto "
-                 "doesn't support. A later version of Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, 7, 9, 0) ==
-                 "The file is damaged: sound 0's lengths have loop ticks but a loop count of 0.");
-    XSFLIB_CHECK(Patched(binary, 7, 28, 0) == "The file is damaged: sound 0's lengths come twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 8, 6),
+                    "The file contains sound lengths with a flag that this version of Hokuto "
+                    "doesn't support. A later version of Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 9, 0),
+                    "The file is damaged: sound 0's lengths have loop ticks but a loop count of 0.");
+    SEQLIB_CHECK_EQ(Patched(binary, 7, 28, 0), "The file is damaged: sound 0's lengths come twice.");
 }
 
 // The forms refuse to write a backward loop, and write no LNTH chunk for a file without lengths.
@@ -625,8 +625,8 @@ void TestLengthsNotWritten()
     // Neither form writes a loop that ends before it starts. A file without lengths has no LNTH chunk.
     File backward = file;
     backward.lengths[0].loop = format::LoopTicks{1632, 96};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(backward); }) ==
-                 "sound 0's lengths have a loop whose end at tick 96 isn't after its start at tick 1632");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(backward); }),
+                    "sound 0's lengths have a loop whose end at tick 96 isn't after its start at tick 1632");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(backward); }));
     XSFLIB_CHECK(ChunkIds(format::Write(WithScenes())).size() == kIds.size() - 1);
 }

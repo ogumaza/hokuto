@@ -352,7 +352,7 @@ void TestDseToConsoles()
     {
         const hokuto::edit::OtherConsoleSong sent = hokuto::edit::ForOtherConsole(file, 0, to);
         XSFLIB_CHECK(FlavorOf(*sent.file.native) == to);
-        XSFLIB_CHECK(sent.file.native->tables->sounds.at(0).name == "SEQ_bgm0001");
+        SEQLIB_CHECK_EQ(sent.file.native->tables->sounds.at(0).name, "SEQ_bgm0001");
         CheckDseNotes(TimedNotes(song::ReadSequence(*ArchiveOf(sent.file), 0)));
     }
     const hokuto::edit::OtherConsoleSong wii = hokuto::edit::ForWii(file, 0);
@@ -364,10 +364,11 @@ void TestDseToConsoles()
     const hokuto::edit::OtherConsoleSong ds = hokuto::edit::ForDs(file, 0);
     XSFLIB_CHECK(ds.file.native->engine == format::Engine::kDs);
     CheckDseNotes(TimedNotes(song::ReadSequence(*song::LoadDsArchive(format::ExportArchive(ds.file)), 0)));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(file, 99); }) ==
-                 "The image has no DSE sound 99.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForOtherConsole(file, 99, sar::Flavor::kCafe); }) ==
-                 "The image has no DSE sound 99.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(file, 99); }),
+                    "The image has no DSE sound 99.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForOtherConsole(file, 99, sar::Flavor::kCafe); }),
+        "The image has no DSE sound 99.");
 }
 
 // A split of DSE comes to the Wii U at the level at which DSE plays it. The fixture's song plays program 0, whose one

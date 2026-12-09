@@ -3,6 +3,7 @@
 // The sections of the text form other than the sequences: the tables, the native archive, effects, scenes, tags,
 // views and timelines.
 
+#include "format/messages.h"
 #include "format/text_parts.h"
 
 namespace hokuto::format::text_parts
@@ -296,7 +297,7 @@ void WriteNative(TextOut& out, const NativeArchive& native, const std::vector<st
     {
         if (native.engine != Engine::kGba && !native.driver)
         {
-            throw std::invalid_argument("only a GBA ROM's songs can go into filler runs");
+            throw std::invalid_argument(kFillerOnGbaOnly);
         }
 
         out.Line(1, "filler");
@@ -306,7 +307,7 @@ void WriteNative(TextOut& out, const NativeArchive& native, const std::vector<st
     {
         if (native.engine != Engine::kGba || native.gba_note_arguments != 2)
         {
-            throw std::invalid_argument("only a GBA ROM with MusicPlayer2000 holds notes of 2 argument bytes");
+            throw std::invalid_argument(kTwoByteNotesOnGba);
         }
 
         out.Line(1, "note_arguments 2");
@@ -316,7 +317,7 @@ void WriteNative(TextOut& out, const NativeArchive& native, const std::vector<st
     {
         if (native.engine != Engine::kWii)
         {
-            throw std::invalid_argument("a build of the Wii's sound library belongs to an archive of the Wii");
+            throw std::invalid_argument(kWiiBuildOnly);
         }
 
         out.Line(1, "build " + std::to_string(native.wii_build->date) +
@@ -362,7 +363,7 @@ std::string EffectText(std::size_t bus, const Effect& effect)
 {
     if (const std::optional<std::string> problem = EffectProblem(effect))
     {
-        throw std::invalid_argument("an effect on aux bus " + BusName(bus) + " " + *problem);
+        throw std::invalid_argument(BusEffectProblem(BusName(bus), *problem));
     }
 
     std::string text = "effect " + BusName(bus) + " " + std::string(NameOf(effect.kind));

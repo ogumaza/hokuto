@@ -23,6 +23,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -67,7 +68,6 @@ public:
         static const DriverFacts facts{
             .engine = Engine::kBrownie,
             .title = FactsOf(Engine::kBrownie).title,
-            .engine_name = "Brownie Brown's",
             .most_revision = static_cast<uint8_t>(agblib::brownie::Revision::kMagicalVacation),
             .two_byte_fields = false,
             .key_holds_byte = false,
@@ -92,9 +92,7 @@ public:
         std::string error;
         if (!agblib::brownie::DetectDriver(read, {}, info, error))
         {
-            throw xsflib::FormatError(error.empty()
-                                          ? "the ROM shows no sign of Brownie Brown's driver"
-                                          : "Hokuto can't read the tables of Brownie Brown's driver: " + error);
+            throw xsflib::FormatError(DetectionFailure(Engine::kBrownie, error));
         }
 
         agblib::brownie::Layout layout = agblib::brownie::Cut(read, info);

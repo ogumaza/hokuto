@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -25,19 +26,23 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
 #include "ntdlib/sound_build.h"
+#include "xsflib/text.h"
 
 #include "app/item_views.h"
 #include "app/item_views_parts.h"
 #include "app/key_edits.h"
+#include "app/messages.h"
 #include "edit/banks.h"
 #include "edit/files.h"
 #include "edit/groups.h"
+#include "edit/messages.h"
 #include "edit/streams.h"
 #include "edit/timelines.h"
 #include "edit/waves.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "format/kinds.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/items.h"
 #include "song/streams.h"
@@ -53,23 +58,20 @@ using edit::Region;
 using item_views_parts::kHighest;
 using item_views_parts::ListOf;
 
-// A count of things as a sentence gives it, such as "1 bank" or "3 banks".
-std::string CountOf(std::size_t count, const std::string& thing)
+// The line of the other items that an edit also reaches: `others`, each a `one` and together `many`, or `none` without
+// any.
+std::string OthersLine(const std::vector<std::string>& others, std::string_view one, std::string_view many,
+                       const char* none)
 {
-    return std::to_string(count) + " " + thing + (count == 1 ? "" : "s");
-}
-
-// The line of the other items that an edit also reaches: `others`, each a `noun`, or `none` without any.
-std::string OthersLine(const std::vector<std::string>& others, const std::string& noun, const char* none)
-{
-    return others.empty() ? std::string(none)
-                          : "Edits also affect " + CountOf(others.size(), noun) + ": " + ListOf(others) + ".";
+    return others.empty()
+               ? std::string(none)
+               : "Edits also affect " + xsflib::Counted(others.size(), one, many) + ": " + ListOf(others) + ".";
 }
 
 // A size in bytes as a sentence gives it, such as "1 byte" or "12,345 bytes".
 std::string BytesText(uint64_t bytes)
 {
-    return Grouped(bytes) + (bytes == 1 ? " byte" : " bytes");
+    return Grouped(bytes) + " " + xsflib::Plural(bytes, "byte", "bytes");
 }
 
 // The size of the file `file_id` of `archive` as a sentence about `what` gives it, or nothing where the archive holds
@@ -205,12 +207,12 @@ std::string WaveReach(const std::vector<std::string>& banks, const std::vector<s
     std::string players;
     if (!banks.empty())
     {
-        players = CountOf(banks.size(), "bank") + " (" + ListOf(banks) + ")";
+        players = xsflib::Counted(banks.size(), "bank", "banks") + " (" + ListOf(banks) + ")";
     }
     if (!sounds.empty())
     {
-        players +=
-            (players.empty() ? "" : " and ") + CountOf(sounds.size(), "wave sound") + " (" + ListOf(sounds) + ")";
+        players += (players.empty() ? "" : " and ") + xsflib::Counted(sounds.size(), "wave sound", "wave sounds") +
+                   " (" + ListOf(sounds) + ")";
     }
 
     return "Edits affect " + players + ".";
@@ -301,7 +303,7 @@ AddedInstrument WithAddedInstrument(sar::BankFile bank, uint32_t from, bool wii)
     const std::optional<uint32_t> free = FreeProgram(bank, from);
     if (!free)
     {
-        throw std::invalid_argument("The bank has no free program after the selected one.");
+        throw std::invalid_argument(kNoFreeProgramAfter);
     }
     if (wii && bank.waves.empty())
     {
@@ -335,13 +337,16 @@ DroppedWaves WithDroppedWaves(sar::BankFile bank, const BankDrop& drop, const st
             const std::optional<uint32_t> free = FreeProgram(bank, program);
             if (!free)
             {
-                throw std::invalid_argument("The bank has no free program for another instrument.");
+                throw std::invalid_argument(edit::kNoFreeProgramLeft);
             }
             bank = edit::WithNewInstrument(std::move(bank), *free, wave);
             programs.push_back(*free);
             program = *free + 1;
         }
-        return {std::move(bank), waves.size() == 1 ? "Add Instrument" : "Add Instruments", std::move(programs), {0, 0}};
+        return {std::move(bank),
+                xsflib::Plural(waves.size(), "Add Instrument", "Add Instruments"),
+                std::move(programs),
+                {0, 0}};
     }
 
     // One wave on a region gives the region the wave.
@@ -385,7 +390,7 @@ DroppedWaves WithDroppedWaves(sar::BankFile bank, const BankDrop& drop, const st
     }
 
     return {edit::WithRegions(std::move(bank), *drop.program, std::move(regions)),
-            waves.size() == 1 ? "Add Region" : "Add Regions",
+            xsflib::Plural(waves.size(), "Add Region", "Add Regions"),
             {*drop.program},
             {drop.key, 0}};
 }
@@ -510,8 +515,8 @@ WaveView MakeStreamView(const format::File& file, const sar::SoundArchive& archi
     {
         const sar::StreamTrackInfo& track_info = info.tracks[track];
         const bool starts = ((info.valid_tracks >> track) & 1U) != 0;
-        view.tracks.push_back("Track " + std::to_string(track + 1) + ": " + ChannelsOf(track_info.channels) +
-                              ", volume " + std::to_string(track_info.volume) + ", pan " + PanName(track_info.pan) +
+        view.tracks.push_back(format::TrackName(track + 1) + ": " + ChannelsOf(track_info.channels) + ", volume " +
+                              std::to_string(track_info.volume) + ", pan " + PanName(track_info.pan) +
                               (starts ? "" : " (off at start)"));
     }
     view.regions = "None";
@@ -522,7 +527,8 @@ WaveView MakeStreamView(const format::File& file, const sar::SoundArchive& archi
     {
         others.push_back(archive.Sounds()[other].name);
     }
-    view.reach = OthersLine(others, "other stream sound", "No other stream sound uses this stream.");
+    view.reach =
+        OthersLine(others, "other stream sound", "other stream sounds", "No other stream sound uses this stream.");
     view.sizes.push_back("Stream file: " + BytesText(changes.size));
 
     return view;
@@ -553,8 +559,8 @@ std::vector<std::string> WiiStreamTrackLines(const format::File& file, const rsa
         {
             const rsar::StreamFile::Track& track_info = stream.tracks[track];
             const bool plays = played && track < played->size() && (*played)[track].active;
-            tracks.push_back("Track " + std::to_string(track + 1) + ": " + ChannelsOf(track_info.channels) +
-                             ", volume " + std::to_string(track_info.volume) + ", pan " + PanName(track_info.pan) +
+            tracks.push_back(format::TrackName(track + 1) + ": " + ChannelsOf(track_info.channels) + ", volume " +
+                             std::to_string(track_info.volume) + ", pan " + PanName(track_info.pan) +
                              (plays ? "" : " (not used by this sound)"));
         }
         if (!played)
@@ -579,7 +585,7 @@ std::string OtherStreamSounds(const rsar::SoundArchive& archive, uint32_t sound,
         }
     }
 
-    return OthersLine(others, "other stream sound", "No other stream sound uses this stream.");
+    return OthersLine(others, "other stream sound", "other stream sounds", "No other stream sound uses this stream.");
 }
 
 } // namespace
@@ -601,7 +607,7 @@ WaveView MakeStreamView(const format::File& file, const rsar::SoundArchive& arch
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't read the stream for " + name + ". " + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the stream for " + name, error.what()));
     }
 
     // The stream's values, and its samples.
@@ -737,7 +743,7 @@ std::optional<WaveSoundView> MakeWaveSoundView(const format::File& file, const r
             others.push_back(candidate.name);
         }
     }
-    view.reach = OthersLine(others, "other sound", "No other sound uses this wave sound.");
+    view.reach = OthersLine(others, "other sound", "other sounds", "No other sound uses this wave sound.");
     WiiSizeLines(archive, info.file_id, "Wave sound file", view.sizes);
 
     return view;
@@ -775,7 +781,7 @@ std::optional<WaveSoundView> MakeWaveSoundView(const sar::SoundArchive& archive,
             others.push_back(candidate.name);
         }
     }
-    view.reach = OthersLine(others, "other sound", "No other sound uses this wave sound.");
+    view.reach = OthersLine(others, "other sound", "other sounds", "No other sound uses this wave sound.");
     if (const std::optional<std::string> size = SizeLine(archive, info.file_id, "Wave sound file"))
     {
         view.sizes.push_back(*size);

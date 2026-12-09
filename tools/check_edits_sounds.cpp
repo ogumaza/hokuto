@@ -4,6 +4,7 @@
 // the notes before the edits and their plans, and the differences that count apart.
 
 #include "check_edits.h"
+#include "edit/note_blocks.h"
 
 namespace hokuto::tools::edits
 {
@@ -285,6 +286,10 @@ std::vector<Played> WrongNotes(EditsRun& run, uint32_t sound, uint32_t sequence,
         {
             return std::get<0>(other) == std::get<0>(note) && std::get<1>(other) == std::get<1>(note);
         };
+        const auto same_key_here = [&note, &same_tick](const Played& other)
+        {
+            return same_tick(other) && std::get<2>(other) == std::get<2>(note);
+        };
         const auto another_here = [&note, &same_tick](const Played& other)
         {
             return other != note && same_tick(other);
@@ -331,8 +336,14 @@ std::vector<Played> WrongNotes(EditsRun& run, uint32_t sound, uint32_t sequence,
         {
             ++totals.joined;
         }
-        else if (hokuto::edit::KonamiOf(comparison.console) && NamedByTrackBefore(read, note))
+        else if (hokuto::edit::KonamiOf(comparison.console) &&
+                 (NamedByTrackBefore(read, note) || (NamedByTrackBefore(*run.before[sound], note) &&
+                                                     std::ranges::any_of(comparison.actual, same_key_here))))
         {
+            // A key that an edit writes in the frame makes the note name the volume command of its track
+            // (edit::KeepKonamiVolumeStarts). The note counts as started again where a read names a note at its tick
+            // and key by a command of the track before: the read after the edits, or the read before them where a
+            // note of that key plays at that tick after the edits.
             ++totals.started_again;
         }
         else if (OffCentrePsgNote(read, note, comparison.console) ||
@@ -510,6 +521,110 @@ void ReportSound(const EditsRun& run, uint32_t sound, uint32_t sequence, const S
     }
 }
 
+// Whether the note `before` of the read before the edits sounds up to the end of its block in `code`, the commands
+// before the edits: a jump, a call, a loop point or the track's end. No command of the note's block ends it, and the
+// block's end stays where it is after a move (edit::note_detail::BlockTicks).
+bool RunsToBlockEnd(const hokuto::edit::note_detail::Code& code, const Comparison& comparison, const Played& before)
+{
+    const auto command = comparison.commands_before.find(before);
+    if (command == comparison.commands_before.end())
+    {
+        return false;
+    }
+
+    const uint32_t item = hokuto::edit::note_detail::ItemAt(code, command->second);
+    const std::size_t block = hokuto::edit::note_detail::BlockOf(code, item);
+    const std::vector<uint32_t> ticks = hokuto::edit::note_detail::BlockTicks(code, block);
+    const int64_t block_end = int64_t{std::get<1>(before)} - ticks[item - code.starts[block]] + ticks.back();
+    return int64_t{std::get<1>(before)} + std::get<3>(before) >= block_end;
+}
+
+// On Konami's driver, a moved note keeps its length: the commands that end it move with it (edit::EditNotes). The notes
+// of `comparison.moves` that `read`, the sound after the edits, plays shorter and otherwise as planned, where no note
+// of the track starts at the new end and the end isn't the end of the read or of its loop. A command that makes no
+// sound then ends the note early. A note that sounded up to the end of its block before the edits doesn't count: that
+// end stays where it is, and cuts the moved note (RunsToBlockEnd). Nor does a note that a PSG note command joined
+// before the edits (PsgPitchMoves): that command is the next start of the moved note, and stays where it is. Those
+// notes count in `joined`.
+struct CutMoved
+{
+    std::vector<Played> cut;
+    std::size_t joined = 0;
+};
+
+CutMoved CutMoves(const EditsRun& run, uint32_t sound, uint32_t sequence, const Comparison& comparison,
+                  const Sequence& read)
+{
+    CutMoved moved;
+    if (!hokuto::edit::KonamiOf(comparison.console))
+    {
+        return moved;
+    }
+
+    std::optional<hokuto::edit::note_detail::Code> code;
+    std::optional<std::set<std::pair<int, uint32_t>>> pitch_moves;
+    const auto joined_before = [&](const Played& before)
+    {
+        if (!pitch_moves)
+        {
+            pitch_moves = PsgPitchMoves(*run.playing.Konami(), sound, run.before[sound]->length);
+        }
+        return std::ranges::any_of(*pitch_moves,
+                                   [&before](const std::pair<int, uint32_t>& move)
+                                   {
+                                       return move.first == std::get<0>(before) && std::get<1>(before) < move.second &&
+                                              move.second < std::get<1>(before) + std::get<3>(before);
+                                   });
+    };
+    for (const Played& note : comparison.missing)
+    {
+        if (!comparison.moves.contains(note))
+        {
+            continue;
+        }
+
+        const auto shorter = [&note](const Played& other)
+        {
+            return WithoutLength(other) == WithoutLength(note) && std::get<3>(other) < std::get<3>(note);
+        };
+        const auto played = std::ranges::find_if(comparison.extra, shorter);
+        if (played == comparison.extra.end())
+        {
+            continue;
+        }
+
+        const uint32_t end = std::get<1>(*played) + std::get<3>(*played);
+        const auto track = std::ranges::find(read.tracks, std::get<0>(note), &hokuto::song::Track::number);
+        const auto starts_there = [end](const Note& other)
+        {
+            return other.start == end;
+        };
+        if (end == read.length || (read.loop && end == read.loop->end) ||
+            (track != read.tracks.end() && std::ranges::any_of(track->notes, starts_there)))
+        {
+            continue;
+        }
+
+        if (!code)
+        {
+            code = hokuto::edit::note_detail::Examine(run.file, sequence);
+        }
+        const Played& before = comparison.origins.at(note);
+        if (RunsToBlockEnd(*code, comparison, before))
+        {
+            continue;
+        }
+        if (joined_before(before))
+        {
+            ++moved.joined;
+            continue;
+        }
+        moved.cut.push_back(note);
+    }
+
+    return moved;
+}
+
 } // namespace
 
 void CheckSoundAgain(EditsRun& run, uint32_t sound, uint32_t sequence, Totals& totals)
@@ -538,8 +653,12 @@ void CheckSoundAgain(EditsRun& run, uint32_t sound, uint32_t sequence, Totals& t
     {
         CountQuintetDrumsApart(wrong, unexpected, totals);
     }
+    const auto [cut, joined] = CutMoves(run, sound, sequence, comparison, *read);
+    totals.cut_moves += cut.size();
+    totals.joined_moves += joined;
+    wrong.insert(wrong.end(), cut.begin(), cut.end());
     totals.other_lengths +=
-        comparison.missing.size() - Unmatched(comparison.missing, comparison.extra, WithoutLength).size();
+        comparison.missing.size() - Unmatched(comparison.missing, comparison.extra, WithoutLength).size() - cut.size();
     totals.other_velocities +=
         comparison.missing.size() - Unmatched(comparison.missing, comparison.extra, WithoutVelocity).size();
     totals.other_passes += other_pass ? 1 : 0;

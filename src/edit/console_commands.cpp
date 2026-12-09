@@ -27,6 +27,7 @@
 #include "ntdlib/sound_build.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/other_console.h"
 #include "edit/other_console_parts.h"
 #include "edit/variables.h"
@@ -105,8 +106,8 @@ std::optional<std::string> SkippedWarning(const std::map<std::string, std::size_
 
     const bool one = total == 1;
     const std::string commands = std::to_string(total) + (one ? " command" : " commands");
-    std::string warning = left_out ? "The new file leaves out " + commands + ": "
-                                   : commands + (one ? " stays in the file: " : " stay in the file: ");
+    std::string warning =
+        left_out ? kLeavesOut + commands + ": " : commands + (one ? " stays in the file: " : " stay in the file: ");
     warning += ListOf(kinds) + ".";
     if (to.engine == format::Engine::kDs)
     {
@@ -122,11 +123,11 @@ std::optional<std::string> SkippedWarning(const std::map<std::string, std::size_
     }
     if (FlavorOf(to) == sar::Flavor::kCtr)
     {
-        return warning + (one ? " The 3DS skips it." : " The 3DS skips them.");
+        return warning + kCtrSkips + (one ? "it." : "them.");
     }
 
-    return warning + (one ? " The 3DS skipped it. The " : " The 3DS skipped them. The ") +
-           song::ConsoleName(FlavorOf(to)) + (left_out ? " would run " : " runs ") + (one ? "it." : "them.");
+    return warning + kCtrSkipped + (one ? "it. The " : "them. The ") + song::ConsoleName(FlavorOf(to)) +
+           (left_out ? " would run " : " runs ") + (one ? "it." : "them.");
 }
 
 // The commands of `sequence` that play otherwise on console `to` than on console `from` (PlaysOtherwise), by what they
@@ -228,20 +229,17 @@ std::string CtrTimesWarning(std::size_t times, sar::Flavor to, bool lost)
     const std::string console = song::ConsoleName(to);
     if (lost)
     {
-        return "The 3DS applies volume2 and main volume changes at once, without a ramp. " +
+        return kCtrNoRamp + std::string(" ") +
                (one ? "The ramp time of 1 such change is dropped. The " + console + " applies it at once too."
                     : "The ramp times of " + count + " such changes are dropped. The " + console +
                           " applies them at once too.");
     }
 
-    return "The 3DS applies volume2 and main volume changes at once, without a ramp. " +
-           (one ? "1 such change keeps its ramp time because the commands in the file must stay at their "
-                  "offsets. The " +
-                      console + " ramps it over that time."
-                : count +
-                      " such changes keep their ramp times because the commands in the file must stay at their "
-                      "offsets. The " +
-                      console + " ramps them over those times.");
+    return kCtrNoRamp + std::string(" ") +
+           (one ? "1 such change keeps its ramp time" + std::string(kRampsKept) + " The " + console +
+                      " ramps it over that time."
+                : count + " such changes keep their ramp times" + kRampsKept + " The " + console +
+                      " ramps them over those times.");
 }
 
 // Whether the console of `to` reads each command of `sequence` with the length that the console of `from` reads. The
@@ -439,8 +437,8 @@ std::string GlobalsWarning(std::span<const int> globals, bool to_wii)
     }
 
     const bool one = globals.size() == 1;
-    return "The sound reads global " + std::string(one ? "variable " : "variables ") + ListOf(numbers) +
-           " before setting " + (one ? "it" : "them") +
+    return kGlobalsRead + std::string(one ? "variable " : "variables ") + ListOf(numbers) + " before setting " +
+           (one ? "it" : "them") +
            ". NW4R SND starts global variables at 0. Later consoles start them at -1. New commands at the start of "
            "the sound set " +
            (one ? "it" : "each one") + (to_wii ? " to -1 if it is 0." : " to 0 if it is -1.");
@@ -585,7 +583,7 @@ void AddTimeWarnings(const WiiCommands& commands, std::vector<std::string>& warn
     {
         const bool one = commands.times == 1;
         warnings.push_back(
-            "NW4R SND applies volume2, main volume and pitch bend changes at once, without a ramp. " +
+            kWiiNoRamp + std::string(" ") +
             (one ? std::string("The ramp time of 1 such change is dropped.")
                  : "The ramp times of " + std::to_string(commands.times) + " such changes are dropped."));
     }
@@ -607,9 +605,8 @@ CommandsForWii WiiCommandsOf(const ntdlib::commands::Sequence& sequence, sar::Fl
 {
     if (Fixed(sequence))
     {
-        throw std::invalid_argument(
-            "The commands in the sequence file must stay at their offsets. Hokuto can't put such a sequence into a "
-            "Wii archive yet.");
+        throw std::invalid_argument(kFixedOffsets +
+                                    std::string(" Hokuto can't put such a sequence into a Wii archive yet."));
     }
 
     // The commands that the build skips stay out. The others go in as NW4R SND reads them (AsWii), without the

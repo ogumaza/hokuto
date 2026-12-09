@@ -19,12 +19,15 @@
 #include <vector>
 
 #include "ntdlib/commands/sequence.h"
+#include "xsflib/text.h"
 
 #include "app/key_edits.h"
 #include "app/theme.h"
 #include "app/time_text.h"
 #include "app/views.h"
 #include "app/widgets.h"
+#include "edit/messages.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/driver.h"
 
@@ -174,8 +177,7 @@ float DrawSubroutineTools(const ListTrack& track, ListEditorState& state, ImDraw
     const auto run_name = [&track](const ListCall& run)
     {
         const double quarters = static_cast<double>(run.tick) / std::max(track.ticks_per_quarter, 1);
-        return "Track " + std::to_string(run.track) + " at " +
-               WithoutFigureSpaces(PositionText(quarters, kBeatsPerBar));
+        return format::TrackName(run.track) + " at " + WithoutFigureSpaces(PositionText(quarters, kBeatsPerBar));
     };
 
     x = ToolbarCaps(draw, x + size.x + Px(20.0f), origin.y, "CALL");
@@ -207,12 +209,12 @@ float DrawTrackCombo(const ListTrack& track, ListEditorState& state, ImDrawList*
     float x = ToolbarCaps(draw, origin.x + Px(14.0f), origin.y, "TRACK");
     PlaceInToolbar(x, origin.y, ImGui::GetFrameHeight());
     ImGui::SetNextItemWidth(Px(110.0f));
-    const std::string shown = "Track " + std::to_string(track.number);
+    const std::string shown = format::TrackName(track.number);
     if (ImGui::BeginCombo("##track", shown.c_str()))
     {
         for (const int number : track.tracks)
         {
-            const std::string name = "Track " + std::to_string(number);
+            const std::string name = format::TrackName(number);
             if (ImGui::Selectable(name.c_str(), number == track.number) && number != track.number)
             {
                 state.chosen_track = number;
@@ -272,7 +274,7 @@ void DrawCommandCount(const ListTrack& track, ImDrawList* draw, ImVec2 origin, f
     {
         commands += IsLabel(row) ? 0 : 1;
     }
-    std::string count = commands == 1 ? "1 command" : std::to_string(commands) + " commands";
+    std::string count = xsflib::Counted(commands, "command", "commands");
     if (track.subroutine)
     {
         count = CallsText(*track.subroutine) + ", " + count;
@@ -585,12 +587,11 @@ std::optional<std::string> SubroutinesRefused(const ListTrack& track)
 {
     if (track.console.driver != nullptr)
     {
-        return "Hokuto doesn't support editing calls or subroutines in songs of " +
-               std::string(track.console.driver->Title()) + ".";
+        return edit::kNoSubroutineEdits + std::string(track.console.driver->Title()) + ".";
     }
     if (track.console.engine == format::Engine::kDse)
     {
-        return "DSE tracks have no calls or subroutines.";
+        return edit::kDseNoSubroutines;
     }
 
     return std::nullopt;

@@ -40,6 +40,7 @@
 #include "song/archive.h"
 #include "song/ds.h"
 #include "song/gba.h"
+#include "song/messages.h"
 #include "song/sequence_parts.h"
 #include "song/starts.h"
 
@@ -57,6 +58,7 @@ using sequence_parts::AddUnstarted;
 using sequence_parts::ClipToLoop;
 using sequence_parts::FileCommands;
 using sequence_parts::GameChanges;
+using sequence_parts::OutsideReason;
 using sequence_parts::ProgramPreset;
 using sequence_parts::ReadReason;
 using sequence_parts::ReadTrack;
@@ -262,7 +264,7 @@ void AddFileLabels(Sequence& sequence, const sar::SoundArchive& archive, const s
 
         if (const std::optional<FileCommands> commands = DecodeFile(file, entries, GrammarOf(flavor)))
         {
-            SetCallsAndVariables(sequence, *commands, entries, info.start_offset, -1);
+            SetCallsAndVariables(sequence, *commands, entries, info.start_offset);
         }
     }
     catch (const xsflib::FormatError&)
@@ -303,7 +305,7 @@ void AddWiiFileLabels(Sequence& sequence, const ntdlib::rsar::SoundArchive& arch
         const nwsnd::Grammar grammar = nwsnd::GrammarOf<nwsnd::RevolutionPolicy>(wii_build);
         if (const std::optional<FileCommands> commands = DecodeCommands(parsed.data, labels, entries, grammar))
         {
-            SetCallsAndVariables(sequence, *commands, entries, info.start_offset, 0);
+            SetCallsAndVariables(sequence, *commands, entries, info.start_offset);
         }
     }
     catch (const xsflib::FormatError&)
@@ -349,7 +351,7 @@ Sequence ReadSequence(const sar::SoundArchive& archive, uint32_t sound, const St
 {
     if (sound >= archive.Sounds().size() || archive.Sounds()[sound].type != sar::SoundType::kSequence)
     {
-        throw std::runtime_error("The archive has no sequence sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoSequenceSound(sound));
     }
 
     // The performer sets the variables before the sequence starts, and makes the changes at the starts of their frames.
@@ -393,6 +395,10 @@ Sequence ReadSequence(const sar::SoundArchive& archive, uint32_t sound, const St
 
         return sequence;
     }
+    catch (const export_::SequenceOutsideArchive& error)
+    {
+        throw std::runtime_error("Can't read " + info.name + ". " + OutsideReason(error));
+    }
     catch (const xsflib::FormatError& error)
     {
         throw std::runtime_error("Can't read " + info.name + ". " + ReadReason(error.what()));
@@ -404,7 +410,7 @@ Sequence ReadSequence(const ntdlib::rsar::SoundArchive& archive, uint32_t sound,
 {
     if (sound >= archive.Sounds().size() || archive.Sounds()[sound].type != ntdlib::rsar::SoundType::kSequence)
     {
-        throw std::runtime_error("The archive has no sequence sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoSequenceSound(sound));
     }
 
     // The performer sets the variables before the sequence starts, and makes the changes at the starts of their frames.
@@ -444,6 +450,10 @@ Sequence ReadSequence(const ntdlib::rsar::SoundArchive& archive, uint32_t sound,
 
         return sequence;
     }
+    catch (const export_::SequenceOutsideArchive& error)
+    {
+        throw std::runtime_error("Can't read " + info.name + ". " + OutsideReason(error));
+    }
     catch (const xsflib::FormatError& error)
     {
         throw std::runtime_error("Can't read " + info.name + ". " + ReadReason(error.what()));
@@ -456,7 +466,7 @@ Sequence ReadSequence(const GbaRom& rom, int song)
     agblib::mp2k::SongHeader header;
     if (song < 0 || !agblib::mp2k::ReadSong(rom.rom, rom.info, song, header))
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(song) + ".");
+        throw std::runtime_error(NoRomSong(song));
     }
 
     // The performer plays one pass of the loop. A song that its music player doesn't play makes a performance whose

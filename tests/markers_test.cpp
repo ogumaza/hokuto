@@ -87,8 +87,8 @@ void TestVariablesRead()
 void TestLabel()
 {
     XSFLIB_CHECK(VariablesLabel({}).empty());
-    XSFLIB_CHECK(VariablesLabel(std::vector<int>{3}) == "Var 3");
-    XSFLIB_CHECK(VariablesLabel(std::vector<int>{3, 14}) == "Var 3, 14");
+    SEQLIB_CHECK_EQ(VariablesLabel(std::vector<int>{3}), "Var 3");
+    SEQLIB_CHECK_EQ(VariablesLabel(std::vector<int>{3, 14}), "Var 3, 14");
 }
 
 // The marker row's flags stop 2 pixels short of the next flag to their right, of either kind, and keep 2 pixels at

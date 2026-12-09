@@ -38,6 +38,7 @@
 #include "edit/files.h"
 #include "edit/files_internal.h"
 #include "edit/gba_voices.h"
+#include "edit/messages.h"
 #include "format/kinds.h"
 #include "song/gba_samples.h"
 
@@ -46,6 +47,9 @@ namespace hokuto::edit
 
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kWaveEncodings[] = "Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.";
 
 namespace sar = ntdlib::sar;
 namespace wave = ntdlib::wave;
@@ -156,7 +160,7 @@ std::vector<std::vector<int16_t>> WavSamples(std::span<const uint8_t> bytes, sar
 {
     if (encoding != sar::WaveEncoding::kDspAdpcm && encoding != sar::WaveEncoding::kPcm16)
     {
-        throw std::invalid_argument("Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
+        throw std::invalid_argument(kWaveEncodings);
     }
 
     // The WAV file's samples as 16 bits. A wave holds one or two channels.
@@ -283,7 +287,7 @@ IncomingWave ReadIncomingWave(std::span<const uint8_t> bytes, const sar::SoundAr
 {
     if (encoding != sar::WaveEncoding::kDspAdpcm && encoding != sar::WaveEncoding::kPcm16)
     {
-        throw std::invalid_argument("Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
+        throw std::invalid_argument(kWaveEncodings);
     }
 
     // The present wave gives the version. A new wave takes the version of the archive's waves.
@@ -346,7 +350,7 @@ IncomingWave ReadIncomingDsWave(std::span<const uint8_t> bytes, sar::WaveEncodin
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't encode it as a DS wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("encode it as a DS wave", error.what()));
     }
 
     // The new wave: where its loop starts, and how far PCM8 or IMA-ADPCM is from the samples.
@@ -437,8 +441,7 @@ IncomingWave ReadIncomingGbaSample(std::span<const uint8_t> bytes, std::optional
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't encode it as a GBA sample. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("encode it as a GBA sample", error.what()));
     }
 
     return incoming;
@@ -466,7 +469,7 @@ IncomingWave ReadIncomingDsStream(std::span<const uint8_t> bytes, sar::WaveEncod
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't encode it as a DS stream. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("encode it as a DS stream", error.what()));
     }
 
     // The new stream: where its loop starts, and how far PCM8 or IMA-ADPCM is from the samples.
@@ -542,7 +545,7 @@ IncomingWave ReadIncomingWiiWave(std::span<const uint8_t> bytes, uint16_t versio
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't encode it as a Wii wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("encode it as a Wii wave", error.what()));
     }
 
     incoming.version = version;
@@ -584,8 +587,7 @@ IncomingWave ReadIncomingWiiWaveFile(std::span<const uint8_t> bytes)
         const uint32_t size = r.U32(kSizeField);
         if (size < kHeaderSize || size > bytes.size())
         {
-            throw std::invalid_argument("Its header gives a size of " + std::to_string(size) +
-                                        " bytes, but the file has " + std::to_string(bytes.size()) + " bytes.");
+            throw std::invalid_argument(SizeMismatch(size, bytes.size()));
         }
 
         const sar::Flavor flavor = bytes[0] == 'C' ? sar::Flavor::kCtr
@@ -598,8 +600,7 @@ IncomingWave ReadIncomingWiiWaveFile(std::span<const uint8_t> bytes)
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument(std::string("Can't convert the wave for the Wii. ") +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(format::CantText("convert the wave for the Wii", error.what()));
         }
 
         incoming.version = read.version;
@@ -616,8 +617,7 @@ IncomingWave ReadIncomingWiiWaveFile(std::span<const uint8_t> bytes)
         const uint32_t size = r.U32(kWiiSizeField);
         if (size < kWiiHeaderSize || size > bytes.size())
         {
-            throw std::invalid_argument("Its header gives a size of " + std::to_string(size) +
-                                        " bytes, but the file has " + std::to_string(bytes.size()) + " bytes.");
+            throw std::invalid_argument(SizeMismatch(size, bytes.size()));
         }
 
         incoming.bytes.assign(bytes.begin(), bytes.begin() + size);
@@ -628,7 +628,7 @@ IncomingWave ReadIncomingWiiWaveFile(std::span<const uint8_t> bytes)
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument(std::string("Can't read the wave. ") + format::AsSentence(error.what()));
+            throw std::invalid_argument(format::CantText("read the wave", error.what()));
         }
     }
 
@@ -670,8 +670,7 @@ IncomingWave ReadIncomingWaveFile(std::span<const uint8_t> bytes, const sar::Sou
     const uint32_t size = r.U32(kSizeField);
     if (size < kHeaderSize || size > bytes.size())
     {
-        throw std::invalid_argument("Its header gives a size of " + std::to_string(size) + " bytes, but the file has " +
-                                    std::to_string(bytes.size()) + " bytes.");
+        throw std::invalid_argument(SizeMismatch(size, bytes.size()));
     }
 
     // A wave file of another console goes in converted, with the present wave's version or that of the archive's waves.
@@ -693,8 +692,8 @@ IncomingWave ReadIncomingWaveFile(std::span<const uint8_t> bytes, const sar::Sou
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument("Can't convert it for the " + song::ConsoleName(flavor) + ". " +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(
+                format::CantText("convert it for the " + song::ConsoleName(flavor), error.what()));
         }
 
         incoming.version = version;
@@ -708,7 +707,7 @@ IncomingWave ReadIncomingWaveFile(std::span<const uint8_t> bytes, const sar::Sou
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave", error.what()));
     }
 
     incoming.encoding = read.encoding;

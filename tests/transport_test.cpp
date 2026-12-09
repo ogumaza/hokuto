@@ -4,7 +4,6 @@
 // the jumps of its position and the page turns that follow the playhead, and the text of times, positions and lengths,
 // with the hints of what a typed position or length takes (src/app/transport.h), without a window.
 
-#include "app/time_text.h"
 #include "app/transport.h"
 
 #include <cstdint>
@@ -12,6 +11,8 @@
 #include <vector>
 
 #include "xsflib/testing/check.h"
+
+#include "app/time_text.h"
 
 using hokuto::app::JumpWatch;
 using hokuto::app::LengthHint;
@@ -169,10 +170,10 @@ void TestTimeText()
 {
     constexpr uint64_t kLimit = 4'294'967'295;
 
-    SEQLIB_CHECK(TimeText(0) == "0:00:00.000");
-    SEQLIB_CHECK(TimeText(90'000) == "0:01:30.000");
-    SEQLIB_CHECK(TimeText(3'723'004) == "1:02:03.004");
-    SEQLIB_CHECK(TimeText(kLimit) == "1193:02:47.295");
+    SEQLIB_CHECK_EQ(TimeText(0), "0:00:00.000");
+    SEQLIB_CHECK_EQ(TimeText(90'000), "0:01:30.000");
+    SEQLIB_CHECK_EQ(TimeText(3'723'004), "1:02:03.004");
+    SEQLIB_CHECK_EQ(TimeText(kLimit), "1193:02:47.295");
     SEQLIB_CHECK(WholeMs(2'020.7) == 2'020);
     SEQLIB_CHECK(WholeMs(2'020.9999999) == 2'021);
     SEQLIB_CHECK(WholeMs(2'021.0) == 2'021);
@@ -228,8 +229,8 @@ void TestHints()
 {
     constexpr int kBeats = 4;
 
-    SEQLIB_CHECK(PositionHint("An end") == "An end is a position, such as 2. 1. 0.");
-    SEQLIB_CHECK(LengthHint() == "A length is a number of beats, sixteenths and ticks, such as 0. 1. 0.");
+    SEQLIB_CHECK_EQ(PositionHint("An end"), "An end is a position, such as 2. 1. 0.");
+    SEQLIB_CHECK_EQ(LengthHint(), "A length is a number of beats, sixteenths and ticks, such as 0. 1. 0.");
     SEQLIB_CHECK(ParsePosition("2. 1. 0", kBeats) == 1.0);
     SEQLIB_CHECK(ParseLength("0. 1. 0", kBeats) == 0.25);
 }

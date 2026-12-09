@@ -97,4 +97,8 @@ std::vector<std::optional<uint32_t>> GbaSoundFontPrograms(const GbaSoundFontVoic
 GbaGroupVersion WithGbaSoundFont(const format::File& file, const song::GbaRom& rom, uint32_t group,
                                  const GbaSoundFontVoices& voices);
 
+// The message of WithGbaSoundFont for a voice group whose songs select all its programs.
+inline constexpr char kNoFreeProgram[] =
+    "The songs use every program in this voice group. None is free for the import.";
+
 } // namespace hokuto::edit

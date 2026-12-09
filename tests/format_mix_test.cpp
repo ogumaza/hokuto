@@ -71,23 +71,23 @@ void TestEffects()
     // makes its second parameter, the largest float, a NaN.
     const std::vector<uint8_t> binary = format::Write(Unusual());
     XSFLIB_CHECK(Patched(binary, 1, 4, 20).starts_with("The file contains an effect (20) that this version"));
-    XSFLIB_CHECK(Patched(binary, 1, 8, 11) ==
-                 "The file is damaged: an effect on aux bus A has 11 parameters, and its kind has 12.");
-    XSFLIB_CHECK(Patched(binary, 1, 18, 0xFF) ==
-                 "The file is damaged: an effect on aux bus A has a parameter that isn't a finite number.");
+    SEQLIB_CHECK_EQ(Patched(binary, 1, 8, 11),
+                    "The file is damaged: an effect on aux bus A has 11 parameters, and its kind has 12.");
+    SEQLIB_CHECK_EQ(Patched(binary, 1, 18, 0xFF),
+                    "The file is damaged: an effect on aux bus A has a parameter that isn't a finite number.");
     XSFLIB_CHECK(Patched(binary, 1, 4, 1).empty());
 
     // Effects that neither form can hold.
     File short_effect = Unusual();
     short_effect.aux_effects[1] = {{EffectKind::kI3dl2Reverb, {1.0f}}};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(short_effect); }) ==
-                 "an effect on aux bus B has 1 parameter, and its kind has 12");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(short_effect); }) ==
-                 "an effect on aux bus B has 1 parameter, and its kind has 12");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(short_effect); }),
+                    "an effect on aux bus B has 1 parameter, and its kind has 12");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(short_effect); }),
+                    "an effect on aux bus B has 1 parameter, and its kind has 12");
     File infinite = Unusual();
     infinite.aux_effects[2][1].parameters[3] = std::numeric_limits<float>::infinity();
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(infinite); }) ==
-                 "an effect on aux bus C has a parameter that isn't a finite number");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(infinite); }),
+                    "an effect on aux bus C has a parameter that isn't a finite number");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(infinite); }));
 }
 
@@ -133,17 +133,17 @@ void TestWiiUEffects()
     past.aux_effects[1][0].parameters[7] = 6.0f;
     File negative = file;
     negative.aux_effects[0][0].parameters[8] = -1.0f;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(fraction); }) ==
-                 "an effect on aux bus A has a value of early_mode that isn't a whole number from 0 to 7");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(past); }) ==
-                 "an effect on aux bus B has a value of fused_mode that isn't a whole number from 0 to 5");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(fraction); }),
+                    "an effect on aux bus A has a value of early_mode that isn't a whole number from 0 to 7");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(past); }),
+                    "an effect on aux bus B has a value of fused_mode that isn't a whole number from 0 to 5");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::Write(negative); }));
-    XSFLIB_CHECK(Patched(binary, 1, 38, 0xF0) ==
-                 "The file is damaged: an effect on aux bus A has a value of early_mode that isn't a whole number "
-                 "from 0 to 7.");
+    SEQLIB_CHECK_EQ(Patched(binary, 1, 38, 0xF0),
+                    "The file is damaged: an effect on aux bus A has a value of early_mode that isn't a whole number "
+                    "from 0 to 7.");
     const std::string kHeader = "hok 1.0\nengine wii_u\n";
-    XSFLIB_CHECK(TextError(kHeader + "effect A reverb_std fused_mode 6\n") ==
-                 "Line 3: the effect has a value of fused_mode that isn't a whole number from 0 to 5.");
+    SEQLIB_CHECK_EQ(TextError(kHeader + "effect A reverb_std fused_mode 6\n"),
+                    "Line 3: the effect has a value of fused_mode that isn't a whole number from 0 to 5.");
     XSFLIB_CHECK(
         TextError(kHeader + "effect A reverb_hi early_mode 0.5\n").starts_with("Line 3: the effect has a value"));
     XSFLIB_CHECK(TextError(kHeader + "effect A reverb_hi early_mode -0\n").empty());
@@ -187,8 +187,8 @@ void TestWiiEffects()
     // A mode of a reverb of 2008 is a whole number from 0, as on the Wii U.
     File fraction = file;
     fraction.aux_effects[2][1].parameters[8] = 1.5f;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(fraction); }) ==
-                 "an effect on aux bus C has a value of fused_mode that isn't a whole number from 0 to 5");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(fraction); }),
+                    "an effect on aux bus C has a value of fused_mode that isn't a whole number from 0 to 5");
     XSFLIB_CHECK(TextError("hok 1.0\nengine wii\neffect A wii_chorus delay_time 10 depth 0.5 rate 1 feedback 0\n")
                      .starts_with("Line 3: "));
 }
@@ -213,8 +213,8 @@ void TestCtrEffectKinds()
     const std::span<const std::string_view> reverb = format::ParameterNamesOf(EffectKind::kCtrReverb);
     XSFLIB_CHECK(reverb[0] == "early_reflection_time" && reverb[1] == "fused_time" && reverb[5] == "comb_size_0" &&
                  reverb[7] == "all_pass_size" && reverb[10] == "surround" && reverb[11] == "high_pass_damping");
-    XSFLIB_CHECK(format::ParameterNamesOf(EffectKind::kCtrNnReverb)[10] == "high_pass_damping");
-    XSFLIB_CHECK(format::ParameterNamesOf(EffectKind::kCtrNnReverb2011)[9] == "fused_gain");
+    SEQLIB_CHECK_EQ(format::ParameterNamesOf(EffectKind::kCtrNnReverb)[10], "high_pass_damping");
+    SEQLIB_CHECK_EQ(format::ParameterNamesOf(EffectKind::kCtrNnReverb2011)[9], "fused_gain");
     const std::span<const std::string_view> delay = format::ParameterNamesOf(EffectKind::kCtrNnDelay);
     XSFLIB_CHECK(delay[0] == "delay_time" && delay[1] == "feedback" && delay[2] == "damping" && delay[3] == "surround");
 }
@@ -344,15 +344,16 @@ void TestCtrEffectValuesOutside()
 
     // A reader refuses them too. The first effect's comb_size_0 lies at 32 in MIXR. A first byte of 1 makes its 1120 a
     // little more. A line that leaves a filter's size out gives it 0.
-    XSFLIB_CHECK(Patched(binary, 1, 32, 1) ==
-                 "The file is damaged: an effect on aux bus A has a value of comb_size_0 that isn't a multiple of 160 "
-                 "from 160 to 32000.");
+    SEQLIB_CHECK_EQ(
+        Patched(binary, 1, 32, 1),
+        "The file is damaged: an effect on aux bus A has a value of comb_size_0 that isn't a multiple of 160 "
+        "from 160 to 32000.");
     const std::string kHeader = "hok 1.0\nengine 3ds\n";
     XSFLIB_CHECK(TextError(kHeader + "effect A 3ds_delay delay_time 250\n").empty());
-    XSFLIB_CHECK(TextError(kHeader + "effect A 3ds_nn_reverb_2011 fused_time 4000\n") ==
-                 "Line 3: the effect has a value of comb_size_0 that isn't a multiple of 160 from 160 to 32000.");
-    XSFLIB_CHECK(TextError(kHeader + "effect A 3ds_delay delay_time 250.5\n") ==
-                 "Line 3: the effect has a value of delay_time that isn't a whole number from 1 to 5000.");
+    SEQLIB_CHECK_EQ(TextError(kHeader + "effect A 3ds_nn_reverb_2011 fused_time 4000\n"),
+                    "Line 3: the effect has a value of comb_size_0 that isn't a multiple of 160 from 160 to 32000.");
+    SEQLIB_CHECK_EQ(TextError(kHeader + "effect A 3ds_delay delay_time 250.5\n"),
+                    "Line 3: the effect has a value of delay_time that isn't a whole number from 1 to 5000.");
 }
 
 // nn::atk's delay, light limiter and reverb are 17 to 19. Their parameters are the values of the classes' setters in
@@ -382,10 +383,9 @@ void TestAtkEffectKinds()
     const std::span<const std::string_view> reverb = format::ParameterNamesOf(EffectKind::kSwitchReverb);
     XSFLIB_CHECK(reverb[0] == "early_mode" && reverb[2] == "predelay_time" && reverb[5] == "decay_time" &&
                  reverb[10] == "dry_gain");
-    XSFLIB_CHECK(format::ChoicesOf(EffectKind::kSwitchReverb, 0) == 5 &&
-                 format::ChoicesOf(EffectKind::kSwitchReverb, 3) == 5 &&
-                 format::ChoicesOf(EffectKind::kSwitchReverb, 1) == 0 &&
-                 format::ChoicesOf(EffectKind::kSwitchDelay, 2) == 0);
+    XSFLIB_CHECK(
+        format::ChoicesOf(EffectKind::kSwitchReverb, 0) == 5 && format::ChoicesOf(EffectKind::kSwitchReverb, 3) == 5 &&
+        format::ChoicesOf(EffectKind::kSwitchReverb, 1) == 0 && format::ChoicesOf(EffectKind::kSwitchDelay, 2) == 0);
 
     const auto limits = [](EffectKind kind, std::size_t parameter)
     {
@@ -414,8 +414,7 @@ void TestAtkEffectForms()
     file.aux_effects[0] = {{EffectKind::kSwitchDelay, {2'000'000.0f, 250'000.0f, 0.5f, 0.2f, 0.0f, 0.4f, 0.3f, 1.0f}}};
     file.aux_effects[1] = {{EffectKind::kSwitchReverb,
                             {2.0f, 0.7f, 15'000.0f, 1.0f, 0.7f, 2'500'000.0f, 0.8f, 0.7f, 0.4f, 1.0f, 0.0f, 2.0f}}};
-    file.aux_effects[2] = {
-        {EffectKind::kSwitchLightLimiter, {1000.0f, 0.0f, 50'000.0f, 0.0f, 0.3f, 1.0f, 1.0f, 1.0f}}};
+    file.aux_effects[2] = {{EffectKind::kSwitchLightLimiter, {1000.0f, 0.0f, 50'000.0f, 0.0f, 0.3f, 1.0f, 1.0f, 1.0f}}};
     const std::vector<uint8_t> binary = format::Write(file);
     const std::string text = format::WriteText(file);
 
@@ -470,8 +469,8 @@ void TestAtkEffectForms()
     XSFLIB_CHECK(format::Read(format::Write(loud)) == loud && format::ReadText(format::WriteText(loud)) == loud);
     const std::string kHeader = "hok 1.0\nengine switch\n";
     XSFLIB_CHECK(TextError(kHeader + "effect A switch_delay delay_time 250000\n").empty());
-    XSFLIB_CHECK(TextError(kHeader + "effect A switch_reverb predelay_time 15000\n") ==
-                 "Line 3: the effect has a value of decay_time that isn't a whole number from 100000 to 20000000.");
+    SEQLIB_CHECK_EQ(TextError(kHeader + "effect A switch_reverb predelay_time 15000\n"),
+                    "Line 3: the effect has a value of decay_time that isn't a whole number from 100000 to 20000000.");
 }
 
 // The buses' volumes, in a file without effects and in one with them. MIXR holds them after bus C's effects, and the
@@ -512,8 +511,8 @@ void TestBusVolumes()
     XSFLIB_CHECK(unity == File() && format::WriteText(unity).find("bus_volume") == std::string::npos);
 
     // Volumes that the binary form refuses: A's 0.5 becomes 8, and C's 0 becomes -0.5. -0 reads as a volume of 0.
-    XSFLIB_CHECK(Patched(binary, 1, 15, 0x41) == "The file is damaged: aux bus A's volume is outside 0 to 2.");
-    XSFLIB_CHECK(Patched(binary, 1, 23, 0xBF) == "The file is damaged: aux bus C's volume is outside 0 to 2.");
+    SEQLIB_CHECK_EQ(Patched(binary, 1, 15, 0x41), "The file is damaged: aux bus A's volume is outside 0 to 2.");
+    SEQLIB_CHECK_EQ(Patched(binary, 1, 23, 0xBF), "The file is damaged: aux bus C's volume is outside 0 to 2.");
     XSFLIB_CHECK(Patched(binary, 1, 23, 0x80).empty());
 
     // Volumes that neither form can hold.
@@ -521,12 +520,12 @@ void TestBusVolumes()
     not_a_number.aux_volumes[1] = std::numeric_limits<float>::quiet_NaN();
     File loud;
     loud.aux_volumes[2] = 2.5f;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(not_a_number); }) ==
-                 "aux bus B's volume isn't a finite number");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(not_a_number); }) ==
-                 "aux bus B's volume isn't a finite number");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(loud); }) ==
-                 "aux bus C's volume is outside 0 to 2");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(not_a_number); }),
+                    "aux bus B's volume isn't a finite number");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(not_a_number); }),
+                    "aux bus B's volume isn't a finite number");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(loud); }),
+                    "aux bus C's volume is outside 0 to 2");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(loud); }));
 
     // Lines that a reader refuses.
@@ -535,16 +534,16 @@ void TestBusVolumes()
     {
         return TextError(kHeader + std::string(lines));
     };
-    XSFLIB_CHECK(error("bus_volume D 1\n") ==
-                 "Line 3: a bus's volume's line is bus_volume, a bus from A to C and the volume.");
+    SEQLIB_CHECK_EQ(error("bus_volume D 1\n"),
+                    "Line 3: a bus's volume's line is bus_volume, a bus from A to C and the volume.");
     XSFLIB_CHECK(error("bus_volume A\n").starts_with("Line 3: a bus's volume's line"));
     XSFLIB_CHECK(error("bus_volume A 1 2\n").starts_with("Line 3: a bus's volume's line"));
-    XSFLIB_CHECK(error("bus_volume A 3\n") == "Line 3: the volume is outside 0 to 2.");
-    XSFLIB_CHECK(error("bus_volume B -1\n") == "Line 3: the volume is outside 0 to 2.");
+    SEQLIB_CHECK_EQ(error("bus_volume A 3\n"), "Line 3: the volume is outside 0 to 2.");
+    SEQLIB_CHECK_EQ(error("bus_volume B -1\n"), "Line 3: the volume is outside 0 to 2.");
     XSFLIB_CHECK(error("bus_volume A nan\n").starts_with("Line 3: a parameter's value is a decimal number"));
-    XSFLIB_CHECK(error("bus_volume A 1\nbus_volume A 0.5\n") == "Line 4: the file sets the volume of bus A twice.");
-    XSFLIB_CHECK(error("sequence 0\n    end\nbus_volume A 0.5\n") ==
-                 "Line 5: the buses' volumes come before the sequences.");
+    SEQLIB_CHECK_EQ(error("bus_volume A 1\nbus_volume A 0.5\n"), "Line 4: the file sets the volume of bus A twice.");
+    SEQLIB_CHECK_EQ(error("sequence 0\n    end\nbus_volume A 0.5\n"),
+                    "Line 5: the buses' volumes come before the sequences.");
 }
 // The file from WithScenes, in both forms.
 struct ScenesFixture
@@ -659,12 +658,12 @@ void TestScenesInBinary()
     // value's number, it makes the value one of track variable 0 of every track, variable 32.
     XSFLIB_CHECK(Patched(binary, 6, 25, 1).starts_with("The file contains a variable type (1) that this version"));
     XSFLIB_CHECK(Patched(binary, 6, 49, 1).starts_with("The file contains a variable type (1) that this version"));
-    XSFLIB_CHECK(Patched(binary, 6, 24, 40) == "The file is damaged: a scene sets variable 40.");
-    XSFLIB_CHECK(Patched(binary, 6, 33, 0xFF) == "The file is damaged: a scene sets variable 16 of every track.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 24, 40), "The file is damaged: a scene sets variable 40.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 33, 0xFF), "The file is damaged: a scene sets variable 16 of every track.");
     XSFLIB_CHECK(Patched(binary, 6, 25, 0xFF).empty());
-    XSFLIB_CHECK(Patched(binary, 6, 28, 0) == "The file is damaged: scene 0 starts variable 0 twice.");
-    XSFLIB_CHECK(Patched(binary, 6, 55, 0xFF) ==
-                 "The file is damaged: scene 0 changes its variables out of the order of their times.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 28, 0), "The file is damaged: scene 0 starts variable 0 twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 55, 0xFF),
+                    "The file is damaged: scene 0 changes its variables out of the order of their times.");
     XSFLIB_CHECK(Patched(binary, 6, 48, 31).empty());
 }
 
@@ -677,14 +676,14 @@ void TestScenesRefused()
     // Scenes that neither form can hold.
     File past = WithScenes();
     past.scenes[1].changes.push_back({5, 48, 0});
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(past); }) ==
-                 "scene 1 sets variable 48, and a scene sets variables 0 to 47 only");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(past); }) ==
-                 "scene 1 sets variable 48, and a scene sets variables 0 to 47 only");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(past); }),
+                    "scene 1 sets variable 48, and a scene sets variables 0 to 47 only");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(past); }),
+                    "scene 1 sets variable 48, and a scene sets variables 0 to 47 only");
     File backwards = WithScenes();
     std::swap(backwards.scenes[0].changes[0], backwards.scenes[0].changes[1]);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(backwards); }) ==
-                 "scene 0 changes its variables out of the order of their times");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(backwards); }),
+                    "scene 0 changes its variables out of the order of their times");
     XSFLIB_CHECK(Throws<std::invalid_argument>([&] { format::WriteText(backwards); }));
 
     // A file without scenes has no SCEN chunk.
@@ -731,10 +730,11 @@ void TestMixing()
                      .starts_with("Line 5: a sound's mixing mode is sound_mixing"));
 
     // The binary form refuses a mode that this version doesn't define, and a sound twice.
-    XSFLIB_CHECK(Patched(binary, 0, 12, 7) ==
-                 "The file contains a mixing mode (7) that this version of Hokuto doesn't support. A later version of "
-                 "Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, 0, 16, 2) == "The file is damaged: sound 2's mixing mode comes twice.");
+    SEQLIB_CHECK_EQ(
+        Patched(binary, 0, 12, 7),
+        "The file contains a mixing mode (7) that this version of Hokuto doesn't support. A later version of "
+        "Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, 0, 16, 2), "The file is damaged: sound 2's mixing mode comes twice.");
 
     // A sound's mode is its mode in the list, or else the file's. A sound that takes the file's mode leaves the list,
     // and a mode for every sound empties it.
@@ -805,15 +805,15 @@ void TestSoundEngines()
         error("sequence 0\n    end\nsound_engine 0 3ds\n").starts_with("Line 5: a sound's engine is sound_engine"));
 
     // The binary form refuses an engine that this version doesn't define, and a sound twice.
-    XSFLIB_CHECK(Patched(binary, 0, 16, 200) ==
-                 "The file contains an engine (200) that this version of Hokuto doesn't support. A later version of "
-                 "Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, 0, 20, 2) == "The file is damaged: sound 2's engine comes twice.");
+    SEQLIB_CHECK_EQ(Patched(binary, 0, 16, 200),
+                    "The file contains an engine (200) that this version of Hokuto doesn't support. A later version of "
+                    "Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, 0, 20, 2), "The file is damaged: sound 2's engine comes twice.");
 
     // A sound can play on the DS's engine, and no sound of another console on the engine of the GBA or of DSE.
     XSFLIB_CHECK(Patched(binary, 0, 16, 6).empty());
-    XSFLIB_CHECK(Patched(binary, 0, 16, 5) == "The file is damaged: sound 2 plays on the GBA's engine.");
-    XSFLIB_CHECK(Patched(binary, 0, 16, 7) == "The file is damaged: sound 2 plays on the DSE's engine.");
+    SEQLIB_CHECK_EQ(Patched(binary, 0, 16, 5), "The file is damaged: sound 2 plays on the GBA's engine.");
+    SEQLIB_CHECK_EQ(Patched(binary, 0, 16, 7), "The file is damaged: sound 2 plays on the DSE's engine.");
 
     // A sound's engine is its engine in the list, or else the file's. A sound on the file's engine leaves the list.
     XSFLIB_CHECK(format::EngineOf(file, 2) == Engine::kWiiU && format::EngineOf(file, 0) == Engine::kSwitch);

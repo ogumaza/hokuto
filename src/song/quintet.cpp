@@ -30,8 +30,10 @@
 #include "ntdlib/sequence_export/convert.h"
 #include "xsflib/binary.h"
 
+#include "format/messages.h"
 #include "format/quintet.h"
 #include "song/driver_player.h"
+#include "song/messages.h"
 #include "song/midi_export.h"
 #include "song/sequence.h"
 
@@ -397,7 +399,7 @@ const DriverRules& QuintetRules(uint8_t revision)
                                                                                            QuintetDriverRules(1)};
     if (revision >= rules.size())
     {
-        throw std::invalid_argument("Quintet's driver has no revision " + std::to_string(revision));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kQuintet, revision));
     }
 
     return rules[revision];
@@ -618,7 +620,7 @@ ntdlib::sequence_export::Conversion QuintetRom::Converted(uint32_t sound,
     const auto file = FileOf(static_cast<int>(sound));
     if (!file)
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     agblib::sequence_export::quintet::SongFiles converted =
@@ -783,8 +785,7 @@ std::shared_ptr<QuintetRom> RomWithSongs(std::vector<uint8_t> bytes)
     std::string error;
     if (!quintet::DetectDriver(rom->rom, {}, info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Quintet's driver"
-                                                : "Can't read the tables of Quintet's driver: " + error);
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kQuintet, error));
     }
 
     rom->files = quintet::ReadMusicFiles(rom->rom, info);

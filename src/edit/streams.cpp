@@ -28,6 +28,7 @@
 #include "xsflib/wav.h"
 
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/streams_parts.h"
 #include "format/kinds.h"
 #include "format/model.h"
@@ -105,8 +106,7 @@ LaterStream ReadLaterStream(std::span<const uint8_t> bytes)
     const uint32_t size = r.U32(kSizeField);
     if (size < kHeaderSize || size > bytes.size())
     {
-        throw std::invalid_argument("Its header gives a size of " + std::to_string(size) + " bytes, but the file has " +
-                                    std::to_string(bytes.size()) + " bytes.");
+        throw std::invalid_argument(SizeMismatch(size, bytes.size()));
     }
 
     read.bytes.assign(bytes.begin(), bytes.begin() + size);
@@ -203,7 +203,7 @@ void CheckValues(const StreamValues& values, uint32_t samples)
     }
     if (values.loop && values.loop_start >= values.length)
     {
-        throw std::invalid_argument("The loop must start before the end of the stream.");
+        throw std::invalid_argument(kLoopBeforeStreamEnd);
     }
 }
 
@@ -269,8 +269,8 @@ IncomingStream ReadIncomingStreamFile(std::span<const uint8_t> bytes, sar::Flavo
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument("Can't convert it for the " + song::ConsoleName(flavor) + ". " +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(
+                format::CantText("convert it for the " + song::ConsoleName(flavor), error.what()));
         }
     }
 
@@ -292,7 +292,7 @@ IncomingStream ReadIncomingStreamWav(std::span<const uint8_t> bytes, sar::Flavor
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't make a stream from it. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("make a stream from it", error.what()));
     }
 
     Describe(stream, wav.incoming);
@@ -319,7 +319,7 @@ StreamChanges ChangesOfStream(const format::File& file, const sar::SoundArchive&
     const std::optional<uint32_t> id = song::StreamFileOf(archive, sound);
     if (!id)
     {
-        throw std::invalid_argument("Only streams in separate files beside the archive can be replaced.");
+        throw std::invalid_argument(kOnlySeparateStreams);
     }
 
     // The other sounds that play the file, and the tracks of the sound.
@@ -437,8 +437,7 @@ IncomingStream WithSoundTracks(IncomingStream incoming, const StreamChanges& cha
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't set the tracks of the stream. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("set the tracks of the stream", error.what()));
     }
 
     return incoming;
@@ -551,12 +550,11 @@ std::vector<uint8_t> StreamWithValues(std::span<const uint8_t> bytes, const Stre
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't apply these values to the stream. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText(kApplyStreamValues, error.what()));
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't decode the stream. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("decode the stream", error.what()));
     }
 }
 

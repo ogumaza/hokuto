@@ -381,8 +381,8 @@ void TestGbaNoteOverALaterEnd()
         note.length = 36;
         NoteEdit bounded = note;
         bounded.track_end = track_end;
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { EditNotes(file, song.sequence, std::vector<NoteEdit>{bounded}); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { EditNotes(file, song.sequence, std::vector<NoteEdit>{bounded}); }),
             "The track ends before this note does. Moving the end could change other notes too. To move it "
             "anyway, lengthen the wait before the End in the List Editor.");
         XSFLIB_CHECK((GbaNotes(GbaSongOf(EditNotes(file, song.sequence, std::vector<NoteEdit>{note}).file).played, 0) ==

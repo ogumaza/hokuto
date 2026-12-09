@@ -400,15 +400,15 @@ void TestSoundPreview()
     SEQLIB_CHECK(plain_peaks[0] > 0.0f && plain_peaks[0] == plain_peaks[1]);
     SEQLIB_CHECK(SidePeaks(wii_u_samples)[0] > 0.0f);
     SEQLIB_CHECK(backwards_frames > 0);
-    SEQLIB_CHECK(message(archive, kSilentSound) == "WSD_SILENT has no notes.");
-    SEQLIB_CHECK(message(archive, kPastSound) == "The wave sound file of WSD_PAST has no wave sound 8.");
-    SEQLIB_CHECK(message(archive, kLostSound) == "The archive is missing the wave archive that WSD_LOST uses.");
-    SEQLIB_CHECK(message(archive, kNoNoteSound) == "WSD_NO_NOTE has no notes.");
-    SEQLIB_CHECK(message(archive, kNoWaveSound) ==
-                 "The wave sound file of WSD_NO_WAVE is missing the wave that the sound uses.");
+    SEQLIB_CHECK_EQ(message(archive, kSilentSound), "WSD_SILENT has no notes.");
+    SEQLIB_CHECK_EQ(message(archive, kPastSound), "The wave sound file of WSD_PAST has no wave sound 8.");
+    SEQLIB_CHECK_EQ(message(archive, kLostSound), "The archive is missing the wave archive that WSD_LOST uses.");
+    SEQLIB_CHECK_EQ(message(archive, kNoNoteSound), "WSD_NO_NOTE has no notes.");
+    SEQLIB_CHECK_EQ(message(archive, kNoWaveSound),
+                    "The wave sound file of WSD_NO_WAVE is missing the wave that the sound uses.");
     SEQLIB_CHECK(message(archive, kLoopSound) ==
                  archive->Sounds()[kLoopSound].name + " is neither a wave sound nor a stream sound.");
-    SEQLIB_CHECK(message(wii_u, kSilentSound) == "WSD_SILENT has no notes.");
+    SEQLIB_CHECK_EQ(message(wii_u, kSilentSound), "WSD_SILENT has no notes.");
 }
 
 // A preview plays key 60, or the nearest key with a sound. Of two keys equally near, the lower one plays. An instrument

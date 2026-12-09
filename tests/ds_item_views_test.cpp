@@ -122,8 +122,8 @@ void TestDsBankView()
     const hokuto::app::DsBankView other = hokuto::app::MakeDsBankView(*archive, 2);
     XSFLIB_CHECK(other.waves.empty() && other.sharing_banks.empty() &&
                  other.sounds == std::vector<std::string>{"SEQ_2"});
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::app::MakeDsBankView(*archive, 3); }) ==
-                 "The archive has no bank 3.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::app::MakeDsBankView(*archive, 3); }),
+                    "The archive has no bank 3.");
 
     // A region of one instrument starts at the instrument's offset, with its kind in the table. A drum set's regions
     // follow its two keys, and a key split's its 8 keys, each after its kind and a byte of padding.
@@ -135,10 +135,10 @@ void TestDsBankView()
     XSFLIB_CHECK((DsRegionBytesOf(bank, 3, 2) == DsRegionBytes{drums + 2, drums}));
     const uint32_t split = bank.instruments[4].offset + 8 + 12;
     XSFLIB_CHECK((DsRegionBytesOf(bank, 4, 1) == DsRegionBytes{split + 2, split}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 3, 3); }) == "Program 3 has no region 3.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 0, 1); }) == "Program 0 has no region 1.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 5, 0); }) == "Program 5 has no region 0.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 8, 0); }) == "The bank has no program 8.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 3, 3); }), "Program 3 has no region 3.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 0, 1); }), "Program 0 has no region 1.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 5, 0); }), "Program 5 has no region 0.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { DsRegionBytesOf(bank, 8, 0); }), "The bank has no program 8.");
 }
 
 // After an edit of a program's structure, the Bank Editor selects the row of the new model that plays a key (DsRowOf).
@@ -325,43 +325,43 @@ void TestDsRegionRefusals()
     const sdat::Region plain = DsRegionAt(file, wave);
     sdat::Region wrong = plain;
     wrong.type = kPsg;
-    XSFLIB_CHECK(error(file, wave, wrong) ==
-                 "Program 7 shares this region but stores its type in another table entry. "
-                 "Can't change the region type here.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong),
+                    "Program 7 shares this region but stores its type in another table entry. "
+                    "Can't change the region type here.");
     wrong = plain;
     wrong.wave = 2;
-    XSFLIB_CHECK(error(file, wave, wrong) == "WAVEARC_0 has no wave 2. It has 2 waves.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong), "WAVEARC_0 has no wave 2. It has 2 waves.");
     wrong = plain;
     wrong.wave_archive = 1;
-    XSFLIB_CHECK(error(file, wave, wrong) == "Wave archive slot 1 of the bank is empty.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong), "Wave archive slot 1 of the bank is empty.");
     wrong.wave_archive = 4;
-    XSFLIB_CHECK(error(file, wave, wrong) == "Wave archive slot 4 of the bank is empty.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong), "Wave archive slot 4 of the bank is empty.");
     wrong = plain;
     wrong.attack = 128;
-    XSFLIB_CHECK(error(file, wave, wrong) == "Attack must be from 0 to 127.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong), "Attack must be from 0 to 127.");
     wrong = plain;
     wrong.root_key = 200;
-    XSFLIB_CHECK(error(file, wave, wrong) == "Root key must be from 0 to 127.");
+    SEQLIB_CHECK_EQ(error(file, wave, wrong), "Root key must be from 0 to 127.");
     wrong = DsRegionAt(file, square);
     wrong.wave = 8;
-    XSFLIB_CHECK(error(file, square, wrong) == "Square wave duty must be from 0 to 7.");
+    SEQLIB_CHECK_EQ(error(file, square, wrong), "Square wave duty must be from 0 to 7.");
     const DsRegionPlace by_address{0, 6, 0};
     wrong = DsRegionAt(file, by_address);
     wrong.type = kPcm;
-    XSFLIB_CHECK(error(file, by_address, wrong) ==
-                 "A region can switch only between the wave, square wave and noise types.");
+    SEQLIB_CHECK_EQ(error(file, by_address, wrong),
+                    "A region can switch only between the wave, square wave and noise types.");
     wrong = DsRegionAt(file, noise);
     wrong.type = kDummy;
-    XSFLIB_CHECK(error(file, noise, wrong) ==
-                 "A region can switch only between the wave, square wave and noise types.");
+    SEQLIB_CHECK_EQ(error(file, noise, wrong),
+                    "A region can switch only between the wave, square wave and noise types.");
     wrong = DsRegionAt(file, loud);
     wrong.wave = 1;
-    XSFLIB_CHECK(error(file, loud, wrong) == "Wave archive slot 0 of the bank is empty.");
-    XSFLIB_CHECK(error(file, {0, 5, 0}, plain) == "Program 5 has no region 0.");
-    XSFLIB_CHECK(error(file, {0, 9, 0}, plain) == "The bank has no program 9.");
-    XSFLIB_CHECK(error(file, {3, 0, 0}, plain) == "The archive has no bank 3.");
-    XSFLIB_CHECK(error(hokuto::format::ImportGbaRom(MakeGbaCart().bytes), wave, plain) ==
-                 "The file contains no DS sound archive.");
+    SEQLIB_CHECK_EQ(error(file, loud, wrong), "Wave archive slot 0 of the bank is empty.");
+    SEQLIB_CHECK_EQ(error(file, {0, 5, 0}, plain), "Program 5 has no region 0.");
+    SEQLIB_CHECK_EQ(error(file, {0, 9, 0}, plain), "The bank has no program 9.");
+    SEQLIB_CHECK_EQ(error(file, {3, 0, 0}, plain), "The archive has no bank 3.");
+    SEQLIB_CHECK_EQ(error(hokuto::format::ImportGbaRom(MakeGbaCart().bytes), wave, plain),
+                    "The file contains no DS sound archive.");
 }
 
 void TestDsWaveEdits()
@@ -383,7 +383,7 @@ void TestDsWaveEdits()
                                                                            ntdlib::sar::WaveEncoding::kPcm8}));
     XSFLIB_CHECK(view.values.encoding == ntdlib::sar::WaveEncoding::kPcm8);
     XSFLIB_CHECK(hokuto::app::LoopStepOf(view, view.values.encoding) == 4);
-    XSFLIB_CHECK(view.reach == "Edits affect BANK_0 (programs 0, 4, 7) and BANK_1 (programs 0, 4, 7).");
+    SEQLIB_CHECK_EQ(view.reach, "Edits affect BANK_0 (programs 0, 4, 7) and BANK_1 (programs 0, 4, 7).");
 
     // The wave's parameters start at its offset in the wave archive file. The loop starts at word 1, and runs 1 word.
     const std::size_t at = archive->archive.files[kDsBankFile + 2].offset +
@@ -417,14 +417,16 @@ void TestDsWaveEdits()
     {
         return ErrorOf<std::invalid_argument>([&] { WithDsWave(target, *archive, wave_archive, wave, values); });
     };
-    XSFLIB_CHECK(error(file, 0, 0, {255, true, 0}) == "The sample rate of a DS wave must be from 256 to 192000 Hz.");
-    XSFLIB_CHECK(error(file, 0, 0, {192001, true, 0}) == "The sample rate of a DS wave must be from 256 to 192000 Hz.");
-    XSFLIB_CHECK(error(file, 0, 0, {32768, true, 2}) == "The loop start of this wave must be a multiple of 4 samples.");
-    XSFLIB_CHECK(error(file, 0, 0, {32768, true, 8}) == "The loop must start before the end of the wave.");
-    XSFLIB_CHECK(error(file, 0, 2, {32768, true, 0}) == "WAVEARC_0 has no wave 2.");
-    XSFLIB_CHECK(error(file, 1, 0, {32768, true, 0}) == "The archive has no WAVEARC_1.");
-    XSFLIB_CHECK(error(hokuto::format::ImportGbaRom(MakeGbaCart().bytes), 0, 0, {32768, true, 0}) ==
-                 "The file contains no DS sound archive.");
+    SEQLIB_CHECK_EQ(error(file, 0, 0, {255, true, 0}), "The sample rate of a DS wave must be from 256 to 192000 Hz.");
+    SEQLIB_CHECK_EQ(error(file, 0, 0, {192001, true, 0}),
+                    "The sample rate of a DS wave must be from 256 to 192000 Hz.");
+    SEQLIB_CHECK_EQ(error(file, 0, 0, {32768, true, 2}),
+                    "The loop start of this wave must be a multiple of 4 samples.");
+    SEQLIB_CHECK_EQ(error(file, 0, 0, {32768, true, 8}), "The loop must start before the end of the wave.");
+    SEQLIB_CHECK_EQ(error(file, 0, 2, {32768, true, 0}), "WAVEARC_0 has no wave 2.");
+    SEQLIB_CHECK_EQ(error(file, 1, 0, {32768, true, 0}), "The archive has no WAVEARC_1.");
+    SEQLIB_CHECK_EQ(error(hokuto::format::ImportGbaRom(MakeGbaCart().bytes), 0, 0, {32768, true, 0}),
+                    "The file contains no DS sound archive.");
 }
 
 } // namespace

@@ -34,4 +34,7 @@ double MidiSeconds(std::span<const uint8_t> midi);
 StereoRender RenderSfz(std::span<const uint8_t> midi, const ntdlib::sequence_export::SfzInstruments& instruments,
                        int rate, double seconds, const std::function<bool(double)>& progress = {});
 
+// The start of the message of RenderSfz for samples that aren't finite. The track's name follows.
+inline constexpr char kNotFiniteSamples[] = "sfizz produced samples that aren't finite";
+
 } // namespace hokuto::synth

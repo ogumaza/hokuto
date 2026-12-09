@@ -106,8 +106,9 @@ void DrawFactsDivider(ImDrawList* draw, const BankEditorLayout& layout)
 
 std::array<float, 3> ProgramButtonWidths(float width)
 {
-    const std::array<float, 3> labels = {ImGui::CalcTextSize("Add").x, ImGui::CalcTextSize("Duplicate").x,
-                                         ImGui::CalcTextSize("Delete").x};
+    const std::array<float, 3> labels = {ImGui::CalcTextSize(kProgramButtons[0]).x,
+                                         ImGui::CalcTextSize(kProgramButtons[1]).x,
+                                         ImGui::CalcTextSize(kProgramButtons[2]).x};
     const float padding = ImGui::GetStyle().FramePadding.x * 2.0f;
     const float room = width - ImGui::GetStyle().ItemSpacing.x * 2.0f - padding * 3.0f;
     const float scale = room / (labels[0] + labels[1] + labels[2]);

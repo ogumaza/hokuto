@@ -24,8 +24,11 @@
 #include "ntdlib/dse/oldest.h"
 #include "ntdlib/dse/player.h"
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 
+#include "edit/conversion_warnings.h"
 #include "edit/converter.h"
+#include "edit/dse_commands.h"
 #include "edit/dse_files_parts.h"
 #include "edit/midi_imports.h"
 #include "edit/midi_songs.h"
@@ -34,6 +37,7 @@
 #include "format/kinds.h"
 #include "song/archive.h"
 #include "song/dse.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -49,10 +53,7 @@ using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Sequence;
 
-// DSE's commands that select a bank, and the one that marks a track's loop point.
-constexpr uint16_t kBank = ntdlib::dse::kBank;
-constexpr uint16_t kBankHigh = ntdlib::dse::kBankHigh;
-constexpr uint16_t kBankLow = ntdlib::dse::kBankLow;
+// DSE's commands that mark a track's loop point and set a key bend.
 constexpr uint16_t kLoopPoint = ntdlib::dse::kLoopPoint;
 constexpr uint16_t kKeyBend = ntdlib::dse::kKeyBend;
 
@@ -64,54 +65,6 @@ constexpr uint16_t kStandInBank = 0;
 // converter.
 constexpr std::size_t kDseChannels = song::kDseReadChannels;
 constexpr std::size_t kConverterTracks = 16;
-
-bool SelectsBank(const Command& command)
-{
-    const uint16_t opcode = command.encoding.opcode;
-    return command.kind == Kind::kOther && (opcode == kBank || opcode == kBankHigh || opcode == kBankLow);
-}
-
-// The bank id after `command`, a bank select, where the channel's id was `id`.
-uint16_t IdAfter(uint16_t id, const Command& command)
-{
-    const uint16_t opcode = command.encoding.opcode;
-    if (opcode == kBank && command.bytes.size() == 2)
-    {
-        return static_cast<uint16_t>(command.bytes[0] << 8 | command.bytes[1]);
-    }
-    if (opcode == kBankHigh && command.bytes.size() == 1)
-    {
-        return static_cast<uint16_t>(command.bytes[0] << 8 | (id & 0xFF));
-    }
-    if (opcode == kBankLow && command.bytes.size() == 1)
-    {
-        return static_cast<uint16_t>((id & 0xFF00) | command.bytes[0]);
-    }
-
-    return id;
-}
-
-Command BankSelect(uint16_t id)
-{
-    Command select;
-    select.kind = Kind::kOther;
-    select.encoding.opcode = kBank;
-    select.bytes = {static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id)};
-
-    return select;
-}
-
-// The IDs of `banks`.
-std::vector<uint16_t> IdsOf(const std::vector<std::shared_ptr<const dse::WaveBank>>& banks)
-{
-    std::vector<uint16_t> ids;
-    for (const std::shared_ptr<const dse::WaveBank>& bank : banks)
-    {
-        ids.push_back(song::DseBankId(*bank));
-    }
-
-    return ids;
-}
 
 // A run of bank selects of `tracks` with nothing between them, and the id that the run leaves the track's channel.
 struct SelectRun
@@ -134,12 +87,12 @@ std::vector<SelectRun> SelectRuns(const Sequence& tracks)
             continue;
         }
 
-        if (!SelectsBank(command))
+        if (!SelectsDseBank(command))
         {
             continue;
         }
 
-        id = IdAfter(id, command);
+        id = DseBankAfter(id, command);
         if (!runs.empty() && runs.back().first + runs.back().count == item)
         {
             runs.back().count++;
@@ -190,7 +143,7 @@ Sequence WithBanks(const Sequence& tracks, std::span<const uint16_t> ids)
             continue;
         }
 
-        result.items.push_back(BankSelect(ids.front()));
+        result.items.push_back(DseBankSelect(ids.front()));
         item += run->second.count - 1;
     }
 
@@ -261,7 +214,7 @@ const ntdlib::sequence_export::dse::SequenceInput& SoundAt(const song::DseSet& s
 {
     if (sound >= set.sounds.size())
     {
-        throw std::invalid_argument("The image has no DSE sound " + std::to_string(sound) + ".");
+        throw std::invalid_argument(song::NoDseSound(sound));
     }
 
     return set.sounds[sound];
@@ -395,7 +348,7 @@ void ConvertDseTrack(const Sequence& song, uint8_t number, uint32_t start, Seque
     out.items.push_back(dse::TrackOpening(number, number));
     if (track.notes)
     {
-        out.items.push_back(BankSelect(kStandInBank));
+        out.items.push_back(DseBankSelect(kStandInBank));
     }
 
     for (const uint32_t item : track.walked)
@@ -490,7 +443,7 @@ const song::DseBank& BankAt(const song::DseSet& set, uint32_t bank)
 {
     if (bank >= set.banks.size())
     {
-        throw std::invalid_argument("The image has no bank " + std::to_string(bank) + ".");
+        throw std::invalid_argument(song::NoImageBank(bank));
     }
 
     return set.banks[bank];
@@ -514,8 +467,7 @@ std::vector<uint8_t> BankFileBytes(const song::DseBank& file, const dse::WaveBan
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument("Can't change " + song::DseBankName(*file.bank) + ". " +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("change " + song::DseBankName(*file.bank), error.what()));
     }
 }
 
@@ -565,8 +517,7 @@ DseIncomingSong DseSongOfMidi(std::span<const uint8_t> midi, const std::string& 
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the song's commands for DSE. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the song's commands for DSE", error.what()));
     }
 
     // What the song leaves out, and what DSE changes.
@@ -579,13 +530,14 @@ DseIncomingSong DseSongOfMidi(std::span<const uint8_t> midi, const std::string& 
             names += (names.empty() ? "" : ", ") + name;
         }
 
-        incoming.warnings.push_back("DSE has no commands for these settings, and they're left out: " + names + ".");
+        incoming.warnings.push_back("DSE has no commands for these settings, and they're" + std::string(kLeftOutList) +
+                                    names + ".");
     }
 
     if (times > 0)
     {
-        incoming.warnings.push_back("DSE sets values at once. " + std::to_string(times) +
-                                    (times == 1 ? " setting loses its time." : " settings lose their times."));
+        incoming.warnings.push_back("DSE sets values at once. " +
+                                    xsflib::Counted(times, "setting loses its time.", "settings lose their times."));
     }
 
     return incoming;
@@ -622,7 +574,7 @@ format::File ReplaceDseSound(const format::File& file, const song::DseSet& set, 
 
     // The new tracks, with the sound's banks and the chosen programs. A sound effect plays at most 4 tracks, and a song
     // at most 255.
-    Sequence tracks = WithDsePrograms(WithBanks(song.tracks, IdsOf(input.banks)), programs);
+    Sequence tracks = WithDsePrograms(WithBanks(song.tracks, song::DseBankIdsOf(input.banks)), programs);
     const TrackCount count = TracksOf(tracks);
     const std::size_t most = input.effects ? kDseEffectTracks : static_cast<std::size_t>(dse::Player::kHostTracks);
     if (count.tracks == 0 || count.tracks > most)
@@ -644,7 +596,7 @@ format::File ReplaceDseSound(const format::File& file, const song::DseSet& set, 
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the tracks for DSE. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the tracks for DSE", error.what()));
     }
 
     // The sequence keeps its first label. The label names its file.
@@ -680,7 +632,7 @@ std::vector<std::string> DseSoundWarnings(const song::DseSet& set, uint32_t soun
 {
     const auto& input = SoundAt(set, sound);
     std::vector<std::string> warnings = song.warnings;
-    const std::vector<uint16_t> ids = IdsOf(input.banks);
+    const std::vector<uint16_t> ids = song::DseBankIdsOf(input.banks);
     if (input.banks.empty())
     {
         warnings.push_back(song::DseSoundName(set, sound) + " plays no bank. Its notes are silent.");
@@ -691,8 +643,7 @@ std::vector<std::string> DseSoundWarnings(const song::DseSet& set, uint32_t soun
     const std::string first = song::DseBankName(*input.banks.front());
     if (SelectsOtherBanks(song.tracks, ids))
     {
-        warnings.push_back("The new tracks select banks that this sound doesn't play. They play " + first +
-                           " instead.");
+        warnings.push_back(std::string(kOtherBanksWarning) + " They play " + first + " instead.");
     }
     else if (std::ranges::any_of(SelectRuns(song.tracks),
                                  [&](const SelectRun& run) { return std::ranges::find(ids, run.id) == ids.end(); }))

@@ -23,6 +23,7 @@
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
 #include "edit/event_timelines.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "edit/tracks.h"
@@ -337,7 +338,7 @@ void EditUbiNote(Timeline& timeline, const NoteEdit& edit, std::size_t on, std::
         const int key = note.command.key + edit.transpose;
         if (key < 0 || key > kHighestKey)
         {
-            throw std::invalid_argument("Keys run from 0 to " + std::to_string(kHighestKey) + ".");
+            throw std::invalid_argument(KeyRangeRefusal(kHighestKey));
         }
         if (PlaysKit(channel, note.command.key) != PlaysKit(channel, key))
         {
@@ -374,7 +375,7 @@ void AddUbiNote(Timeline& timeline, const NewNote& addition)
     }
     if (addition.key < 0 || addition.key > kHighestKey)
     {
-        throw std::invalid_argument("Keys run from 0 to " + std::to_string(kHighestKey) + ".");
+        throw std::invalid_argument(KeyRangeRefusal(kHighestKey));
     }
     if (addition.length < 1)
     {

@@ -12,6 +12,7 @@
 
 #include "song/ds.h"
 #include "song/konami.h"
+#include "song/messages.h"
 #include "song/sequence_parts.h"
 
 namespace hokuto::song
@@ -26,8 +27,9 @@ using sequence_parts::ReadReason;
 using sequence_parts::ReadTrack;
 using sequence_parts::SequenceHead;
 
-// The note commands that each stretch ran, with the duty or the wave of each: by the track, the stretch and the item.
-using RanNotes = std::map<std::tuple<int, uint32_t, uint32_t>, uint32_t>;
+// The duty or the wave in force at each note command and each volume command (C0-CF) that a stretch ran, by the track,
+// the stretch and the item, and whether a duty or a wave command ran after the track's last note command.
+using RanPrograms = std::map<std::tuple<int, uint32_t, uint32_t>, std::pair<uint32_t, bool>>;
 
 // The items that each stretch of each track ran, by the track: a run for each stretch, in the order in which the track
 // ran them. A stretch without commands has an empty run.
@@ -43,7 +45,7 @@ std::optional<uint32_t> VolumeStartAt(const ntdlib::commands::Sequence& commands
     using ntdlib::commands::Kind;
     const auto is_volume = [&](uint32_t i)
     {
-        return commands.items[i].kind == Kind::kVolume && commands.items[i].index == 0;
+        return IsKonamiVolume(commands.items[i]);
     };
     const auto ends_frame = [&](uint32_t i)
     {
@@ -80,15 +82,18 @@ std::optional<uint32_t> VolumeStartAt(const ntdlib::commands::Sequence& commands
 
 // Sets each note of the tracks of a song of Konami's driver to what its command contains, in the place of what the
 // performer made of it for a MIDI file: the volume, and the sample of a sample note or else the track's duty or wave.
-// Another command can start a note: a volume command starts a PSG channel again, at the pitch of the last note command
-// that the track ran. Such a note takes that note command. The command needn't have started a note. A PSG note at
-// volume 0 is silent, and in the Eternal Duelist and Captain Tsubasa revisions a PSG note at the track's volume only
-// moves the pitch of the note that plays (ntdlib src/konami/sequencer.cpp and sequencer_wct2004.cpp, Op::kPsgNote and
-// Op::kVolume). The note before it in the arrangement can therefore name another command and show another key. A note
-// without a note command before it leads to no command. After a PSG note command at volume 0, the volume command sets
-// the volume of the note. Such a note names the volume command and shows the command's volume as its velocity. The key
-// and the duty or wave still come from the note command. The edits of such a note are in edit::EditKonamiNotes.
-// `starts`, where it isn't null, gains each note that a volume command starts (KonamiVolumeStarts).
+// Another command can start a note: a volume command (C0-CF) starts a PSG channel again, at the pitch of the last note
+// command that the track ran, with the volume command's volume and the duty or the wave in force there (agblib
+// src/konami/sequencer.cpp and sequencer_wct2004.cpp, Op::kVolume). A PSG note at volume 0 is silent, and in the
+// Eternal Duelist and Captain Tsubasa revisions a PSG note at the track's volume only moves the pitch of the note that
+// plays (Op::kPsgNote). The volume command of the frame of a PSG note command at volume 0 starts the note.
+// Each note that a volume command starts names the volume command, and shows its volume as the velocity and the duty or
+// the wave in force at it. The key comes from the note command before it: a PSG note keeps the key that the performer
+// gives it, and a sample note takes the note command's sample and semitones. A note that a volume command starts with
+// no note command before it shows the same, at the performer's key. Any other note names its note command. A note
+// without a note command or a volume command leads to no command. The edits of a note that a volume command starts are
+// in edit::EditKonamiNotes. `starts`, where it isn't null, gains each note that a volume command starts
+// (KonamiVolumeStarts).
 void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& commands, const KonamiRom& rom,
                         std::vector<KonamiVolumeStart>* starts)
 {
@@ -102,10 +107,11 @@ void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& co
     const std::map<uint32_t, uint32_t> items = ItemsByOffset(offsets);
 
     Runs runs;
-    RanNotes programs;
+    RanPrograms programs;
     for (const Track& track : sequence.tracks)
     {
         uint32_t program = 0;
+        bool program_after_note = false;
         std::vector<KonamiRun>& ran = runs[track.number];
         ran.resize(track.stretches.size());
         for (std::size_t s = 0; s < track.stretches.size(); s++)
@@ -125,10 +131,13 @@ void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& co
                 if (command.kind == Kind::kProgram && command.index < 2)
                 {
                     program = static_cast<uint32_t>(command.value.value / kOne);
+                    program_after_note = true;
                 }
-                else if (command.kind == Kind::kNote)
+                else if (command.kind == Kind::kNote || IsKonamiVolume(command))
                 {
-                    programs.emplace(std::tuple(track.number, static_cast<uint32_t>(s), i), program);
+                    programs.emplace(std::tuple(track.number, static_cast<uint32_t>(s), i),
+                                     std::pair(program, program_after_note && command.kind != Kind::kNote));
+                    program_after_note = command.kind == Kind::kNote ? false : program_after_note;
                 }
             }
         }
@@ -145,9 +154,17 @@ void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& co
             const std::span<const KonamiRun> ran =
                 held != runs.end() ? std::span<const KonamiRun>(held->second) : std::span<const KonamiRun>();
             std::optional<std::pair<uint32_t, uint32_t>> place;
+            std::optional<uint32_t> volume;
             if (found != items.end() && commands.items[found->second].kind == Kind::kNote)
             {
                 place = std::pair(note.stretch, found->second);
+
+                // A PSG note command at volume 0 starts no note. The volume command of the note's frame starts it.
+                const ntdlib::commands::Command& command = commands.items[found->second];
+                const KonamiRun run = note.stretch < ran.size() ? ran[note.stretch] : KonamiRun();
+                volume = IsKonamiSilentNote(command) && run.second > run.first
+                             ? VolumeStartAt(commands, run.first, run.second - 1, found->second)
+                             : std::nullopt;
             }
             else if (found != items.end())
             {
@@ -155,19 +172,19 @@ void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& co
                                                             track.number, revision);
                 place = before ? std::optional(std::pair(static_cast<uint32_t>(before->first), before->second))
                                : std::nullopt;
+                volume = IsKonamiVolume(commands.items[found->second]) ? std::optional(found->second) : std::nullopt;
+            }
 
-                const ntdlib::commands::Command& starter = commands.items[found->second];
-                if (starts != nullptr && starter.kind == Kind::kVolume && starter.index == 0)
-                {
-                    starts->push_back({note.command, place ? std::optional(offsets[place->second]) : std::nullopt,
-                                       holder != track.number});
-                }
+            if (starts != nullptr && volume)
+            {
+                starts->push_back({offsets[*volume], place ? std::optional(offsets[place->second]) : std::nullopt,
+                                   holder != track.number});
             }
 
             note.midi_key = note.key;
             note.start_gives_tick = false;
             note.bank_slot = 0;
-            if (!place)
+            if (!place && !volume)
             {
                 // No note command leads to this note. A PSG note keeps the key that the performer assigns it.
                 note.velocity = static_cast<uint8_t>(
@@ -180,33 +197,30 @@ void TakeKonamiCommands(Sequence& sequence, const ntdlib::commands::Sequence& co
                 continue;
             }
 
-            const auto& [stretch, item] = *place;
-            const ntdlib::commands::Command& command = commands.items[item];
-
-            // A PSG note command at volume 0 starts no note. The volume command of the note's frame starts it.
-            const KonamiRun run = note.stretch < ran.size() ? ran[note.stretch] : KonamiRun();
-            const std::optional<uint32_t> volume =
-                !command.sample && command.velocity == 0 && run.second > run.first
-                    ? VolumeStartAt(commands, run.first, run.second - 1, found->second)
-                    : std::nullopt;
-            if (starts != nullptr && volume && commands.items[found->second].kind == Kind::kNote)
-            {
-                starts->push_back({offsets[*volume], offsets[item], holder != track.number});
-            }
-            note.command = offsets[volume.value_or(item)];
-            note.stretch = volume ? note.stretch : stretch;
-            const int64_t level = volume ? commands.items[*volume].value.value : command.velocity;
+            // The duty or the wave in force at the volume command, or at the note command. A sample note plays the
+            // note command's sample, unless a command of the track selects another one after it.
+            const std::optional<ntdlib::commands::Command> command =
+                place ? std::optional(commands.items[place->second]) : std::nullopt;
+            const auto program = volume ? programs.find(std::tuple(holder, note.stretch, *volume))
+                                        : programs.find(std::tuple(holder, place->first, place->second));
+            const bool selected = program != programs.end() && program->second.second;
+            const bool sample_note = command && command->sample;
+            const int64_t level = volume ? commands.items[*volume].value.value : command->velocity;
+            note.command = offsets[volume.value_or(place ? place->second : 0)];
+            note.stretch = volume ? note.stretch : place->first;
             note.velocity = static_cast<uint8_t>(
-                KonamiVelocityOf(static_cast<int>(level / kOne), revision, command.sample.has_value()));
-            const auto program = programs.find(std::tuple(holder, stretch, item));
-            note.program = command.sample ? *command.sample : program != programs.end() ? program->second : 0;
-            note.sample_semitones = command.sample ? std::optional(static_cast<int8_t>(command.key)) : std::nullopt;
+                KonamiVelocityOf(static_cast<int>(level / kOne), revision,
+                                 command ? command->sample.has_value() : !agblib::konami::IsPsgTrack(track.number)));
+            note.program = sample_note && !selected    ? *command->sample
+                           : program != programs.end() ? program->second.first
+                                                       : 0;
+            note.sample_semitones = sample_note ? std::optional(static_cast<int8_t>(command->key)) : std::nullopt;
 
             // The revision without a mixer works out a sample's pitch from the channel's registers.
-            if (command.sample && revision != agblib::konami::Revision::kDungeonDiceMonsters)
+            if (sample_note && revision != agblib::konami::Revision::kDungeonDiceMonsters)
             {
                 note.key = static_cast<uint8_t>(
-                    std::clamp(samples.DsRootKey(*command.sample) + static_cast<int8_t>(command.key), 0, 127));
+                    std::clamp(samples.DsRootKey(*command->sample) + static_cast<int8_t>(command->key), 0, 127));
             }
         }
 
@@ -224,7 +238,7 @@ Sequence ReadWithStarts(const KonamiRom& rom, uint32_t sound, std::vector<Konami
     if (!agblib::konami::ReadSongHeader(rom.rom, rom.info.song_table, song, rom.info.revision, header) ||
         !rom.rom.Contains(header.base))
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(song) + ".");
+        throw std::runtime_error(NoRomSong(song));
     }
 
     // The performer plays one pass of the loop.

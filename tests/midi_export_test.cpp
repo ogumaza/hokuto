@@ -438,9 +438,9 @@ void TestBankExportErrors()
     const std::string without_file = error(2);
     const std::string missing = error(3);
 
-    SEQLIB_CHECK(without_instruments == "BANK_EMPTY has no instruments.");
-    SEQLIB_CHECK(without_file == "The archive has no file for BANK_OUTSIDE.");
-    SEQLIB_CHECK(missing == "The archive has no bank 3.");
+    SEQLIB_CHECK_EQ(without_instruments, "BANK_EMPTY has no instruments.");
+    SEQLIB_CHECK_EQ(without_file, "The archive has no file for BANK_OUTSIDE.");
+    SEQLIB_CHECK_EQ(missing, "The archive has no bank 3.");
 }
 
 // A bank's SFZ files go into a folder with the bank's name, and their samples into the folder samples beside it. The

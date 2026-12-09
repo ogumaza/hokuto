@@ -18,6 +18,7 @@
 #include "song/archive.h"
 #include "song/ds.h"
 #include "song/dse.h"
+#include "song/messages.h"
 #include "song/sequence_parts.h"
 #include "song/track_flow.h"
 
@@ -183,11 +184,11 @@ std::optional<DsFile> DsFileOf(const ntdlib::sdat::Archive& archive, const ntdli
 void AddDsCalls(Sequence& sequence, const std::optional<DsFile>& file)
 {
     // The calls and the variables come from the commands of the sequence's file. Every sequence of an SSAR starts
-    // a path through its bytecode, and the calls of each count. The DS's global variables start at -1. A file that
-    // the decoder can't read plays all the same.
+    // a path through its bytecode, and the calls of each count. A file that the decoder can't read plays all the
+    // same.
     if (file)
     {
-        SetCallsAndVariables(sequence, file->commands, file->starts, file->start, -1);
+        SetCallsAndVariables(sequence, file->commands, file->starts, file->start);
     }
 }
 
@@ -374,7 +375,7 @@ Sequence ReadSequence(const DsArchive& archive, uint32_t sound, const StartValue
     const std::string name = DsSoundName(archive, sound);
     if (sound >= archive.sounds.size() || !archive.sounds[sound])
     {
-        throw std::runtime_error("The archive has no sequence " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoArchiveSequence(sound));
     }
 
     // The performer plays one pass of the loop, with the sound's profile, and sets the variables before the sequence
@@ -500,9 +501,10 @@ struct DseBanks
 DseBanks DseBanksOf(const export_::dse::SequenceInput& input)
 {
     DseBanks banks;
+    banks.ids = DseBankIdsOf(input.banks);
+
     for (const auto& bank : input.banks)
     {
-        banks.ids.push_back(DseBankId(*bank));
         banks.names.push_back(DseBankName(*bank));
     }
 
@@ -613,7 +615,7 @@ Sequence ReadSequence(const DseSet& set, uint32_t sound)
     const std::string name = DseSoundName(set, sound);
     if (sound >= set.sounds.size())
     {
-        throw std::runtime_error("The image has no DSE sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoDseSound(sound));
     }
 
     // The performer plays one pass of the loop. A note's bank slot is the place in the sound's banks of the bank that
@@ -626,7 +628,8 @@ Sequence ReadSequence(const DseSet& set, uint32_t sound)
                                                             .build = set.build,
                                                             .tick_microseconds = DseSoundTick(set, sound),
                                                             .song_start = DseSoundStart(set, sound),
-                                                            .held_voices = set.held_voices});
+                                                            .held_voices = set.held_voices,
+                                                            .voices = set.voices});
     }
     catch (const std::runtime_error& error)
     {

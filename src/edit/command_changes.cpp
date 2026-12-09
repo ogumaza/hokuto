@@ -18,6 +18,7 @@
 #include "edit/commands.h"
 #include "edit/commands_parts.h"
 #include "edit/drivers.h"
+#include "edit/messages.h"
 #include "edit/mp2k.h"
 #include "edit/notes.h"
 #include "song/archive.h"
@@ -32,6 +33,11 @@ using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Source;
+
+// The texts that more than one place of this file writes.
+constexpr char kNoTypeChange[] = "Can't change the type of a command. Delete the command and insert a new one.";
+constexpr char kKeepCommandSize[] =
+    "Commands in this sequence must keep their positions. A change must keep the size of the command.";
 
 using commands_parts::CheckedOffsets;
 using commands_parts::CommandItem;
@@ -65,7 +71,7 @@ uint32_t CommandItem(const std::vector<uint32_t>& offsets, uint32_t offset)
     const std::optional<uint32_t> item = ItemAtOffset(offsets, offset);
     if (!item)
     {
-        throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+        throw std::invalid_argument(kCommandNotInList);
     }
 
     return *item;
@@ -199,7 +205,7 @@ Edited ChangeCommand(const format::File& file, uint32_t sequence, const CommandP
     const Command& before = commands.items.at(item);
     if (command.kind != before.kind)
     {
-        throw std::invalid_argument("Can't change the type of a command. Delete the command and insert a new one.");
+        throw std::invalid_argument(kNoTypeChange);
     }
     if (command.kind == Kind::kData || command.kind == Kind::kOther)
     {
@@ -248,7 +254,7 @@ Edited ChangeCommand(const format::File& file, uint32_t sequence, const CommandP
 
     if (ntdlib::commands::HasTarget(command.kind) && !command.target_outside && command.target > commands.items.size())
     {
-        throw std::invalid_argument("A jump, call or track start must point to a command in this sequence.");
+        throw std::invalid_argument(kTargetInSequence);
     }
 
     // The other commands keep their bytes. In a sequence whose bytes keep their places, the command keeps its size.
@@ -257,8 +263,7 @@ Edited ChangeCommand(const format::File& file, uint32_t sequence, const CommandP
     if (console.engine != format::Engine::kGba && !console.driver && CheckedOffsets(changed, console) != offsets &&
         KeepsPlaces(file, commands))
     {
-        throw std::invalid_argument(
-            "Commands in this sequence must keep their positions. A change must keep the size of the command.");
+        throw std::invalid_argument(kKeepCommandSize);
     }
 
     Edited edited = Unchanged(file, sequence);
@@ -286,7 +291,7 @@ Edited ChangeCommands(const format::File& file, uint32_t sequence, std::span<con
         const Command& old = before.items.at(item);
         if (commands[i].kind != old.kind)
         {
-            throw std::invalid_argument("Can't change the type of a command. Delete the command and insert a new one.");
+            throw std::invalid_argument(kNoTypeChange);
         }
         if (old.kind == Kind::kNote || old.kind == Kind::kData || old.kind == Kind::kOther)
         {
@@ -301,7 +306,7 @@ Edited ChangeCommands(const format::File& file, uint32_t sequence, std::span<con
         if (ntdlib::commands::HasTarget(old.kind) && !commands[i].target_outside &&
             commands[i].target > before.items.size())
         {
-            throw std::invalid_argument("A jump, call or track start must point to a command in this sequence.");
+            throw std::invalid_argument(kTargetInSequence);
         }
 
         changed.items[item] = Nearest(console, commands[i]);
@@ -315,8 +320,7 @@ Edited ChangeCommands(const format::File& file, uint32_t sequence, std::span<con
     if (console.engine != format::Engine::kGba && !console.driver && CheckedOffsets(changed, console) != offsets &&
         KeepsPlaces(file, before))
     {
-        throw std::invalid_argument(
-            "Commands in this sequence must keep their positions. A change must keep the size of the command.");
+        throw std::invalid_argument(kKeepCommandSize);
     }
 
     Edited edited = Unchanged(file, sequence);
@@ -346,7 +350,7 @@ Edited MoveAndChangeCommands(const format::File& file, uint32_t sequence, std::s
         const std::optional<uint32_t> item = moved.items.at(ItemAt(first, first_offsets, place.command));
         if (!item || *item >= middle.items.size())
         {
-            throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+            throw std::invalid_argument(kCommandNotInList);
         }
 
         after.push_back({offsets[*item], place.stretch});

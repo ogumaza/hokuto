@@ -221,27 +221,27 @@ void TestText()
         XSFLIB_CHECK(!KindName(static_cast<Kind>(kind)).empty());
     }
     XSFLIB_CHECK(KindName(Kind::kData) == "Data" && KindName(Kind::kOpenTrack) == "Open Track");
-    XSFLIB_CHECK(KindName(Kind::kCompareGreaterOrEqual) == "Compare ≥");
-    XSFLIB_CHECK(Cell(track, kNote, ListColumn::kType) == "Note");
+    SEQLIB_CHECK_EQ(KindName(Kind::kCompareGreaterOrEqual), "Compare ≥");
+    SEQLIB_CHECK_EQ(Cell(track, kNote, ListColumn::kType), "Note");
     XSFLIB_CHECK(Cell(track, kNote, ListColumn::kStart) == hokuto::app::PositionText(0.0, 4));
     XSFLIB_CHECK(Cell(track, kWait, ListColumn::kStart) == hokuto::app::PositionText(1.0, 4));
     XSFLIB_CHECK(Cell(track, kNote, ListColumn::kLength) == hokuto::app::LengthText(0.5, 4));
     XSFLIB_CHECK(Cell(track, kNote, ListColumn::kData1) == "C3" && Cell(track, kNote, ListColumn::kData2) == "100");
-    XSFLIB_CHECK(Cell(track, kNote, ListColumn::kComment) == "Start");
+    SEQLIB_CHECK_EQ(Cell(track, kNote, ListColumn::kComment), "Start");
     XSFLIB_CHECK(Cell(track, kVolume, ListColumn::kData1) == "100" &&
                  Cell(track, kVolume, ListColumn::kComment) == "Loop");
-    XSFLIB_CHECK(Cell(track, kRandomVolume, ListColumn::kData1) == "Random 0 to 127");
-    XSFLIB_CHECK(Cell(track, kVariableVolume, ListColumn::kData1) == "Variable 3");
+    SEQLIB_CHECK_EQ(Cell(track, kRandomVolume, ListColumn::kData1), "Random 0 to 127");
+    SEQLIB_CHECK_EQ(Cell(track, kVariableVolume, ListColumn::kData1), "Variable 3");
     XSFLIB_CHECK(Cell(track, kSend, ListColumn::kData1) == "A" && Cell(track, kSend, ListColumn::kData2) == "64");
     XSFLIB_CHECK(Cell(track, kLfo, ListColumn::kData1) == "LFO 1" && Cell(track, kLfo, ListColumn::kData2) == "0.5");
     XSFLIB_CHECK(Cell(track, kSet, ListColumn::kType) == "Set" &&
                  Cell(track, kSet, ListColumn::kData1) == "Variable 5");
     XSFLIB_CHECK(Cell(track, kJump, ListColumn::kData1) == "Start" &&
                  Cell(track, kJumpToEnd, ListColumn::kData1) == "End");
-    XSFLIB_CHECK(Cell(track, kAllocate, ListColumn::kData1) == "0, 1, 2");
-    XSFLIB_CHECK(Cell(track, kTranspose, ListColumn::kData1) == "-100 cents");
-    XSFLIB_CHECK(Cell(track, kTempo, ListColumn::kData1) == "120 BPM");
-    XSFLIB_CHECK(Cell(track, kNoteWait, ListColumn::kData1) == "Off");
+    SEQLIB_CHECK_EQ(Cell(track, kAllocate, ListColumn::kData1), "0, 1, 2");
+    SEQLIB_CHECK_EQ(Cell(track, kTranspose, ListColumn::kData1), "-100 cents");
+    SEQLIB_CHECK_EQ(Cell(track, kTempo, ListColumn::kData1), "120 BPM");
+    SEQLIB_CHECK_EQ(Cell(track, kNoteWait, ListColumn::kData1), "Off");
     XSFLIB_CHECK(Cell(track, kOpen, ListColumn::kData1) == "Track 1" &&
                  Cell(track, kOpen, ListColumn::kData2) == "Loop");
     XSFLIB_CHECK(Cell(track, kEnd, ListColumn::kData1).empty() && Cell(track, kWait, ListColumn::kData1).empty());
@@ -250,9 +250,66 @@ void TestText()
     ListTrack targeted = track;
     targeted.entries[kRandomVolume] = {0, 2, 0};
     targeted.entries[kVolume] = {1, 0, 0};
-    XSFLIB_CHECK(Cell(targeted, kRandomVolume, ListColumn::kComment) == "2 jumps");
-    XSFLIB_CHECK(Cell(targeted, kVolume, ListColumn::kComment) == "Loop");
+    SEQLIB_CHECK_EQ(Cell(targeted, kRandomVolume, ListColumn::kComment), "2 jumps");
+    SEQLIB_CHECK_EQ(Cell(targeted, kVolume, ListColumn::kComment), "Loop");
     XSFLIB_CHECK(Cell(targeted, kSend, ListColumn::kComment).empty());
+}
+
+// The text of each cell that takes typing reads back as that text. Typed into the same cell of a command with other
+// values, it makes a command whose cell shows the same text. A change to the words of a cell has to change what typing
+// reads with it.
+void TestShownTextTypesBack()
+{
+    const ListTrack shown = HandMade();
+    ListTrack other = HandMade();
+    const auto set = [&other](Row row, Argument value, uint8_t index)
+    {
+        other.rows[row].command.value = value;
+        other.rows[row].command.index = index;
+    };
+    other.rows[kNote].command.key = 62;
+    other.rows[kNote].command.velocity = 90 * kOne;
+    set(kNote, Plain(12), 0);
+    set(kWait, Plain(24), 0);
+    set(kVolume, Plain(90), 0);
+    set(kRandomVolume, Argument{Source::kRandom, 10 * kOne, 20 * kOne}, 0);
+    set(kVariableVolume, Argument{Source::kVariable, 4, 0}, 0);
+    set(kSend, Plain(32), 1);
+    set(kLfo, Argument{Source::kValue, kOne / 4, 0}, 2);
+    set(kSet, Plain(3), 6);
+    set(kAllocate, Plain(3), 0);
+    set(kTranspose, Plain(-200), 0);
+    set(kTempo, Plain(90), 0);
+    set(kNoteWait, Plain(1), 0);
+    set(kOpen, Argument{}, 2);
+
+    std::size_t typed = 0;
+    for (std::size_t row = 0; row < kRows; row++)
+    {
+        for (const ListColumn column : {ListColumn::kLength, ListColumn::kData1, ListColumn::kData2})
+        {
+            if (!Typable(shown, shown.rows[row], column) || !Typable(other, other.rows[row], column))
+            {
+                continue;
+            }
+
+            const std::string text = Cell(shown, row, column);
+            const std::optional<ListEdit> edit = TypedListEdit(other, row, column, text);
+            if (!edit)
+            {
+                SEQLIB_CHECK_EQ(Cell(other, row, column), text);
+                continue;
+            }
+
+            SEQLIB_CHECK_EQ(edit->refused, "");
+            XSFLIB_CHECK(edit->action == ListEdit::Action::kChange);
+            ListTrack changed = other;
+            changed.rows[row].command = edit->command;
+            SEQLIB_CHECK_EQ(Cell(changed, row, column), text);
+            typed++;
+        }
+    }
+    XSFLIB_CHECK(typed >= 15);
 }
 
 // A typed value changes the command. A value from a random number or a variable can be typed too. A value outside the
@@ -270,18 +327,18 @@ void TestTypedValues()
     const std::optional<Command> on = Typed(track, kNoteWait, ListColumn::kData1, "on");
 
     XSFLIB_CHECK((quieter && quieter->value == Argument{Source::kValue, 90 * kOne, 0}));
-    XSFLIB_CHECK(TypedName(track, kVolume, ListColumn::kData1, "90") == "Set Main Value");
+    SEQLIB_CHECK_EQ(TypedName(track, kVolume, ListColumn::kData1, "90"), "Set Main Value");
     SEQLIB_REQUIRE((random && random->value == Argument{Source::kRandom, 10 * kOne, 20 * kOne}));
     XSFLIB_CHECK(bracketed && bracketed->value == random->value);
     XSFLIB_CHECK((variable && variable->value == Argument{Source::kVariable, 4, 0}));
     XSFLIB_CHECK(lower && lower->value.value == -200 * kOne && slower && slower->value.value == 90 * kOne);
     XSFLIB_CHECK(on && on->value.value == kOne);
-    XSFLIB_CHECK(Refused(track, kVolume, ListColumn::kData1, "300") == "Volume must be between 0 and 255.");
-    XSFLIB_CHECK(Refused(track, kVolume, ListColumn::kData1, "variable 300") ==
-                 "The variable number must be between 0 and 255.");
-    XSFLIB_CHECK(Refused(track, kVolume, ListColumn::kData1, "loud") ==
-                 "Can't read \"loud\". A value is a number (with or without its unit), \"random 0 to 127\" or "
-                 "\"variable 3\".");
+    SEQLIB_CHECK_EQ(Refused(track, kVolume, ListColumn::kData1, "300"), "Volume must be between 0 and 255.");
+    SEQLIB_CHECK_EQ(Refused(track, kVolume, ListColumn::kData1, "variable 300"),
+                    "The variable number must be between 0 and 255.");
+    SEQLIB_CHECK_EQ(Refused(track, kVolume, ListColumn::kData1, "loud"),
+                    "Can't read \"loud\". A value is a number (with or without its unit), \"random 0 to 127\" or "
+                    "\"variable 3\".");
     XSFLIB_CHECK(!TypedListEdit(track, kVolume, ListColumn::kData1, " 100 "));
     XSFLIB_CHECK(!TypedListEdit(track, kVolume, ListColumn::kType, "Pan"));
 }
@@ -301,9 +358,9 @@ void TestTypedKonamiVolumes()
     const std::optional<Command> loud = Typed(sampled, kVolume, ListColumn::kData1, "127");
     XSFLIB_CHECK((most && most->value == Argument{Source::kValue, 15 * kOne, 0}));
     XSFLIB_CHECK((loud && loud->value == Argument{Source::kValue, 127 * kOne, 0}));
-    XSFLIB_CHECK(Refused(psg, kVolume, ListColumn::kData1, "16") == "Volume must be between 0 and 15.");
-    XSFLIB_CHECK(Refused(psg, kVolume, ListColumn::kData1, "99") == "Volume must be between 0 and 15.");
-    XSFLIB_CHECK(Refused(sampled, kVolume, ListColumn::kData1, "128") == "Volume must be between 0 and 127.");
+    SEQLIB_CHECK_EQ(Refused(psg, kVolume, ListColumn::kData1, "16"), "Volume must be between 0 and 15.");
+    SEQLIB_CHECK_EQ(Refused(psg, kVolume, ListColumn::kData1, "99"), "Volume must be between 0 and 15.");
+    SEQLIB_CHECK_EQ(Refused(sampled, kVolume, ListColumn::kData1, "128"), "Volume must be between 0 and 127.");
 
     // The Key Editor types a point's value the same way, with the number of its track.
     const Command volume = psg.rows[kVolume].command;
@@ -336,14 +393,14 @@ void TestTypedNotesAndLengths()
     XSFLIB_CHECK(Typed(track, kNote, ListColumn::kData1, "62") == higher);
     XSFLIB_CHECK(softer && softer->velocity == 90 * kOne &&
                  Refused(track, kNote, ListColumn::kData2, "128") == "Velocity must be between 0 and 127.");
-    XSFLIB_CHECK(Refused(track, kNote, ListColumn::kData1, "200") == "The key must be between 0 and 127 (C-2 to G8).");
-    XSFLIB_CHECK(Refused(track, kNote, ListColumn::kData1, "H3") ==
-                 "Can't read \"H3\". A key is a number from 0 to 127 or a name, such as C3 for middle C.");
-    XSFLIB_CHECK(Refused(track, kNote, ListColumn::kStart, "2.1.1.0") ==
-                 "Can't read \"2.1.1.0\". A start is a position, such as 2. 1. 0.");
-    XSFLIB_CHECK(Refused(track, kNote, ListColumn::kLength, "0.1.0.0") ==
-                 "Can't read \"0.1.0.0\". A length is a number of beats, sixteenths and ticks, such as "
-                 "0. 1. 0. It can also be \"random 0 to 48\" or \"variable 3\".");
+    SEQLIB_CHECK_EQ(Refused(track, kNote, ListColumn::kData1, "200"), "The key must be between 0 and 127 (C-2 to G8).");
+    SEQLIB_CHECK_EQ(Refused(track, kNote, ListColumn::kData1, "H3"),
+                    "Can't read \"H3\". A key is a number from 0 to 127 or a name, such as C3 for middle C.");
+    SEQLIB_CHECK_EQ(Refused(track, kNote, ListColumn::kStart, "2.1.1.0"),
+                    "Can't read \"2.1.1.0\". A start is a position, such as 2. 1. 0.");
+    SEQLIB_CHECK_EQ(Refused(track, kNote, ListColumn::kLength, "0.1.0.0"),
+                    "Can't read \"0.1.0.0\". A length is a number of beats, sixteenths and ticks, such as "
+                    "0. 1. 0. It can also be \"random 0 to 48\" or \"variable 3\".");
     XSFLIB_CHECK(moved && moved->action == ListEdit::Action::kMove && moved->shift == 48 && moved->name == "Move");
 
     // A field that closes on the value that it opened with makes no edit and no message.
@@ -358,12 +415,12 @@ void TestTypedNotesAndLengths()
     XSFLIB_CHECK(!Typable(track, track.rows[kNoteWait], ListColumn::kStart));
     XSFLIB_CHECK(!Typable(track, track.rows[kWait], ListColumn::kStart));
     XSFLIB_CHECK(shorter && shorter->value.value == 12 * kOne);
-    XSFLIB_CHECK(TypedName(track, kNote, ListColumn::kLength, "0. 1. 0") == "Size");
+    SEQLIB_CHECK_EQ(TypedName(track, kNote, ListColumn::kLength, "0. 1. 0"), "Size");
     XSFLIB_CHECK((waits && waits->value == Argument{Source::kRandom, 12 * kOne, 24 * kOne}));
-    XSFLIB_CHECK(TypedName(track, kWait, ListColumn::kLength, "0. 2. 0") == "Set Main Value");
+    SEQLIB_CHECK_EQ(TypedName(track, kWait, ListColumn::kLength, "0. 2. 0"), "Set Main Value");
     XSFLIB_CHECK(!TypedListEdit(track, kWait, ListColumn::kLength, "1"));
     XSFLIB_CHECK((ramp && ramp->time == Argument{Source::kValue, 12 * kOne, 0}));
-    XSFLIB_CHECK(TypedName(track, kVolume, ListColumn::kLength, "0. 1. 0") == "Change Command");
+    SEQLIB_CHECK_EQ(TypedName(track, kVolume, ListColumn::kLength, "0. 1. 0"), "Change Command");
     XSFLIB_CHECK(sudden && !sudden->time);
     XSFLIB_CHECK(Typable(track, track.rows[kVolume], ListColumn::kLength));
     XSFLIB_CHECK(!Typable(track, track.rows[kAllocate], ListColumn::kLength));
@@ -382,11 +439,11 @@ void TestTypedIndices()
 
     XSFLIB_CHECK(bus && bus->index == 1 && fx && fx->index == 2 &&
                  Refused(track, kSend, ListColumn::kData1, "D") == "Can't read \"D\". A bus is A, B or C.");
-    XSFLIB_CHECK(Refused(track, kLfo, ListColumn::kData1, "LFO 5") == "The LFO number must be between 0 and 3.");
+    SEQLIB_CHECK_EQ(Refused(track, kLfo, ListColumn::kData1, "LFO 5"), "The LFO number must be between 0 and 3.");
     XSFLIB_CHECK(variable && variable->index == 7);
     XSFLIB_CHECK(tracks && tracks->value.value == 9 * kOne);
     XSFLIB_CHECK(opened && opened->index == 2);
-    XSFLIB_CHECK(Refused(track, kOpen, ListColumn::kData1, "16") == "The track number must be between 0 and 15.");
+    SEQLIB_CHECK_EQ(Refused(track, kOpen, ListColumn::kData1, "16"), "The track number must be between 0 and 15.");
 }
 
 // A target comes from the labels, and the condition switches on and off. A new command goes before a row, and a
@@ -643,7 +700,7 @@ void TestLabelsAndSubroutines()
     const ListSubroutine more{"Sub", 15, runs, 0, 63, 1};
     XSFLIB_CHECK(CallsText(one) == "1 call in this sound" &&
                  CallsTooltip(one).starts_with("All calls to this subroutine"));
-    XSFLIB_CHECK(CallsText(more) == "1 call in this sound, 62 elsewhere in the sequence");
+    SEQLIB_CHECK_EQ(CallsText(more), "1 call in this sound, 62 elsewhere in the sequence");
     XSFLIB_CHECK(CallsTooltip(more).find("The other 62 are in other sounds") != std::string::npos);
 
     // A part outside calls starts at its first note's row. A part without its note starts at the first row at its start
@@ -747,11 +804,11 @@ void TestUnits()
     const hokuto::song::Console gba{.engine = hokuto::format::Engine::kGba};
     const hokuto::song::Console switch_console;
     const ntdlib::commands::Fixed value = 44 * ntdlib::commands::kOne;
-    XSFLIB_CHECK(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kLfoSpeed, value) == "44");
-    XSFLIB_CHECK(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kLfoDelay, value) == "44");
-    XSFLIB_CHECK(hokuto::app::ValueText(switch_console, ntdlib::commands::Kind::kLfoSpeed, value) == "44 Hz");
-    XSFLIB_CHECK(hokuto::app::ValueText(switch_console, ntdlib::commands::Kind::kLfoDelay, value) == "44 ms");
-    XSFLIB_CHECK(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kTempo, value) == "44 BPM");
+    SEQLIB_CHECK_EQ(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kLfoSpeed, value), "44");
+    SEQLIB_CHECK_EQ(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kLfoDelay, value), "44");
+    SEQLIB_CHECK_EQ(hokuto::app::ValueText(switch_console, ntdlib::commands::Kind::kLfoSpeed, value), "44 Hz");
+    SEQLIB_CHECK_EQ(hokuto::app::ValueText(switch_console, ntdlib::commands::Kind::kLfoDelay, value), "44 ms");
+    SEQLIB_CHECK_EQ(hokuto::app::ValueText(gba, ntdlib::commands::Kind::kTempo, value), "44 BPM");
 }
 
 // A part of the arrangement uses the label of its subroutine without the start that the labels share. A pattern of the
@@ -762,9 +819,9 @@ void TestSubroutineNames()
     const std::map<uint32_t, std::string> labels = {{0x10, "SMF_BGM_TITLE_Track_1_0"}, {0x40, "SMF_BGM_TITLE_Start"}};
     const std::size_t shared = SharedLabelStart(labels);
     XSFLIB_CHECK(shared == 14);
-    XSFLIB_CHECK(SubroutineName(labels, shared, 0x10) == "Track_1_0");
-    XSFLIB_CHECK(SubroutineName(labels, shared, 0x40) == "Start");
-    XSFLIB_CHECK(SubroutineName(labels, shared, 0x1A4) == "0x1A4");
+    SEQLIB_CHECK_EQ(SubroutineName(labels, shared, 0x10), "Track_1_0");
+    SEQLIB_CHECK_EQ(SubroutineName(labels, shared, 0x40), "Start");
+    SEQLIB_CHECK_EQ(SubroutineName(labels, shared, 0x1A4), "0x1A4");
     XSFLIB_CHECK(SubroutineName({}, 0, 0x1A4) == "0x1A4" && SubroutineName({}, 0, 0x2C0) == "0x2C0");
     XSFLIB_CHECK(SharedLabelStart({{0x10, "Loop"}}) == 0 && OffsetText(0) == "0x0");
 }
@@ -835,7 +892,7 @@ void TestGbaPartLabels()
     const std::map<uint32_t, std::string> labels = PartLabels(labeled_song, labeled, 0);
     XSFLIB_CHECK(named == pattern && labeled_song.labels.empty());
     XSFLIB_CHECK(labels == (std::map<uint32_t, std::string>{{pattern, "Riff"}}));
-    XSFLIB_CHECK(SubroutineName(labels, SharedLabelStart(labels), pattern) == "Riff");
+    SEQLIB_CHECK_EQ(SubroutineName(labels, SharedLabelStart(labels), pattern), "Riff");
 
     hokuto::song::Sequence read = labeled_song;
     read.labels = {{4, "Track_1_0"}};
@@ -852,6 +909,7 @@ int main()
                                     {
                                         TestText();
                                         TestTypedValues();
+                                        TestShownTextTypesBack();
                                         TestTypedKonamiVolumes();
                                         TestTypedNotesAndLengths();
                                         TestTypedIndices();

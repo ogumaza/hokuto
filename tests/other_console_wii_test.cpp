@@ -300,7 +300,7 @@ void TestWiiValues()
 
     const std::string refusal =
         ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForOtherConsole(effects, 1, sar::Flavor::kCafe); });
-    XSFLIB_CHECK(refusal == "Only a sequence sound can be sent to another console.");
+    SEQLIB_CHECK_EQ(refusal, "Only a sequence sound can be sent to another console.");
 }
 
 // The song for the Wii, in the bytes of the console of `flavor`. Its values of 16 bits take the console's byte order:

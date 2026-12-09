@@ -26,6 +26,7 @@
 #include "xsflib/bytes.h"
 
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/streams.h"
 #include "edit/streams_parts.h"
 #include "format/kinds.h"
@@ -169,12 +170,11 @@ std::vector<uint8_t> WiiStreamWithValues(std::span<const uint8_t> bytes, const S
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't apply these values to the stream. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText(kApplyStreamValues, error.what()));
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't decode the stream. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("decode the stream", error.what()));
     }
 }
 
@@ -196,8 +196,7 @@ IncomingStream ReadIncomingWiiStreamFile(std::span<const uint8_t> bytes,
         const uint32_t size = bytes.size() >= kWiiStreamHeaderSize ? xsflib::LoadBe32(&bytes[kWiiSizeField]) : 0;
         if (size < kWiiStreamHeaderSize || size > bytes.size())
         {
-            throw std::invalid_argument("Its header gives a size of " + std::to_string(size) +
-                                        " bytes, but the file has " + std::to_string(bytes.size()) + " bytes.");
+            throw std::invalid_argument(SizeMismatch(size, bytes.size()));
         }
 
         incoming.bytes.assign(bytes.begin(), bytes.begin() + size);
@@ -222,7 +221,7 @@ IncomingStream ReadIncomingWiiStreamFile(std::span<const uint8_t> bytes,
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't convert it for the Wii. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("convert it for the Wii", error.what()));
     }
 
     DescribeWii(stream, kWiiStreamVersion, incoming);
@@ -245,7 +244,7 @@ IncomingStream ReadIncomingWiiStreamWav(std::span<const uint8_t> bytes, sar::Wav
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't make a stream from it. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("make a stream from it", error.what()));
     }
 
     DescribeWii(stream, kWiiStreamVersion, wav.incoming);
@@ -272,7 +271,7 @@ StreamChanges ChangesOfWiiStream(const format::File& file, const rsar::SoundArch
     const std::optional<uint32_t> id = song::StreamFileOf(archive, sound);
     if (!id)
     {
-        throw std::invalid_argument("Only streams in separate files beside the archive can be replaced.");
+        throw std::invalid_argument(kOnlySeparateStreams);
     }
 
     // The other sounds that play the file, and the channels that the sound's entry names. The stream file gives the

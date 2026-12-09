@@ -520,15 +520,15 @@ void TestNames()
     {
         return file == "BGM_TITLE.wav" || file == "BGM_TITLE 2.wav";
     };
-    SEQLIB_CHECK(BatchFileNames(std::vector<std::string>{"BGM_TITLE"}, ".wav", there)[0] == "BGM_TITLE 3.wav");
+    SEQLIB_CHECK_EQ(BatchFileNames(std::vector<std::string>{"BGM_TITLE"}, ".wav", there)[0], "BGM_TITLE 3.wav");
 
     const NamingScheme scheme = {.tokens = {NameToken::kProject, NameToken::kNumber, NameToken::kSong}};
     const NamingScheme texts = {.tokens = {NameToken::kText, NameToken::kTrack, NameToken::kSong}, .separator = "_"};
     const NameParts mix = {.project = "", .song = "BGM_TITLE", .number = 7};
     const NameParts stem = {.project = "mset", .song = "BGM_TITLE", .number = 1234, .track = "Track 3"};
-    SEQLIB_CHECK(SchemeName(scheme, mix) == "007 - BGM_TITLE");
-    SEQLIB_CHECK(SchemeName(scheme, stem) == "mset - 1234 - BGM_TITLE - Track 3");
-    SEQLIB_CHECK(SchemeName(texts, stem) == "Track 3_BGM_TITLE");
+    SEQLIB_CHECK_EQ(SchemeName(scheme, mix), "007 - BGM_TITLE");
+    SEQLIB_CHECK_EQ(SchemeName(scheme, stem), "mset - 1234 - BGM_TITLE - Track 3");
+    SEQLIB_CHECK_EQ(SchemeName(texts, stem), "Track 3_BGM_TITLE");
     SEQLIB_CHECK(SchemeName({.tokens = {}}, mix).empty());
 }
 

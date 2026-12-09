@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -83,6 +84,14 @@ std::vector<uint8_t> EncodeGbaSample(std::span<const int16_t> samples, uint32_t 
 format::File WithLastRunBytes(const format::File& file, std::size_t offset, std::span<const uint8_t> bytes,
                               uint8_t padding);
 
+// The std::invalid_argument of an edit that finds no room in a GBA ROM for its new bytes. A caller tells it from other
+// refusals by the type, never by the message.
+class NoRoomForBytes : public std::invalid_argument
+{
+public:
+    using std::invalid_argument::invalid_argument;
+};
+
 // A version of a file with new bytes, and the bytes' ROM address.
 struct PlacedGbaBytes
 {
@@ -94,7 +103,7 @@ struct PlacedGbaBytes
 // bytes in the run of 0xFF bytes at the ROM's end, or else on a multiple of 4 bytes after the ROM's end. Zeros follow
 // them up to a multiple of 4 bytes, at least one: bytes that end in 0xFF stay out of the run. Past the 32 MiB that the
 // GBA maps, the bytes go into the ROM's first filler run with room, where the file allows it
-// (NativeArchive::gba_filler). Throws std::invalid_argument with a message for the user for a ROM without room. In a
+// (NativeArchive::gba_filler). Throws NoRoomForBytes with a message for the user for a ROM without room. In a
 // ROM with another driver, the free space starts at its floor at the earliest (NativeArchive::gba_free_floor).
 PlacedGbaBytes WithGbaNewBytes(const format::File& file, std::span<const uint8_t> bytes);
 

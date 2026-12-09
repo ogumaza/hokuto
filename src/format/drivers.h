@@ -35,7 +35,6 @@ struct DriverFacts
 {
     Engine engine = Engine::kKonami;
     std::string_view title;       // the driver in a sentence, such as "Konami's driver"
-    std::string_view engine_name; // the engine in a sentence, such as "Konami's" for "Konami's engine"
     uint8_t most_revision = 0;    // the driver's last revision
     bool two_byte_fields = false; // whether a field of the ROM's tables can hold 2 bytes
     bool key_holds_byte = false;  // whether a note's key stores the byte of its command, up to 255

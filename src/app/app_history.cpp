@@ -189,7 +189,7 @@ void App::Do(std::string name, std::string details, format::File file, std::opti
     }
     catch (const std::invalid_argument& error)
     {
-        ShowMessage("Can't make this edit. " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("make this edit", error.what()));
         return;
     }
 

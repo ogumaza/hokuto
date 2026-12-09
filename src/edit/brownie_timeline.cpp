@@ -19,6 +19,7 @@
 #include "edit/brownie.h"
 #include "edit/brownie_parts.h"
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 #include "format/brownie_items.h"
 
 namespace hokuto::edit
@@ -49,6 +50,9 @@ using brownie_parts::TimelineOf;
 using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::Sequence;
+
+// The texts that more than one place of this file writes.
+constexpr char kCommandNotInArrangement[] = "The command isn't where the arrangement shows it.";
 
 // Adds `channel` to `channels` at each item of `sequence` that the channel reads from item `start`: through jumps and
 // calls, up to a word, data, a return or an end.
@@ -243,7 +247,7 @@ uint32_t ItemAt(const Code& code, uint32_t offset)
     const std::optional<uint32_t> item = ItemAtOffset(code.offsets, offset);
     if (!item)
     {
-        throw std::invalid_argument("The command isn't where the arrangement shows it.");
+        throw std::invalid_argument(kCommandNotInArrangement);
     }
 
     return *item;
@@ -400,8 +404,7 @@ void Place(Timeline& timeline, Placing placing)
         }
         if (segment.wait.command.kind == Kind::kNote)
         {
-            throw std::invalid_argument(
-                "A note sounds until the track's next note at most. Move that note, or remove it, first.");
+            throw std::invalid_argument(kNoteUntilNextNote);
         }
 
         segment.wait = {Hold(), std::nullopt, std::nullopt};
@@ -496,7 +499,7 @@ uint32_t BlockStart(const Code& code, const song::Stretch& stretch, std::size_t 
         }
     }
 
-    throw std::invalid_argument("The command isn't where the arrangement shows it.");
+    throw std::invalid_argument(kCommandNotInArrangement);
 }
 
 } // namespace brownie_parts

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// What the tests of DSE's playback share: the output of ntdlib's dse::Player run directly, and the output of Hokuto's
-// model of a set's sound, for the first frames of the model.
+// What the tests of DSE's songs share: the output of ntdlib's dse::Player run directly, the channel at each note of a
+// track there, and the output of Hokuto's model of a set's sound, for the first frames of the model.
 
 #pragma once
 
@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "ntdlib/dse/driver.h"
 #include "ntdlib/dse/player.h"
 #include "ntdlib/ntr/snd/driver.h"
 #include "ntdlib/ntr/sound.h"
+#include "xsflib/testing/check.h"
 
 #include "song/dse.h"
 #include "song/sequence.h"
@@ -49,6 +51,32 @@ inline std::vector<int16_t> DirectDse(const song::DseSet& set, uint32_t sound, i
     ntdlib::ntr::AppendPcm16(out, samples);
 
     return samples;
+}
+
+// The channel at each note of the track in slot `track` of sound `sound`, as ntdlib's DSE driver plays them in the
+// first 20 seconds. A looped track plays several passes.
+inline std::vector<ntdlib::dse::ChannelView> DseNoteChannels(const song::DseSet& set, uint32_t sound, int track)
+{
+    ntdlib::dse::Player player({.build = set.build});
+    std::vector<ntdlib::dse::ChannelView> channels;
+    ntdlib::dse::SequenceHooks hooks;
+    hooks.on_note = [&player, &channels, track](const ntdlib::dse::NoteEvent& note)
+    {
+        if (note.track == track)
+        {
+            channels.push_back(player.Driver().GetChannel(note.channel));
+        }
+    };
+    player.Driver().SetHooks(std::move(hooks));
+    const ntdlib::dse::SequenceFiles files = set.sounds.at(sound).Files();
+    player.LoadBanks(files);
+    XSFLIB_CHECK(player.Start(files));
+    for (int tick = 0; tick < 2000; tick++)
+    {
+        player.RunTick();
+    }
+
+    return channels;
 }
 
 // The model's output for kDseFrames frames of sound `sound`, or fewer where the sound ends.

@@ -15,6 +15,7 @@
 
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/sar/formats.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
@@ -48,6 +49,10 @@ using replace_common::WavWarnings;
 using replace_common::WiiVersionText;
 using replace_common::WiiWaveDataMenu;
 
+// The texts that more than one place of this file writes.
+constexpr char kWaveArchiveRoom[] =
+    ". Games load wave archives into a fixed memory area. A larger wave archive may not fit.";
+
 // Adds to `warnings` the other wave archives with the file of the wave archive that changes, and the copies of the file
 // in groups that hold other bytes (`archive_changes`).
 void CopyWarnings(const ntdlib::sar::SoundArchive& archive, const edit::FileChanges& archive_changes,
@@ -63,7 +68,7 @@ void CopyWarnings(const ntdlib::sar::SoundArchive& archive, const edit::FileChan
         }
         warnings.push_back(
             NameList(names) +
-            (sharing.size() == 1 ? " uses the same file. It also gets" : " use the same file. They also get") +
+            xsflib::Plural(sharing.size(), " uses the same file. It also gets", " use the same file. They also get") +
             " the new wave.");
     }
     if (archive_changes.other_copies > 0)
@@ -281,8 +286,7 @@ ReplaceView MakeWaveReplaceView(const ReplaceSource& source, uint32_t wave, cons
     if (archive_size > archive_changes.size)
     {
         view.warnings.push_back("The wave archive " + SizeChangeText(archive_changes.size, archive_size) +
-                                ". Games load wave archives into a fixed memory area. A larger wave archive may not "
-                                "fit.");
+                                kWaveArchiveRoom);
     }
 
     return view;
@@ -358,8 +362,7 @@ ReplaceView MakeNewWaveView(const ReplaceSource& source, uint32_t wave_archive, 
     // The sizes. A game loads its wave archives into memory that it sets aside.
     view.warnings.push_back(std::string("The new wave is ") + EncodingText(incoming.encoding) + " (" +
                             SizeText(incoming.bytes.size()) + "). " + target + " " +
-                            SizeChangeText(archive_changes.size, archive_size) +
-                            ". Games load wave archives into a fixed memory area. A larger wave archive may not fit.");
+                            SizeChangeText(archive_changes.size, archive_size) + kWaveArchiveRoom);
 
     return view;
 }

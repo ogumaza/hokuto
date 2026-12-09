@@ -25,6 +25,7 @@
 #include "seqlib/midi/controllers.h"
 #include "seqlib/midi/performance.h"
 #include "seqlib/midi/reader.h"
+#include "xsflib/text.h"
 
 #include "edit/gba_midi.h"
 #include "edit/gba_midi_reader_parts.h"
@@ -230,7 +231,7 @@ GbaMidiSong GbaMidiReader::Read()
 
     if (tempo_steps_ > 0)
     {
-        song_.warnings.push_back(std::to_string(tempo_steps_) + (tempo_steps_ == 1 ? " tempo is" : " tempos are") +
+        song_.warnings.push_back(xsflib::Counted(tempo_steps_, "tempo is", "tempos are") +
                                  " rounded to the nearest even BPM. GBA tempos must be even.");
     }
 

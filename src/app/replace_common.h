@@ -20,6 +20,7 @@
 
 #include "app/replace_view.h"
 #include "edit/files.h"
+#include "edit/messages.h"
 #include "format/file.h"
 
 namespace hokuto::app::replace_common
@@ -94,6 +95,16 @@ bool HoldsNames(const ReplaceSource& source);
 // others, or first where the archive holds none.
 std::string Placed(std::size_t number, const std::string& items);
 
+// The warning about the number of the one new sound, `number`, and its place among the archive's sounds.
+std::string NewSoundNumberWarning(std::size_t number);
+
+// The encoding and the size of a new stream of `bytes` bytes, for a warning to end: "The new stream is PCM16 (1.2 MB)".
+std::string NewStreamText(ntdlib::sar::WaveEncoding encoding, std::size_t bytes);
+
+// The proposal of the groups that load the source sound `name`, whose settings the new sound, or the new sounds where
+// `one_sound` is false, use.
+std::string ProposedSourceGroups(const std::string& name, bool one_sound = true);
+
 // The names of the items of the archive whose tables are `tables`, sorted, each once: its sounds, banks, wave archives,
 // players and groups. With `archive`, the archive's sound groups count too, and so do the names that the browser shows
 // for the archive's items. The browser names a bank or a wave archive without a name after its number, such as WARC_3.
@@ -102,8 +113,7 @@ std::vector<std::string> TakenNames(const format::NativeTables& tables, const nt
 // Whether `taken`, sorted names (TakenNames), holds `name`.
 bool NameTaken(std::span<const std::string> taken, const std::string& name);
 
-// Why an import can't make its new `items`, such as "bank" or "sounds", without a name.
-std::string NoNameRefusal(std::string_view items);
+using edit::NoNameRefusal;
 
 // Why an import can't name a new item `name`: an item of the archive has the name.
 std::string NameInUse(const std::string& name);

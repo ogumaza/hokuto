@@ -117,6 +117,9 @@ tools.
   them, and Replace… takes no songs or samples. On Konami's driver, Replace… takes samples but no songs. GBA songs
   export as MIDI with SoundFont 2, and only those of Konami's driver export as SFZ too.
 - File > Import adds nothing to DSE files yet, and a DSE bank can't come from a SoundFont 2 or SFZ file.
+- In an SFZ export of the DS or DSE, a region's `pan` can pass the documented range of -100 to 100. The driver adds
+  the region's pan to the track's pan, and the file writes the sum as it is. The user guide's "The MIDI files" says
+  more.
 - An export into a DSi-enhanced cart can't sign it again. A DSi in DSi mode may refuse the image.
 - DSiWare images open and play, but an edited one can't be exported.
 - Not every kind of edit has been tried in a game or an emulator yet. The user guide says which ones haven't.

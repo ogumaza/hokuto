@@ -29,16 +29,16 @@ void TestNamesFile()
 // A path gains the extension unless its name ends in it or in its long form, in capitals too.
 void TestWithExtension()
 {
-    XSFLIB_CHECK(WithExtension("/songs/theme", ".hok") == "/songs/theme.hok");
-    XSFLIB_CHECK(WithExtension("/songs/theme.hok", ".hok") == "/songs/theme.hok");
-    XSFLIB_CHECK(WithExtension("/songs/theme.HOK", ".hok") == "/songs/theme.HOK");
-    XSFLIB_CHECK(WithExtension("/songs/theme.mid", ".hok") == "/songs/theme.mid.hok");
-    XSFLIB_CHECK(WithExtension("/samples/p14.aiff", ".aif") == "/samples/p14.aiff");
-    XSFLIB_CHECK(WithExtension("/samples/p14.AIFF", ".aif") == "/samples/p14.AIFF");
-    XSFLIB_CHECK(WithExtension("/samples/p14.aif", ".aif") == "/samples/p14.aif");
-    XSFLIB_CHECK(WithExtension("/songs/theme.midi", ".mid") == "/songs/theme.midi");
-    XSFLIB_CHECK(WithExtension("/songs/theme.aiff", ".mid") == "/songs/theme.aiff.mid");
-    XSFLIB_CHECK(WithExtension("/songs/theme.aif", ".aiff") == "/songs/theme.aif.aiff");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme", ".hok"), "/songs/theme.hok");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.hok", ".hok"), "/songs/theme.hok");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.HOK", ".hok"), "/songs/theme.HOK");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.mid", ".hok"), "/songs/theme.mid.hok");
+    SEQLIB_CHECK_EQ(WithExtension("/samples/p14.aiff", ".aif"), "/samples/p14.aiff");
+    SEQLIB_CHECK_EQ(WithExtension("/samples/p14.AIFF", ".aif"), "/samples/p14.AIFF");
+    SEQLIB_CHECK_EQ(WithExtension("/samples/p14.aif", ".aif"), "/samples/p14.aif");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.midi", ".mid"), "/songs/theme.midi");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.aiff", ".mid"), "/songs/theme.aiff.mid");
+    SEQLIB_CHECK_EQ(WithExtension("/songs/theme.aif", ".aiff"), "/songs/theme.aif.aiff");
 }
 
 } // namespace

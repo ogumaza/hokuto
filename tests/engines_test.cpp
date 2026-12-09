@@ -117,6 +117,36 @@ constexpr std::array<ExpectedWindowRow, hokuto::format::kEngineCount> kExpectedW
     {Engine::kKrawall, 0, 0, ArchiveFilters::kGbaRom},
 }};
 
+// The names of one engine in the program's text.
+struct ExpectedNames
+{
+    Engine engine;
+    std::string_view console; // app::ConsoleName
+    std::string_view driver;  // app::DriverName
+    std::string_view library; // app::LibraryName
+    std::string_view words;   // format::EngineWords, the engine in a sentence such as "the Konami's engine"
+};
+
+constexpr std::array<ExpectedNames, hokuto::format::kEngineCount> kExpectedNames = {{
+    {Engine::kSwitch, "Switch", "nn::atk", "nn::atk on the audio renderer", "Switch"},
+    {Engine::kWiiU, "Wii U", "nw::snd", "nw::snd on AX", "Wii U"},
+    {Engine::k3ds, "3DS", "nw::snd", "nn::snd on the DSP", "3DS"},
+    {Engine::kWii, "Wii", "NW4R SND", "NW4R SND on AX", "Wii"},
+    {Engine::kGba, "GBA", "MusicPlayer2000", "MusicPlayer2000 on the GBA sound hardware", "GBA's"},
+    {Engine::kDs, "DS", "NITRO-Composer", "NITRO-Composer on the DS sound unit", "DS"},
+    {Engine::kDse, "DS", "DSE", "DSE on the DS sound unit", "DSE's"},
+    {Engine::kKonami, "GBA", "Konami's driver", "Konami's driver on the GBA sound hardware", "Konami's"},
+    {Engine::kRd2, "GBA", "Nintendo R&D2's driver", "Nintendo R&D2's driver on the GBA sound hardware",
+     "Nintendo R&D2's"},
+    {Engine::kBrownie, "GBA", "Brownie Brown's driver", "Brownie Brown's driver on the GBA sound hardware",
+     "Brownie Brown's"},
+    {Engine::kUbiMilan, "GBA", "Ubisoft Milan's driver", "Ubisoft Milan's driver on the GBA sound hardware",
+     "Ubisoft Milan's"},
+    {Engine::kRare, "GBA", "Rare's driver", "Rare's driver on the GBA sound hardware", "Rare's"},
+    {Engine::kQuintet, "GBA", "Quintet's driver", "Quintet's driver on the GBA sound hardware", "Quintet's"},
+    {Engine::kKrawall, "GBA", "Krawall", "Krawall on the GBA sound hardware", "Krawall's"},
+}};
+
 // Whether the table has a row for each engine, in the order of the enum. std::array fills a missing row with zeros
 // without a warning.
 constexpr bool EveryEngineHasARow()
@@ -245,7 +275,8 @@ void TestTable()
     }
 }
 
-// The program's names of the engines, and the consoles that the Export window sends a song to.
+// The program's names of the engines, with their consoles, drivers and libraries, and the consoles that the Export
+// window sends a song to.
 void TestApp()
 {
     for (const ExpectedRow& row : kExpected)
@@ -253,6 +284,13 @@ void TestApp()
         CheckColumn(hokuto::app::EngineName(row.engine) == row.shown, row, "EngineName");
         CheckColumn(hokuto::app::TheEngine(row.engine) == row.the_engine, row, "TheEngine");
         CheckColumn(hokuto::app::SongTargetFor(row.engine) == row.song_target, row, "SongTargetFor");
+
+        const ExpectedNames& names = kExpectedNames[static_cast<std::size_t>(row.engine)];
+        CheckColumn(names.engine == row.engine, row, "the names' engine");
+        CheckColumn(std::string_view(hokuto::app::ConsoleName(row.engine)) == names.console, row, "ConsoleName");
+        CheckColumn(std::string_view(hokuto::app::DriverName(row.engine)) == names.driver, row, "DriverName");
+        CheckColumn(hokuto::app::LibraryName(row.engine) == names.library, row, "LibraryName");
+        CheckColumn(hokuto::format::EngineWords(row.engine) == names.words, row, "EngineWords");
     }
 }
 

@@ -32,6 +32,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file_parts.h"
+#include "format/messages.h"
 #include "format/model.h"
 
 namespace hokuto::format
@@ -652,7 +653,7 @@ void AddArchiveChunks(const File& file, std::vector<std::pair<std::string, std::
     {
         if (native->engine != Engine::kWii)
         {
-            throw std::invalid_argument("a build of the Wii's sound library belongs to an archive of the Wii");
+            throw std::invalid_argument(kWiiBuildOnly);
         }
 
         chunks.emplace_back(kBuildChunk, BuildChunk(*native->wii_build));
@@ -687,7 +688,7 @@ void AddArchiveChunks(const File& file, std::vector<std::pair<std::string, std::
     {
         if (native->engine != Engine::kDs && native->engine != Engine::kDse)
         {
-            throw std::invalid_argument("a cartridge image belongs to a sound archive or a set of files of the DS");
+            throw std::invalid_argument(kCartridgeOnDs);
         }
         if (native->engine != Engine::kDse && !native->cartridge->places.empty())
         {
@@ -939,8 +940,8 @@ std::vector<std::pair<std::string, std::span<const uint8_t>>> file_parts::Chunks
     if (major < kFirstMajorVersion || major > kMajorVersion)
     {
         throw xsflib::FormatError("A later version of Hokuto saved the file, in version " + std::to_string(major) +
-                                  " of the format. This version reads versions " + std::to_string(kFirstMajorVersion) +
-                                  " and " + std::to_string(kMajorVersion) + ".");
+                                  kVersionsRead + std::to_string(kFirstMajorVersion) + " and " +
+                                  std::to_string(kMajorVersion) + ".");
     }
 
     std::vector<std::pair<std::string, std::span<const uint8_t>>> chunks;
@@ -973,14 +974,11 @@ std::vector<uint8_t> Write(const File& file)
 {
     if (const std::optional<std::size_t> sequence = UnfiledChoices(file))
     {
-        throw std::invalid_argument(
-            "sequence " + std::to_string(*sequence) +
-            " holds the encoder's choices, and no sequence file of the native archive or its group files names it");
+        throw std::invalid_argument("sequence " + std::to_string(*sequence) + kUnnamedChoices);
     }
     if (const std::optional<std::size_t> sequence = ForeignChoices(file))
     {
-        throw std::invalid_argument("sequence " + std::to_string(*sequence) +
-                                    " holds another console's choices of the encoder than the native archive's");
+        throw std::invalid_argument("sequence " + std::to_string(*sequence) + kOtherConsoleChoices);
     }
 
     // The chunks in order: Hokuto's chunks, then the chunks that Hokuto doesn't read.
@@ -1026,7 +1024,7 @@ std::vector<uint8_t> Write(const File& file)
     {
         if (chunk.id.size() != 4 || IsHokutoChunk(chunk.id))
         {
-            throw std::invalid_argument("a chunk that Hokuto doesn't read can't have the ID " + chunk.id);
+            throw std::invalid_argument(kReservedChunkId + chunk.id);
         }
 
         chunks.emplace_back(chunk.id, chunk.bytes);

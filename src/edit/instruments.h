@@ -76,9 +76,6 @@ Edited EditInstrument(const format::File& file, uint32_t sequence, int track, st
 // (song::Runs), or it plays DSE. DSE's bank selects have no kind in the common form.
 bool TracksSelectBanks(const song::Console& console);
 
-// The DSE command that selects the bank with id `id`.
-ntdlib::commands::Command DseBankSelect(uint16_t id);
-
 // The ids of the banks in the slots of sequence `sequence` of `file`, a file of DSE's files. A sequence that no sound
 // plays has none.
 std::vector<uint16_t> DseBankIds(const format::File& file, uint32_t sequence);

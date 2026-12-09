@@ -21,6 +21,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -34,7 +35,6 @@ public:
     {
         static const DriverFacts facts{.engine = Engine::kUbiMilan,
                                        .title = FactsOf(Engine::kUbiMilan).title,
-                                       .engine_name = "Ubisoft Milan's",
                                        .most_revision = 0,
                                        .two_byte_fields = false,
                                        .key_holds_byte = false,
@@ -57,7 +57,7 @@ public:
         std::string error;
         if (!agblib::ubimilan::DetectDriver(read, {}, info, error))
         {
-            throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Ubisoft Milan's driver"
+            throw xsflib::FormatError(error.empty() ? MissingDriver(Engine::kUbiMilan)
                                                     : "Can't read the sound bank of Ubisoft Milan's driver: " + error);
         }
 

@@ -10,6 +10,7 @@
 #include "ntdlib/sequence_export/krawall/performance.h"
 
 #include "song/krawall.h"
+#include "song/messages.h"
 #include "song/sequence_parts.h"
 
 namespace hokuto::song
@@ -119,7 +120,7 @@ Sequence ReadSequence(const KrawallRom& rom, uint32_t sound)
     const std::string name = rom.SoundName(sound);
     if (sound >= rom.SoundCount())
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     // The performer plays one pass of the loop. A module that can't be read makes a performance with a warning and no

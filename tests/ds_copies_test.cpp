@@ -555,9 +555,9 @@ void TestDuplicates()
     // Seven loud tracks with copies and a quiet one take 15 tracks.
     const edit::OtherConsoleSong full = OnDs(HeldCart({127, 127, 127, 127, 127, 127, 127, 50}));
     SEQLIB_REQUIRE(Allocated(CommandsOf(full.file)) == 0x7FFF);
-    XSFLIB_CHECK(xsflib::testing::ErrorOf([&] { edit::DuplicateTrack(full.file, DsPlacesOf(full.file), 0, 0); }) ==
-                 "The track plays on two DS channels through a copy track, and the sound has no free track left for "
-                 "the copy.");
+    SEQLIB_CHECK_EQ(xsflib::testing::ErrorOf([&] { edit::DuplicateTrack(full.file, DsPlacesOf(full.file), 0, 0); }),
+                    "The track plays on two DS channels through a copy track, and the sound has no free track left for "
+                    "the copy.");
     XSFLIB_CHECK(Allocated(CommandsOf(edit::DuplicateTrack(full.file, DsPlacesOf(full.file), 0, 7).file)) == 0xFFFF);
 }
 

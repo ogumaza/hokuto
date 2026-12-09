@@ -353,8 +353,8 @@ void PlanNotes(const std::string& name, const File& file, uint32_t sequence, con
                             command, turn++);
                 plan.edit.track_end = track_end;
 
-                // On Konami's driver, no edit takes a note that a volume command starts where the note command
-                // before it is in another block (edit::note_detail::kKonamiFarKey). Such a note gets no plan.
+                // On Konami's driver, a note that a volume command starts and that takes no new velocity gets no
+                // plan (edit::KeepKonamiVolumeStarts).
                 const std::optional<std::string> refusal =
                     command.kind == Kind::kVolume ? Refusal(file, sequence, VelocityPlan(file, command, plan).edit)
                                                   : std::nullopt;

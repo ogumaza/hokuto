@@ -22,6 +22,7 @@
 #include "ntdlib/sequence_export/consoles.h"
 
 #include "song/items.h"
+#include "song/messages.h"
 #include "song/preview_parts.h"
 #include "song/sequence.h"
 
@@ -29,6 +30,9 @@ namespace hokuto::song
 {
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kNotWaveOrStream[] = " is neither a wave sound nor a stream sound.";
 
 namespace atk = ntdlib::nx::atk;
 namespace cafe = ntdlib::cafe::snd;
@@ -472,7 +476,7 @@ SoundPreview::SoundPreview(std::shared_ptr<const sar::SoundArchive> archive, uin
 {
     if (sound >= archive_->Sounds().size())
     {
-        throw std::runtime_error("The archive has no sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoArchiveSound(sound));
     }
 
     info_ = archive_->Sounds()[sound];
@@ -488,7 +492,7 @@ SoundPreview::SoundPreview(std::shared_ptr<const sar::SoundArchive> archive, uin
     }
     else
     {
-        throw std::runtime_error(info_.name + " is neither a wave sound nor a stream sound.");
+        throw std::runtime_error(info_.name + kNotWaveOrStream);
     }
 }
 
@@ -508,7 +512,7 @@ SoundPreview::SoundPreview(std::shared_ptr<const ntdlib::rsar::SoundArchive> arc
 {
     if (sound >= wii_archive_->Sounds().size())
     {
-        throw std::runtime_error("The archive has no sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoArchiveSound(sound));
     }
 
     const ntdlib::rsar::SoundInfo& info = wii_archive_->Sounds()[sound];
@@ -518,7 +522,7 @@ SoundPreview::SoundPreview(std::shared_ptr<const ntdlib::rsar::SoundArchive> arc
     }
     if (info.type != ntdlib::rsar::SoundType::kWaveSound)
     {
-        throw std::runtime_error(info.name + " is neither a wave sound nor a stream sound.");
+        throw std::runtime_error(info.name + kNotWaveOrStream);
     }
 
     // The model plays the wave of the sound's first note. The wave has to be there. The model has to be able to read
@@ -536,7 +540,7 @@ SoundPreview::SoundPreview(std::shared_ptr<const ntdlib::rsar::SoundArchive> arc
 {
     if (sound >= wii_archive_->Sounds().size())
     {
-        throw std::runtime_error("The archive has no sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoArchiveSound(sound));
     }
 
     CheckWiiStream(wii_archive_->Sounds()[sound]);

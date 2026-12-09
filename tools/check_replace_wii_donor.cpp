@@ -225,7 +225,7 @@ edit::OtherConsoleSong ReferenceOf(const format::File& donor_file, uint32_t soun
     }
     const auto kept_only = [](const std::string& warning)
     {
-        return warning.starts_with("The bank keeps only the instruments");
+        return warning.starts_with(edit::kTrimmedBankWarning);
     };
     if (std::ranges::any_of(other.warnings, kept_only))
     {

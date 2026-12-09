@@ -467,7 +467,7 @@ void TestGba()
     const Edited labeled = AddLabel(file, 0, GbaOffset(file, Kind::kCall), "Call");
     XSFLIB_CHECK((labeled.file.sequences[0]->labels == std::vector<ntdlib::commands::Label>{{"Call", 5}}));
     XSFLIB_CHECK(GbaNotes(labeled.file) == notes);
-    XSFLIB_CHECK(RenameLabel(labeled.file, 0, "Call", "First").file.sequences[0]->labels.at(0).name == "First");
+    SEQLIB_CHECK_EQ(RenameLabel(labeled.file, 0, "Call", "First").file.sequences[0]->labels.at(0).name, "First");
     XSFLIB_CHECK(RemoveLabel(labeled.file, 0, "Call").file.sequences[0]->labels.empty());
 
     const std::vector<uint32_t> intro = {GbaOffset(file, Kind::kNote), GbaOffset(file, Kind::kWait)};

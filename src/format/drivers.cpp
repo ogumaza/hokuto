@@ -16,6 +16,7 @@
 #include "format/archive.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -124,7 +125,7 @@ const Driver* WrittenDriverOf(const NativeArchive& native)
     }
     if (driver && !driver->Facts().filler_runs && (native.gba_filler || !native.driver->filler.empty()))
     {
-        throw std::invalid_argument(std::string(driver->Facts().title) + " can't put songs into filler runs");
+        throw std::invalid_argument(NoFillerRuns(driver->Facts().title));
     }
     if (driver && !driver->Facts().rooms && !native.driver->rooms.empty())
     {

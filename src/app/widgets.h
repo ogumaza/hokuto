@@ -11,6 +11,7 @@
 #include <cfloat>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
@@ -413,6 +414,9 @@ void EmptyState(ImDrawList* draw, ImVec2 min, ImVec2 max, std::string_view title
 // Draws a heading in capitals at the cursor with `draw`, and moves the cursor past it: a section of the Export window
 // or the Replace window, in the style of Studio Setup.
 void DrawDialogHeading(ImDrawList* draw, const char* text);
+
+// The width of a row of buttons with `labels`, side by side, with the style's padding and spacing.
+float ButtonsWidth(std::initializer_list<const char*> labels);
 
 // A label in the left column of a settings table. The label lines up with the control beside it.
 void SettingLabel(const char* label);

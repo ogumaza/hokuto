@@ -190,7 +190,7 @@ void App::OpenDseReplacement(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + item + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + item + " with " + name, error.what()));
         return;
     }
 
@@ -203,7 +203,7 @@ void App::OpenDseReplacement(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + item + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + item + " with " + name, error.what()));
         return;
     }
 
@@ -226,8 +226,8 @@ std::optional<Replacement> App::DseWaveReplacement(std::vector<uint8_t> bytes, c
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + song::DseItemName(*played_.Dse(), item) + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(
+            format::CantText("replace " + song::DseItemName(*played_.Dse(), item) + " with " + name, error.what()));
         return std::nullopt;
     }
 
@@ -287,7 +287,7 @@ void App::OpenDriverReplacement(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace the sample with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace the sample with " + name, error.what()));
     }
 }
 
@@ -340,8 +340,8 @@ void App::OpenDsReplacement(const std::string& path)
         }
         catch (const std::invalid_argument& error)
         {
-            ShowMessage("Can't replace the sequence of " + song::DsSoundName(*played_.Ds(), *sound) + " with " + name +
-                        ". " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText(
+                "replace the sequence of " + song::DsSoundName(*played_.Ds(), *sound) + " with " + name, error.what()));
             return;
         }
     }
@@ -382,8 +382,8 @@ std::optional<Replacement> App::DsStreamReplacement(std::vector<uint8_t> bytes, 
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + song::DsStreamName(*played_.Ds(), stream) + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(
+            format::CantText("replace " + song::DsStreamName(*played_.Ds(), stream) + " with " + name, error.what()));
         return std::nullopt;
     }
 
@@ -416,9 +416,10 @@ std::optional<Replacement> App::DsWaveReplacement(std::vector<uint8_t> bytes, co
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " +
-                    song::DsItemName(*played_.Ds(), {song::ItemKind::kWave, target.wave_archive, target.wave}) +
-                    " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText(
+            "replace " + song::DsItemName(*played_.Ds(), {song::ItemKind::kWave, target.wave_archive, target.wave}) +
+                " with " + name,
+            error.what()));
         return std::nullopt;
     }
 
@@ -466,7 +467,7 @@ void App::OpenGbaReplacement(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't add " + name + " to the voice group. " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("add " + name + " to the voice group", error.what()));
     }
 }
 

@@ -33,9 +33,11 @@
 #include "ntdlib/sar/wave_file.h"
 #include "ntdlib/sound_build.h"
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 
 #include "edit/files.h"
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/new_items_parts.h"
 #include "format/archive.h"
 #include "format/kinds.h"
@@ -64,7 +66,7 @@ void CheckName(const std::optional<std::span<const uint8_t>>& strings, sar::Flav
 {
     if ((required && name.empty()) || name.find('\0') != std::string::npos)
     {
-        throw std::invalid_argument("Enter a name for the new " + item + ".");
+        throw std::invalid_argument(NoNameRefusal(item));
     }
     if (!strings && (required || !name.empty()))
     {
@@ -72,7 +74,7 @@ void CheckName(const std::optional<std::span<const uint8_t>>& strings, sar::Flav
     }
     if (!name.empty() && sar::FindItem(*strings, flavor, name))
     {
-        throw std::invalid_argument("The archive already has an item named " + name + ".");
+        throw std::invalid_argument(NameTakenRefusal(name));
     }
 }
 
@@ -129,8 +131,7 @@ uint32_t SequenceVersion(const format::File& file, const std::vector<uint8_t>& a
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the sequence file of the sound to copy. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the sequence file of the sound to copy", error.what()));
     }
 }
 
@@ -147,8 +148,7 @@ std::pair<std::vector<uint8_t>, std::vector<uint32_t>> FileOf(const ntdlib::comm
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't write the new commands for this console. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText(kWriteNewCommands, error.what()));
     }
 
     sar::SequenceFile file;
@@ -216,7 +216,7 @@ format::File WithDefaultSound(const format::File& file, const std::string& name,
     sar::ArchiveModel& archive = model.archive;
     if (archive.players.empty())
     {
-        throw std::invalid_argument("The archive has no sound player for the new sound.");
+        throw std::invalid_argument(kNoSoundPlayer);
     }
 
     format::File base = file;
@@ -242,8 +242,7 @@ format::File WithDefaultSound(const format::File& file, const std::string& name,
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a sound to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a sound to this archive", error.what()));
     }
 }
 
@@ -297,7 +296,7 @@ format::File InFileOrder(const format::File& file, format::File imported, std::s
     const std::map<uint32_t, uint32_t>& numbers = numbering.numbers;
     if (numbering.next != imported.sequences.size())
     {
-        throw std::invalid_argument("After adding the items, can't find the existing sequences in the archive.");
+        throw std::invalid_argument(kExistingSequencesLost);
     }
 
     std::vector<format::Shared<ntdlib::commands::Sequence>> sequences(imported.sequences.size());
@@ -443,11 +442,11 @@ format::File AddSequenceSound(const format::File& file, std::optional<uint32_t> 
     }
     if (model && (*model >= tables.sounds.size() || tables.sounds[*model].kind != sar::SoundType::kSequence))
     {
-        throw std::invalid_argument("The sound to copy isn't a sequence sound.");
+        throw std::invalid_argument(kCopyNotSequence);
     }
     if (start >= incoming.items.size())
     {
-        throw std::invalid_argument("The start is past the end of the new sequence.");
+        throw std::invalid_argument(kStartPastEnd);
     }
 
     const std::vector<uint32_t> slots = banks ? *banks : model ? tables.sounds[*model].banks : DefaultBanks(tables);
@@ -479,13 +478,12 @@ format::File AddSequenceSound(const format::File& file, std::optional<uint32_t> 
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a sound to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a sound to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->sounds.size() != tables.sounds.size() + 1)
     {
-        throw std::invalid_argument("Can't read the archive tables after adding the sound.");
+        throw std::invalid_argument(kTablesUnreadableAfterAdd);
     }
 
     // The new sound allocates the tracks that its commands open.
@@ -569,8 +567,7 @@ std::vector<uint8_t> WithWaveArchiveMap(const format::File& file, std::span<cons
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't assign other wave archives to the " + item + ". " +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("assign other wave archives to the " + item, error.what()));
     }
 }
 
@@ -591,8 +588,7 @@ format::File AddWaveArchive(const format::File& file, const std::string& name, s
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a wave archive to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a wave archive to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->wave_archives.size() != tables.wave_archives.size() + 1)
@@ -637,8 +633,7 @@ format::File AddGroups(const format::File& file, std::span<const std::string> na
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a group to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a group to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->groups.size() != tables.groups.size() + names.size())
@@ -683,8 +678,7 @@ format::File AddBank(const format::File& file, const std::string& name, std::spa
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a bank to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a bank to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->banks.size() != tables.banks.size() + 1)
@@ -721,7 +715,7 @@ std::size_t WaveSoundCount(std::span<const uint8_t> bytes, sar::Flavor flavor)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave sound file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave sound file", error.what()));
     }
 }
 
@@ -733,14 +727,14 @@ format::File AddWaveSounds(const format::File& file, uint32_t model, const std::
     if (model >= tables.sounds.size() || (tables.sounds[model].kind != sar::SoundType::kWaveSound &&
                                           tables.sounds[model].kind != sar::SoundType::kSequence))
     {
-        throw std::invalid_argument("The sound to copy isn't a wave sound or a sequence sound.");
+        throw std::invalid_argument(kCopyNotWaveOrSequence);
     }
 
     const IncomingFile incoming = ReadIncomingFile(bytes, FileKind::kWaveSoundFile, flavor);
     const std::size_t count = WaveSoundCount(incoming.bytes, flavor);
     if (count == 0)
     {
-        throw std::invalid_argument("The wave sound file contains no wave sounds.");
+        throw std::invalid_argument(kNoWaveSounds);
     }
 
     // The wave archive of this archive for each one that the file names, by their item IDs.
@@ -752,8 +746,7 @@ format::File AddWaveSounds(const format::File& file, uint32_t model, const std::
     const sar::Tables blocks = sar::TablesOf(archive, flavor);
     if (name.empty())
     {
-        throw std::invalid_argument(count == 1 ? "Enter a name for the new sound."
-                                               : "Enter a name for the new sounds.");
+        throw std::invalid_argument(NoNameRefusal(xsflib::Plural(count, "sound", "sounds")));
     }
 
     const std::vector<std::string> names = WaveSoundNames(name, count);
@@ -778,8 +771,7 @@ format::File AddWaveSounds(const format::File& file, uint32_t model, const std::
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add wave sounds to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add wave sounds to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->sounds.size() != tables.sounds.size() + count)

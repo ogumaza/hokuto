@@ -29,6 +29,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 
+#include "format/messages.h"
 #include "format/ubimilan.h"
 #include "song/driver_player.h"
 #include "song/gba_bytes.h"
@@ -480,8 +481,7 @@ ntdlib::sequence_export::BankConversion UbiMilanRom::ConvertSamples(std::span<co
         const bool looped = agb::Looped(s);
         if (looped)
         {
-            agb::LengthenLoop(s);
-            agb::AddLoopGuard(s);
+            seqlib::sf2::UnrollLoop(s, 0, 0, seqlib::sf2::kMinLoop, seqlib::sf2::kLoopPadding);
         }
 
         file.samples.push_back(std::move(s));
@@ -489,9 +489,9 @@ ntdlib::sequence_export::BankConversion UbiMilanRom::ConvertSamples(std::span<co
         const std::string name = SampleName(sample);
         const int index = static_cast<int>(file.samples.size()) - 1;
         file.instruments.push_back(agb::MakeInstrument(name, {agb::RootKeyZone(index, looped, 0, 127, 60)}));
-        file.presets.push_back(agb::MakePreset(name, static_cast<uint16_t>(sample / 128),
-                                               static_cast<uint16_t>(sample % 128),
-                                               static_cast<int>(file.instruments.size()) - 1));
+        file.presets.push_back(seqlib::sf2::InstrumentPreset(name, static_cast<uint16_t>(sample / 128),
+                                                             static_cast<uint16_t>(sample % 128),
+                                                             static_cast<uint16_t>(file.instruments.size() - 1)));
     }
 
     return SamplesConversion(std::move(conversion), file, samples, program, rom.Title());
@@ -637,7 +637,7 @@ std::shared_ptr<const UbiMilanRom> LoadUbiMilanRom(std::vector<uint8_t> bytes)
     if (!ubimilan::DetectDriver(rom->rom, {}, rom->info, error))
     {
         throw xsflib::FormatError(error.empty()
-                                      ? "the ROM shows no sign of Ubisoft Milan's driver"
+                                      ? format::MissingDriver(format::Engine::kUbiMilan)
                                       : "Hokuto can't read the sound bank of Ubisoft Milan's driver: " + error);
     }
 

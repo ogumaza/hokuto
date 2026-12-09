@@ -35,6 +35,7 @@
 #include "xsflib/binary.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/other_console.h"
 #include "edit/other_console_parts.h"
 #include "edit/replace.h"
@@ -71,7 +72,6 @@ using other_console_parts::GlobalsWarning;
 using other_console_parts::GoesThroughConverter;
 using other_console_parts::KeptOf;
 using other_console_parts::kProgramsNotFollowed;
-using other_console_parts::kSettingsLeft;
 using other_console_parts::kVariablePrograms;
 using other_console_parts::kWiiBankVersion;
 using other_console_parts::kWiiSequenceVersion;
@@ -88,6 +88,7 @@ using other_console_parts::SkippedWarning;
 using other_console_parts::Song;
 using other_console_parts::SoundProgramsOf;
 using other_console_parts::SourceSequenceSound;
+using other_console_parts::UnreadableSettingsWarning;
 using other_console_parts::VariableSelectsPrograms;
 using other_console_parts::WaveArchiveWaves;
 using other_console_parts::WavedBank;
@@ -167,7 +168,7 @@ WiiBank FitWiiBank(Song& song, const sar::SoundArchive& archive, const format::N
         }
 
         song.result.warnings.push_back(
-            "The sound's first bank slot is empty. A Wii sound can use only one bank. The sound uses an empty bank.");
+            kEmptyFirstSlot + std::string(" A Wii sound can use only one bank. The sound uses an empty bank."));
 
         return WiiBank{"BANK_0", ntdlib::rsar::BankFile::FromInstruments(kWiiBankVersion, {}, {}).Write()};
     };
@@ -193,8 +194,8 @@ WiiBank FitWiiBank(Song& song, const sar::SoundArchive& archive, const format::N
                                         (whole_slots ? kVariablePrograms : ""));
         }
 
-        song.result.warnings.push_back("The bank keeps only the instruments that the sound uses. Its waves use " +
-                                       SizeText(kept_bytes) + " instead of " + SizeText(whole) + ". " + holds);
+        song.result.warnings.push_back(std::string(kTrimmedBankWarning) + " Its waves use " + SizeText(kept_bytes) +
+                                       " instead of " + SizeText(whole) + ". " + holds);
     }
 
     return bank;
@@ -214,14 +215,13 @@ std::optional<sar::SoundModel> WiiSettingsOf(Song& song, std::span<const uint8_t
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back(std::string(kSettingsLeft) + "Can't read them from this archive. " +
-                                       format::AsSentence(error.what()));
+        song.result.warnings.push_back(UnreadableSettingsWarning(error.what()));
     }
 
     if (settings && SettingsLeftOut(*settings, false))
     {
-        song.result.warnings.push_back(
-            "The sound's 3D settings, single play and user parameters are left out. NW4R SND reads other fields.");
+        song.result.warnings.push_back(kSoundSettingsStart +
+                                       std::string(" and user parameters are left out. NW4R SND reads other fields."));
     }
 
     return settings;
@@ -264,8 +264,7 @@ AddedWiiSound AddWiiArchive(Song& song, uint32_t sound, const format::NativeSoun
     }
     catch (const xsflib::FormatError& error)
     {
-        throw std::invalid_argument(std::string("Can't write the sound's sequence for the Wii. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the sound's sequence for the Wii", error.what()));
     }
 
     return {added, new_sequence};
@@ -285,7 +284,7 @@ format::NativeSound WiiValuesOf(const format::NativeSound& source, std::vector<s
     format::NativeSound values = source;
     if (values.volume > 127)
     {
-        warnings.push_back("The sound's volume is lowered from " + std::to_string(values.volume) +
+        warnings.push_back(kVolumeLowered + std::to_string(values.volume) +
                            " to 127, the most that the Wii plays. The sound is " +
                            QuieterAtFull(static_cast<double>(values.volume) / 127.0) + ".");
         values.volume = 127;
@@ -362,7 +361,7 @@ void AddRegionVolumeWarning(const WiiBank& bank, const ntdlib::SndBuild& build, 
     const double gain = (static_cast<double>(sound_volume) / 127.0) * (static_cast<double>(loudest) / 127.0);
     if (loudest > 127 && gain > 1.0)
     {
-        warnings.push_back("Some bank regions have a volume above 127, up to " + std::to_string(loudest) +
+        warnings.push_back(kLoudRegions + std::to_string(loudest) +
                            ". The new file plays as an NW4R SND build from before September 24, 2009. Such builds "
                            "hold each note at full level. Loud notes in these regions are up to " +
                            QuieterAtFull(gain) + ".");
@@ -464,7 +463,7 @@ ConvertedItem WiiSequenceFileOf(const sar::SoundArchive& archive, uint32_t sound
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the sequence file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the sequence file", error.what()));
     }
 
     std::vector<uint32_t> starts = {archive.Sounds()[sound].start_offset};
@@ -573,10 +572,10 @@ ConvertedItem WiiWaveSoundFilesOf(const sar::SoundArchive& archive, uint32_t sou
         {
             result.warnings.push_back(
                 std::to_string(left) +
-                (left == 1 ? " wave of the file is left out because it uses an encoding that the Wii can't play, "
-                             "such as IMA-ADPCM. Its notes are silent."
-                           : " waves of the file are left out because they use an encoding that the Wii can't play, "
-                             "such as IMA-ADPCM. Their notes are silent."));
+                (left == 1 ? " wave of the file is left out because it uses " + std::string(kWiiCantPlay) +
+                                 ", such as IMA-ADPCM. Its notes are silent."
+                           : " waves of the file are left out because they use " + std::string(kWiiCantPlay) +
+                                 ", such as IMA-ADPCM. Their notes are silent."));
         }
 
         if (const std::optional<std::string> warning = WiiWaveRoomWarning(result.waves.size(), wii_wave_memory))
@@ -588,8 +587,7 @@ ConvertedItem WiiWaveSoundFilesOf(const sar::SoundArchive& archive, uint32_t sou
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't convert the wave sound file for the Wii. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("convert the wave sound file for the Wii", error.what()));
     }
 }
 

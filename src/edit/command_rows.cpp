@@ -19,6 +19,7 @@
 #include "edit/commands.h"
 #include "edit/commands_parts.h"
 #include "edit/drivers.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 
 namespace hokuto::edit
@@ -273,7 +274,7 @@ const Command& CommandAt(const format::File& file, uint32_t sequence, uint32_t c
     const uint32_t item = CommandItem(Offsets(commands, ConsoleOf(file)), command);
     if (item >= commands.items.size())
     {
-        throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+        throw std::invalid_argument(kCommandNotInList);
     }
 
     return commands.items[item];

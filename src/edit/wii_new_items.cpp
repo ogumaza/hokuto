@@ -35,11 +35,13 @@
 #include "edit/files.h"
 #include "edit/files_internal.h"
 #include "edit/groups.h"
+#include "edit/messages.h"
 #include "edit/new_items.h"
 #include "format/archive.h"
 #include "format/kinds.h"
 #include "format/model.h"
 #include "song/archive.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -76,16 +78,15 @@ rsar::ArchiveModel ModelOfBytes(std::span<const uint8_t> bytes)
     {
         return rsar::ReadArchiveModel(bytes);
     }
+    catch (const xsflib::BoundsError&)
+    {
+        // The tools' tables name only data inside the archive. A read past the end therefore means that the archive is
+        // cut short.
+        throw std::invalid_argument(
+            "Can't add items to this archive. It's cut short: its tables refer to data past its end.");
+    }
     catch (const xsflib::FormatError& error)
     {
-        // The message of a reader for a read past the end states only an offset. The tools' tables name only data
-        // inside the archive. Such a read therefore means that the archive is cut short.
-        if (std::string_view(error.what()).starts_with("read out of bounds"))
-        {
-            throw std::invalid_argument(
-                "Can't add items to this archive. It's cut short: its tables refer to data past its end.");
-        }
-
         throw std::invalid_argument(std::string("NintendoWare for Revolution's tools didn't lay out this archive. "
                                                 "Hokuto can add items only to archives laid out by those tools. ") +
                                     format::AsSentence(error.what()));
@@ -191,7 +192,7 @@ void CheckWiiName(const rsar::ArchiveModel& archive, const std::string& name, co
 {
     if (name.empty())
     {
-        throw std::invalid_argument("Enter a name for the new " + item + ".");
+        throw std::invalid_argument(NoNameRefusal(item));
     }
     if (name.find('\0') != std::string::npos)
     {
@@ -204,7 +205,7 @@ void CheckWiiName(const rsar::ArchiveModel& archive, const std::string& name, co
     };
     if (holds(archive.sounds) || holds(archive.banks) || holds(archive.players) || holds(archive.groups))
     {
-        throw std::invalid_argument("The archive already has an item named " + name + ".");
+        throw std::invalid_argument(NameTakenRefusal(name));
     }
 }
 
@@ -275,19 +276,19 @@ format::File AddWiiSequenceSound(const format::File& file, std::optional<uint32_
     auto [archive, bytes] = WiiModelOf(file);
     if (model && (*model >= archive.sounds.size() || archive.sounds[*model].type != rsar::SoundType::kSequence))
     {
-        throw std::invalid_argument("The sound to copy isn't a sequence sound.");
+        throw std::invalid_argument(kCopyNotSequence);
     }
     if (start >= incoming.items.size())
     {
-        throw std::invalid_argument("The start is past the end of the new sequence.");
+        throw std::invalid_argument(kStartPastEnd);
     }
     if (banks && banks->size() != 1)
     {
-        throw std::invalid_argument("A Wii sound uses only one bank, in slot 0.");
+        throw std::invalid_argument(kWiiOneBank);
     }
     if (!model && archive.players.empty())
     {
-        throw std::invalid_argument("The archive has no sound player for the new sound.");
+        throw std::invalid_argument(kNoSoundPlayer);
     }
 
     CheckWiiName(archive, name, "sound");
@@ -309,7 +310,7 @@ format::File AddWiiSequenceSound(const format::File& file, std::optional<uint32_
         throw std::invalid_argument(archive.banks.empty()
                                         ? "The archive has no banks. A Wii sequence sound requires one. Add a "
                                           "bank first."
-                                        : "The archive has no bank " + std::to_string(bank) + ".");
+                                        : song::NoArchiveBank(bank));
     }
 
     // The new commands with the programs of the map, in a sequence file of the model's version.
@@ -376,7 +377,7 @@ format::File AddWiiWaveSounds(const format::File& file, uint32_t model, const st
     if (model >= archive.sounds.size() || (archive.sounds[model].type != rsar::SoundType::kWaveSound &&
                                            archive.sounds[model].type != rsar::SoundType::kSequence))
     {
-        throw std::invalid_argument("The sound to copy isn't a wave sound or a sequence sound.");
+        throw std::invalid_argument(kCopyNotWaveOrSequence);
     }
 
     std::size_t count = 0;
@@ -386,7 +387,7 @@ format::File AddWiiWaveSounds(const format::File& file, uint32_t model, const st
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave sound file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave sound file", error.what()));
     }
 
     if (const std::string problem = WiiWaveDataProblem(bytes, FileKind::kWaveSoundFile, wave_data); !problem.empty())
@@ -395,7 +396,7 @@ format::File AddWiiWaveSounds(const format::File& file, uint32_t model, const st
     }
     if (count == 0)
     {
-        throw std::invalid_argument("The wave sound file contains no wave sounds.");
+        throw std::invalid_argument(kNoWaveSounds);
     }
 
     const std::vector<std::string> names = WaveSoundNames(name, count);
@@ -494,7 +495,7 @@ rsar::StreamFile WiiStreamForSound(std::span<const uint8_t> bytes)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the stream. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the stream", error.what()));
     }
 
     if (stream.channels.empty() || stream.tracks.empty())
@@ -519,7 +520,7 @@ NewStream MakeNewWiiStream(const rsar::SoundArchive& archive, uint32_t model, co
 {
     if (model >= archive.Sounds().size())
     {
-        throw std::invalid_argument("The sound to copy doesn't exist in the archive.");
+        throw std::invalid_argument(kNoSoundToCopyFound);
     }
 
     const rsar::StreamFile read = WiiStreamForSound(incoming.bytes);
@@ -559,7 +560,7 @@ format::File AddWiiStreamSound(const format::File& file, uint32_t model, const s
     auto [archive, exported] = WiiModelOf(file);
     if (model >= archive.sounds.size())
     {
-        throw std::invalid_argument("The sound to copy doesn't exist in the archive.");
+        throw std::invalid_argument(kNoSoundToCopyFound);
     }
 
     CheckWiiName(archive, name, "sound");
@@ -570,7 +571,7 @@ format::File AddWiiStreamSound(const format::File& file, uint32_t model, const s
     }
     if (stream.path.empty() || WiiPathTaken(paths, stream.path))
     {
-        throw std::invalid_argument("The archive's file table already contains " + stream.path + ".");
+        throw std::invalid_argument(kFileTableHas + stream.path + ".");
     }
 
     const rsar::StreamFile read = WiiStreamForSound(stream.bytes);

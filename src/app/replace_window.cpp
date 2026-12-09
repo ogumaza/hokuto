@@ -71,6 +71,38 @@ const char* ChoiceText(VariableChoice choice)
     return "";
 }
 
+// The labels of the rows of a program, an instrument of a GBA's MIDI file, a program with its bank slot, a drum's note,
+// a drum's key and a variable.
+std::string InstrumentText(bool drums, int64_t program)
+{
+    return (drums ? "Drums, program " : "Program ") + std::to_string(program);
+}
+
+std::string ProgramText(int64_t program)
+{
+    return InstrumentText(false, program);
+}
+
+std::string SlotProgramText(int slot, int program)
+{
+    return "Slot " + std::to_string(slot) + ", program " + std::to_string(program);
+}
+
+std::string NoteText(int note)
+{
+    return "Note " + std::to_string(note);
+}
+
+std::string KeyText(int key)
+{
+    return "Key " + std::to_string(key);
+}
+
+std::string VariableText(int number)
+{
+    return "Variable " + std::to_string(number);
+}
+
 // A fixed value in its menu. -1 is the value that a variable starts with.
 std::string ValueText(int value)
 {
@@ -174,7 +206,7 @@ void DrawProgramFixRows(ReplaceView& view, const Heading& heading, bool appearin
     heading("Instruments");
     const auto label = [&view](std::size_t row)
     {
-        return "Program " + std::to_string(view.program_fixes[row].program);
+        return ProgramText(view.program_fixes[row].program);
     };
     const auto menu = [&view](std::size_t row)
     {
@@ -187,7 +219,7 @@ void DrawProgramFixRows(ReplaceView& view, const Heading& heading, bool appearin
         ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
     }
     ImGui::BeginChild("##fixes", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
-    DrawRows("Program 65535", view.program_fixes.size(), label, menu, choice);
+    DrawRows(ProgramText(65535).c_str(), view.program_fixes.size(), label, menu, choice);
     ImGui::EndChild();
 }
 
@@ -224,7 +256,7 @@ void DrawGbaChoices(ReplaceView& view, const Heading& heading, bool appearing, R
     const auto label = [&view](std::size_t row)
     {
         const edit::GbaMidiInstrument& instrument = view.gba_rows[row].instrument;
-        return (instrument.drums ? "Drums, program " : "Program ") + std::to_string(instrument.program);
+        return InstrumentText(instrument.drums, instrument.program);
     };
     const auto menu = [&view](std::size_t row)
     {
@@ -236,7 +268,7 @@ void DrawGbaChoices(ReplaceView& view, const Heading& heading, bool appearing, R
         ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
     }
     ImGui::BeginChild("##voices", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
-    DrawRows("Drums, program 127", view.gba_rows.size(), label, menu, choice);
+    DrawRows(InstrumentText(true, 127).c_str(), view.gba_rows.size(), label, menu, choice);
     ImGui::EndChild();
 }
 
@@ -250,7 +282,8 @@ void DrawProgramRows(ReplaceView& view, bool slots, bool appearing, ReplaceChoic
         ImGui::SetNextWindowScroll(ImVec2(0.0f, 0.0f));
     }
     ImGui::BeginChild("##programs", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
-    const float label_width = ImGui::GetCursorPosX() + ImGui::CalcTextSize("Slot 3, program 127").x + Px(16.0f);
+    const float label_width =
+        ImGui::GetCursorPosX() + ImGui::CalcTextSize(SlotProgramText(3, 127).c_str()).x + Px(16.0f);
     for (std::size_t i = 0; i < view.programs.size(); i++)
     {
         ProgramRow& row = view.programs[i];
@@ -258,11 +291,11 @@ void DrawProgramRows(ReplaceView& view, bool slots, bool appearing, ReplaceChoic
         ImGui::AlignTextToFramePadding();
         if (slots)
         {
-            ImGui::Text("Slot %d, program %d", row.program.slot, row.program.number);
+            ImGui::TextUnformatted(SlotProgramText(row.program.slot, row.program.number).c_str());
         }
         else
         {
-            ImGui::Text("Program %d", row.program.number);
+            ImGui::TextUnformatted(ProgramText(row.program.number).c_str());
         }
         ImGui::SameLine(label_width);
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -275,7 +308,7 @@ void DrawProgramRows(ReplaceView& view, bool slots, bool appearing, ReplaceChoic
         {
             for (const uint32_t program : row.choices)
             {
-                const std::string name = "Program " + std::to_string(program);
+                const std::string name = ProgramText(program);
                 if (ImGui::Selectable(name.c_str(), static_cast<int>(program) == row.target) &&
                     static_cast<int>(program) != row.target)
                 {
@@ -310,14 +343,15 @@ void DrawDrumRows(ReplaceView& view, const Heading& heading, bool appearing, Rep
     }
     ImGui::BeginChild("##drums", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float label_width = ImGui::GetCursorPosX() + ImGui::CalcTextSize("Note 127").x + Px(16.0f);
-    const float key_width = ImGui::CalcTextSize("Key 127").x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
+    const float label_width = ImGui::GetCursorPosX() + ImGui::CalcTextSize(NoteText(127).c_str()).x + Px(16.0f);
+    const float key_width =
+        ImGui::CalcTextSize(KeyText(127).c_str()).x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
     for (std::size_t i = 0; i < view.drums.size(); i++)
     {
         DrumRow& row = view.drums[i];
         ImGui::PushID(static_cast<int>(i));
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Note %d", row.note);
+        ImGui::TextUnformatted(NoteText(row.note).c_str());
         ImGui::SameLine(label_width);
         ImGui::SetNextItemWidth(-(key_width + style.ItemSpacing.x));
         const std::string target =
@@ -334,7 +368,7 @@ void DrawDrumRows(ReplaceView& view, const Heading& heading, bool appearing, Rep
             }
             for (const uint32_t program : row.choices)
             {
-                const std::string name = "Program " + std::to_string(program);
+                const std::string name = ProgramText(program);
                 if (ImGui::Selectable(name.c_str(), static_cast<int>(program) == row.program) &&
                     static_cast<int>(program) != row.program)
                 {
@@ -349,11 +383,11 @@ void DrawDrumRows(ReplaceView& view, const Heading& heading, bool appearing, Rep
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::BeginDisabled(row.program < 0);
-        if (ImGui::BeginCombo("##key", ("Key " + std::to_string(row.key)).c_str()))
+        if (ImGui::BeginCombo("##key", KeyText(row.key).c_str()))
         {
             for (int key = 0; key < 128; key++)
             {
-                const std::string name = "Key " + std::to_string(key);
+                const std::string name = KeyText(key);
                 if (ImGui::Selectable(name.c_str(), key == row.key) && key != row.key)
                 {
                     row.key = key;
@@ -407,7 +441,7 @@ void DrawSlotRows(ReplaceView& view, ReplaceChoice& choice)
         view.slots_changed = view.slots_changed || changed;
         return changed;
     };
-    DrawRows("Slot 3, program 127", view.slots.size(), label, menu, choice);
+    DrawRows(SlotProgramText(3, 127).c_str(), view.slots.size(), label, menu, choice);
 }
 
 // The second control of a variable's row: the number that the variable moves to, or the value of a fixed variable. A
@@ -458,20 +492,24 @@ void DrawVariableValue(VariableRow& row, ReplaceView& view, ReplaceChoice& choic
 void DrawVariableRows(ReplaceView& view, ReplaceChoice& choice)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
-    float widest = ImGui::CalcTextSize("Variable 31").x;
+    float widest = ImGui::CalcTextSize(VariableText(31).c_str()).x;
     for (const VariableRow& row : view.variables)
     {
-        widest = std::max(widest, ImGui::CalcTextSize(("Variable " + std::to_string(row.number)).c_str()).x);
+        widest = std::max(widest, ImGui::CalcTextSize(VariableText(row.number).c_str()).x);
     }
     const float label_width = ImGui::GetCursorPosX() + widest + Px(16.0f);
-    const float choice_width =
-        ImGui::CalcTextSize("Fixed value").x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
+    float widest_choice = 0.0f;
+    for (const VariableChoice one : {VariableChoice::kKeep, VariableChoice::kMove, VariableChoice::kFix})
+    {
+        widest_choice = std::max(widest_choice, ImGui::CalcTextSize(ChoiceText(one)).x);
+    }
+    const float choice_width = widest_choice + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight();
     for (std::size_t i = 0; i < view.variables.size(); i++)
     {
         VariableRow& row = view.variables[i];
         ImGui::PushID(static_cast<int>(i));
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Variable %d", row.number);
+        ImGui::TextUnformatted(VariableText(row.number).c_str());
         ImGui::SameLine(label_width);
         ImGui::SetNextItemWidth(choice_width);
         if (ImGui::BeginCombo("##choice", ChoiceText(row.choice)))
@@ -969,6 +1007,7 @@ void DrawWarningList(const ReplaceView& view, bool appearing)
 void DrawPlayControls(ReplaceView& view, float right, ReplaceChoice& choice)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
+    constexpr const char* kPreparing = "Preparing…";
     // A menu of the sounds or the waves that can play sits beside Play. While the preview is being prepared, Play
     // waits. While the preview plays, the button reads Stop and stops it. The browser's Play does the same.
     ImGui::BeginDisabled(!view.previewing &&
@@ -982,7 +1021,7 @@ void DrawPlayControls(ReplaceView& view, float right, ReplaceChoice& choice)
     if (view.plays.size() > 1)
     {
         int play = static_cast<int>(view.play);
-        const float preparing = view.preparing ? ImGui::CalcTextSize("Preparing…").x + style.ItemSpacing.x : 0.0f;
+        const float preparing = view.preparing ? ImGui::CalcTextSize(kPreparing).x + style.ItemSpacing.x : 0.0f;
         const float width = std::max(right - ImGui::GetCursorPosX() - style.ItemSpacing.x - preparing, Px(80.0f));
         if (FilteredCombo("##play", view.plays, play, nullptr, view.filter, width))
         {
@@ -993,7 +1032,7 @@ void DrawPlayControls(ReplaceView& view, float right, ReplaceChoice& choice)
     if (view.preparing)
     {
         ImGui::AlignTextToFramePadding();
-        MutedText("Preparing…");
+        MutedText(kPreparing);
         ImGui::SameLine();
     }
 }
@@ -1067,10 +1106,9 @@ void DrawReplaceButtons(ReplaceView& view, bool working, ReplaceChoice& choice)
     // import without a result and such a replacement close the window once their work is done.
     ImGui::Spacing();
     ImGui::Spacing();
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float buttons = ImGui::CalcTextSize("Cancel").x + ImGui::CalcTextSize(view.action.c_str()).x +
-                          style.FramePadding.x * 4.0f + style.ItemSpacing.x;
-    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttons;
+    constexpr const char* kCancel = "Cancel";
+    const float right =
+        ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ButtonsWidth({kCancel, view.action.c_str()});
     if (working)
     {
         ImGui::AlignTextToFramePadding();
@@ -1082,7 +1120,7 @@ void DrawReplaceButtons(ReplaceView& view, bool working, ReplaceChoice& choice)
         DrawPlayControls(view, right, choice);
     }
     ImGui::SetCursorPosX(right);
-    if (ImGui::Button("Cancel"))
+    if (ImGui::Button(kCancel))
     {
         ImGui::CloseCurrentPopup();
         choice = ReplaceChoice::kCancel;

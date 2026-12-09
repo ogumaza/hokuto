@@ -27,9 +27,11 @@
 #include "ntdlib/sar/wave_file.h"
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/files.h"
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/other_console.h"
 #include "edit/waves.h"
 #include "format/kinds.h"
@@ -172,8 +174,7 @@ void ReadWiiWaveArchive(std::span<const uint8_t> bytes)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave archive file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave archive file", error.what()));
     }
 }
 
@@ -190,7 +191,7 @@ IncomingFile WiiWaveArchiveFrom(std::span<const uint8_t> bytes, sar::Flavor flav
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't convert it for the Wii. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("convert it for the Wii", error.what()));
     }
 
     incoming.converted = ConvertedFile{
@@ -248,8 +249,7 @@ IncomingFile ReadWiiIncomingFile(std::span<const uint8_t> bytes, FileKind kind)
     const uint32_t size = r.U32(kWiiSizeField);
     if (size < kWiiHeaderSize || size > bytes.size())
     {
-        throw std::invalid_argument("Its header gives a size of " + std::to_string(size) + " bytes, but the file has " +
-                                    std::to_string(bytes.size()) + " bytes.");
+        throw std::invalid_argument(SizeMismatch(size, bytes.size()));
     }
 
     IncomingFile incoming{
@@ -279,7 +279,7 @@ IncomingFile ReadWiiIncomingFile(std::span<const uint8_t> bytes, FileKind kind)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't read the " + FileText(kind) + ". " + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the " + FileText(kind), error.what()));
     }
 
     return incoming;
@@ -371,8 +371,7 @@ IncomingFile WiiFileOf(const IncomingFile& incoming, sar::Flavor flavor, const r
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't read the " + NameOf(incoming.kind) + ". " +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the " + NameOf(incoming.kind), error.what()));
     }
 
     // Each entry takes the wave at its index in the wave data that takes its wave archive's place. Each file's waves
@@ -417,7 +416,7 @@ IncomingFile WiiFileOf(const IncomingFile& incoming, sar::Flavor flavor, const r
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't convert it for the Wii. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("convert it for the Wii", error.what()));
     }
 
     return result;
@@ -441,8 +440,7 @@ WiiWaveData ReadWiiWaveData(std::span<const uint8_t> bytes)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the waves in the wave archive file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(std::string(kUnreadableArchiveWaves) + format::AsSentence(error.what()));
     }
 
     return data;
@@ -511,9 +509,9 @@ IncomingFile WiiFileWithWaves(const IncomingFile& incoming, const WiiWaveData& d
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(
-            *block ? "The WAVE block of the " + kind + " doesn't match these waves. " + format::AsSentence(error.what())
-                   : "Can't read the " + kind + " with these waves. " + format::AsSentence(error.what()));
+        throw std::invalid_argument(*block ? "The WAVE block of the " + kind + " doesn't match these waves. " +
+                                                 format::AsSentence(error.what())
+                                           : format::CantText("read the " + kind + " with these waves", error.what()));
     }
 
     if (version >= incoming.version)
@@ -540,8 +538,9 @@ IncomingFile WiiFileWithWaves(const IncomingFile& incoming, const WiiWaveData& d
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument("Can't write the " + kind + " in version " + std::to_string(version >> 8) + "." +
-                                    std::to_string(version & 0xFF) + ". " + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText(
+            "write the " + kind + " in version " + std::to_string(version >> 8) + "." + std::to_string(version & 0xFF),
+            error.what()));
     }
 
     result.version = version;
@@ -561,7 +560,7 @@ std::string WiiWaveDataProblem(std::span<const uint8_t> bytes, FileKind kind, st
     if (!waves.empty() && waves.back() >= *held)
     {
         return "The " + file + " refers to wave " + std::to_string(waves.back()) + ", but its wave data has only " +
-               std::to_string(*held) + (*held == 1 ? " wave." : " waves.");
+               xsflib::Counted(*held, "wave.", "waves.");
     }
 
     return {};
@@ -809,8 +808,7 @@ format::File ReplaceWiiFile(const format::File& file, const rsar::SoundArchive& 
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument(std::string("Can't read the waves in the wave archive. ") +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(format::CantText("read the waves in the wave archive", error.what()));
         }
 
         return WithWaves(file, archive, id, std::move(waves));
@@ -938,7 +936,7 @@ format::File WithIncomingWiiWave(const format::File& file, const rsar::SoundArch
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the new wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the new wave", error.what()));
     }
 
     // The new wave takes the present wave's version, or that of the first wave.

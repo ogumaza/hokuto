@@ -10,10 +10,19 @@
 #include <string>
 #include <tuple>
 
+#include "format/engines.h"
+
 namespace hokuto::format
 {
 namespace
 {
+
+// The refusal of a command of kind `kind`. The driver has no such command.
+std::string NoCommandRefusal(ntdlib::commands::Kind kind)
+{
+    return std::string(DriverTitle(Engine::kBrownie)) + " has no " + std::string(ntdlib::commands::Name(kind)) +
+           " command";
+}
 
 // The byte of `item`, a command of a channel, with the bytes of `revision` that read as another command. Empty for a
 // note and for a command of another kind, after the checks of their bytes. Throws std::invalid_argument with the
@@ -103,8 +112,7 @@ std::optional<uint8_t> BrownieCommandByte(const ntdlib::commands::Command& item,
         }
 
     default:
-        throw std::invalid_argument("Brownie Brown's driver has no " + std::string(ntdlib::commands::Name(item.kind)) +
-                                    " command");
+        throw std::invalid_argument(NoCommandRefusal(item.kind));
     }
 
     return usual;
@@ -232,8 +240,7 @@ std::vector<uint32_t> BrownieItemOffsets(const ntdlib::commands::Sequence& seque
         case ntdlib::commands::Kind::kCall:
             return 2;
         default:
-            throw std::invalid_argument("Brownie Brown's driver has no " +
-                                        std::string(ntdlib::commands::Name(item.kind)) + " command");
+            throw std::invalid_argument(NoCommandRefusal(item.kind));
         }
     };
 

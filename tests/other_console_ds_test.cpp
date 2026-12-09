@@ -251,15 +251,16 @@ void TestDsExactFit(sar::Flavor from, const std::vector<uint8_t>& bytecode, uint
 void TestDsRefusals(sar::Flavor flavor)
 {
     const File source = TestFile(flavor);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(source, 7); }) ==
-                 "Only a sequence sound can be sent to another console.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(source, 7); }),
+                    "Only a sequence sound can be sent to another console.");
     const File fixed = TestFile(flavor, FixedBytecode());
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(fixed, kSong); }) ==
-                 "The commands in the sequence file must stay at their offsets. Hokuto can't send such a sequence to "
-                 "the DS yet.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(fixed, kSong); }),
+        "The commands in the sequence file must stay at their offsets. Hokuto can't send such a sequence to "
+        "the DS yet.");
     const hokuto::edit::OtherConsoleSong sent = hokuto::edit::ForDs(source, kSong);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(sent.file, 0); }) ==
-                 "The sound already plays on the DS.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForDs(sent.file, 0); }),
+                    "The sound already plays on the DS.");
 }
 
 // A sound of the Wii and a song of the GBA go to the DS through the Wii U. The commands that the DS doesn't hold stay
@@ -344,11 +345,12 @@ void TestDsEngines()
     // The DS's engine plays the conversion that Another Console writes.
     XSFLIB_CHECK(hokuto::edit::ForEngine(other, kSong, format::Engine::kDs).file.engine == format::Engine::kDs);
     XSFLIB_CHECK(hokuto::edit::ForEngine(gba, 0, format::Engine::kDs).file.engine == format::Engine::kDs);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForEngine(ds, 0, format::Engine::kDs); }) ==
-                 "The sound already uses this engine.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::AsTimeline(ds, 0); }) ==
-                 "DS sequences can be edited only as a program. Hokuto can't lay them out the way the MIDI converter "
-                 "of the DS SDK does.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForEngine(ds, 0, format::Engine::kDs); }),
+                    "The sound already uses this engine.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AsTimeline(ds, 0); }),
+        "DS sequences can be edited only as a program. Hokuto can't lay them out the way the MIDI converter "
+        "of the DS SDK does.");
 }
 
 // A file of a DS archive of sequence SEQ_A-B, whose commands are `bytecode`, and a bank of `instruments`, whose wave 0

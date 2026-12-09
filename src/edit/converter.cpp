@@ -43,6 +43,9 @@ using ntdlib::commands::kOne;
 using ntdlib::commands::Label;
 using ntdlib::commands::Sequence;
 
+// The texts that more than one place of this file writes.
+constexpr char kLayoutsDiffer[] = "the layouts differ in more than their waits";
+
 // Keeps the splits of `track` that the track of the same number in `old`, the song before the edit, held at the same
 // ticks (SettledLayout).
 void KeepOldSplits(Track& track, const Song& old)
@@ -188,14 +191,14 @@ std::vector<std::optional<uint32_t>> ItemsAfterJoins(const Sequence& split, cons
         }
         if (!whole || sum != *whole)
         {
-            throw std::invalid_argument("the layouts differ in more than their waits");
+            throw std::invalid_argument(kLayoutsDiffer);
         }
 
         ++j;
     }
     if (j != joined.items.size())
     {
-        throw std::invalid_argument("the layouts differ in more than their waits");
+        throw std::invalid_argument(kLayoutsDiffer);
     }
 
     items.back() = static_cast<uint32_t>(j);
@@ -273,7 +276,7 @@ Sequence EmptySong(const std::string& name)
     song.labels = {{prefix + "Begin", 0},
                    {prefix + "End", 4},
                    {prefix + "Start", kEmptySongStart},
-                   {prefix + "Track_0", kEmptySongStart}};
+                   {prefix + kTrackLabel + "0", kEmptySongStart}};
 
     return song;
 }

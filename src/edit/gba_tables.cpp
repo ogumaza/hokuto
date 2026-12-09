@@ -15,6 +15,7 @@
 #include "ntdlib/sar/layout.h"
 #include "xsflib/ascii.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/gba_voices.h"
 #include "format/archive.h"
@@ -33,13 +34,19 @@ constexpr uint32_t kEntryBytes = 8;
 constexpr uint32_t kEntryFirstPlayer = 4;
 constexpr uint32_t kEntrySecondPlayer = 6;
 
+// The refusal of song `song`, whose header or table entry the ROM doesn't contain.
+std::string UnreadableSong(uint32_t song)
+{
+    return "Can't read song " + std::to_string(song) + " of the ROM.";
+}
+
 mp2k::SongHeader HeaderOf(const song::GbaRom& rom, uint32_t song)
 {
     mp2k::SongHeader header;
     if (song >= static_cast<uint32_t>(rom.info.song_count) ||
         !mp2k::ReadSong(rom.rom, rom.info, static_cast<int>(song), header))
     {
-        throw std::invalid_argument("Can't read song " + std::to_string(song) + " of the ROM.");
+        throw std::invalid_argument(UnreadableSong(song));
     }
 
     return header;
@@ -114,7 +121,7 @@ format::NativeSound GbaNativeSoundOf(const song::GbaRom& rom, uint32_t song)
     const uint32_t entry = rom.info.song_table + kEntryBytes * song;
     if (!rom.rom.Contains(entry, kEntryBytes))
     {
-        throw std::invalid_argument("Can't read song " + std::to_string(song) + " of the ROM.");
+        throw std::invalid_argument(UnreadableSong(song));
     }
 
     format::NativeSound values;
@@ -134,8 +141,7 @@ std::vector<std::string> GbaPlayerNames(const song::GbaRom& rom)
     for (std::size_t player = 0; player < rom.info.players.size(); player++)
     {
         const int tracks = rom.info.players[player].track_count;
-        names.push_back(std::to_string(player) + " (" + std::to_string(tracks) +
-                        (tracks == 1 ? " track)" : " tracks)"));
+        names.push_back(std::to_string(player) + " (" + xsflib::Counted(tracks, "track)", "tracks)"));
     }
 
     return names;

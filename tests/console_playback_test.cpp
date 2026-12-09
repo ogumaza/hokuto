@@ -592,8 +592,8 @@ void TestCtrPlayback()
     SEQLIB_CHECK(wave_frames > 64000 * 32728 / 32000 / 160 && wave_frames < 64000 * 32728 / 32000 / 160 + 16);
     SEQLIB_CHECK(stream_frames > 16364 / 160 && stream_frames < 16364 / 160 + 16);
 
-    SEQLIB_CHECK(ErrorOf<std::runtime_error>([&] { const SoundPreview sound(archive, 0); }) ==
-                 "SEQ_NOTE is neither a wave sound nor a stream sound.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::runtime_error>([&] { const SoundPreview sound(archive, 0); }),
+                    "SEQ_NOTE is neither a wave sound nor a stream sound.");
 }
 
 } // namespace

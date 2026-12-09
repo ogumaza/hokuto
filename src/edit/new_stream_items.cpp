@@ -17,8 +17,10 @@
 #include "ntdlib/sar/tables.h"
 #include "seqlib/file_name.h"
 #include "xsflib/ascii.h"
+#include "xsflib/text.h"
 
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/new_items.h"
 #include "edit/new_items_parts.h"
 #include "format/archive.h"
@@ -102,9 +104,8 @@ std::vector<sar::StreamFile::Track> StreamTracks(const sar::StreamFile& file, bo
         }
     }
 
-    const std::string held =
-        std::to_string(file.channels.size()) + " channels" +
-        (file.tracks ? " in " + std::to_string(tracks.size()) + (tracks.size() == 1 ? " track." : " tracks.") : ".");
+    const std::string held = std::to_string(file.channels.size()) + " channels" +
+                             (file.tracks ? " in " + xsflib::Counted(tracks.size(), "track.", "tracks.") : ".");
     if (ctr && tracks.size() > kCtrMostTracks)
     {
         throw std::invalid_argument("A 3DS stream sound can have at most 4 tracks. The stream has " + held);
@@ -175,14 +176,13 @@ NewStream MakeNewStream(const sar::SoundArchive& archive, uint32_t model, const 
 {
     if (model >= archive.Sounds().size())
     {
-        throw std::invalid_argument("The sound to copy doesn't exist in the archive.");
+        throw std::invalid_argument(kNoSoundToCopyFound);
     }
 
     const bool ctr = archive.ReadOptions().flavor == sar::Flavor::kCtr;
     if (ctr && !sar::LaysOutStreamSounds(archive.Version()))
     {
-        throw std::invalid_argument("Hokuto can't add a stream sound to a 3DS archive of version " +
-                                    song::VersionText(sar::Flavor::kCtr, archive.Version()) +
+        throw std::invalid_argument(kUnknownStreamLayout + song::VersionText(sar::Flavor::kCtr, archive.Version()) +
                                     ". The layout of stream sounds in this version is unknown.");
     }
 
@@ -193,7 +193,7 @@ NewStream MakeNewStream(const sar::SoundArchive& archive, uint32_t model, const 
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the stream. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the stream", error.what()));
     }
 
     if (file.channels.empty())
@@ -226,8 +226,7 @@ NewStream MakeNewStream(const sar::SoundArchive& archive, uint32_t model, const 
             }
             catch (const std::exception& error)
             {
-                throw std::invalid_argument(std::string("Can't write the tracks into the stream file. ") +
-                                            format::AsSentence(error.what()));
+                throw std::invalid_argument(format::CantText("write the tracks into the stream file", error.what()));
             }
         }
 
@@ -246,7 +245,7 @@ format::File AddStreamSound(const format::File& file, uint32_t model, const std:
     const sar::Flavor flavor = FlavorOf(*file.native);
     if (model >= tables.sounds.size())
     {
-        throw std::invalid_argument("The sound to copy doesn't exist in the archive.");
+        throw std::invalid_argument(kNoSoundToCopyFound);
     }
 
     // The archive that the file exports. Its names mustn't hold the new name, and its file table mustn't name the path.
@@ -255,7 +254,7 @@ format::File AddStreamSound(const format::File& file, uint32_t model, const std:
     CheckName(blocks.strings, flavor, name, "sound", true);
     if (PathTaken(sar::SoundArchive::Load(archive, StrictOptions(flavor)), stream.path))
     {
-        throw std::invalid_argument("The archive's file table already contains " + stream.path + ".");
+        throw std::invalid_argument(kFileTableHas + stream.path + ".");
     }
 
     // The archive with the new file and the new sound, and the file that it makes. The file keeps the stream.
@@ -273,13 +272,12 @@ format::File AddStreamSound(const format::File& file, uint32_t model, const std:
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a stream sound to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a stream sound to this archive", error.what()));
     }
 
     if (!result.native->tables || result.native->tables->sounds.size() != tables.sounds.size() + 1)
     {
-        throw std::invalid_argument("Can't read the archive tables after adding the sound.");
+        throw std::invalid_argument(kTablesUnreadableAfterAdd);
     }
 
     return result;

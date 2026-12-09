@@ -88,20 +88,21 @@ void TestLockedTexts()
     track.cut_notes = 1;
     track.locked_notes = 2;
 
-    XSFLIB_CHECK(app::key_canvas::CutText(ds, {.cut = true}) == "Cut short: a later note steals the channel.");
+    SEQLIB_CHECK_EQ(app::key_canvas::CutText(ds, {.cut = true}), "Cut short: a later note steals the channel.");
     XSFLIB_CHECK(app::key_canvas::CutText(ds, {.cut = true, .cut_by_lock = true}) == locked);
-    XSFLIB_CHECK(app::key_canvas::ChannelBarText(ds, {.channel = 1, .track = "Track 1", .cut = true}) ==
-                 "Track 1: C3 on Square 8\nCut short: a later note steals the channel.");
+    SEQLIB_CHECK_EQ(app::key_canvas::ChannelBarText(ds, {.channel = 1, .track = "Track 1", .cut = true}),
+                    "Track 1: C3 on Square 8\nCut short: a later note steals the channel.");
     XSFLIB_CHECK(
         app::key_canvas::ChannelBarText(ds, {.channel = 1, .track = "Track 1", .cut = true, .cut_by_lock = true}) ==
         "Track 1: C3 on Square 8\n" + locked);
-    XSFLIB_CHECK(app::arrangement_canvas::PsgTooltip(track) ==
-                 "Later notes cut 1 note of this track short. The game locks the channels of 2 notes of this track "
-                 "and cuts them short.");
+    SEQLIB_CHECK_EQ(app::arrangement_canvas::PsgTooltip(track),
+                    "Later notes cut 1 note of this track short. The game locks the channels of 2 notes of this track "
+                    "and cuts them short.");
     track.locked_notes = 1;
-    XSFLIB_CHECK(app::arrangement_canvas::PsgTooltip(track) ==
-                 "Later notes cut 1 note of this track short. The game locks the channel of 1 note of this track and "
-                 "cuts it short.");
+    SEQLIB_CHECK_EQ(
+        app::arrangement_canvas::PsgTooltip(track),
+        "Later notes cut 1 note of this track short. The game locks the channel of 1 note of this track and "
+        "cuts it short.");
 }
 
 } // namespace

@@ -24,6 +24,7 @@
 
 #include "format/binary.h"
 #include "format/codes.h"
+#include "format/messages.h"
 #include "format/model.h"
 #include "format/model_parts.h"
 
@@ -291,7 +292,7 @@ void WriteSoundModel(Out& out, const Model& model, uint32_t s)
         break;
 
     case sar::SoundType::kUnknown:
-        throw std::invalid_argument("sound " + std::to_string(s) + " is of an unknown kind");
+        throw std::invalid_argument(UnknownSoundKind(s));
     }
 }
 
@@ -608,7 +609,7 @@ void ReadFileModel(In& in, uint32_t id, Model& model)
 
     if ((flags & kHeldFile) != 0 && held.place != sar::FilePlace::kPath)
     {
-        Damaged("file " + std::to_string(id) + " contains the bytes of a file next to the archive");
+        Damaged("file " + std::to_string(id) + kBesideArchiveBytes);
     }
 }
 
@@ -681,7 +682,7 @@ void ReadSoundModel(In& sound_in, uint32_t s, Model& model)
     const bool start_item = (flags & kStartItem) != 0;
     if (start_item != (sound.type == sar::SoundType::kSequence && model.sequences.contains(sound.file_id)))
     {
-        Damaged("sound " + std::to_string(s) + " starts at an item, but its file contains no sequence");
+        Damaged("sound " + std::to_string(s) + kStartWithoutSequence);
     }
 
     if ((flags & kExtension) != 0 && sound.type != sar::SoundType::kStream)

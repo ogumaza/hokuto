@@ -33,8 +33,10 @@
 #include "xsflib/binary.h"
 
 #include "format/brownie_items.h"
+#include "format/messages.h"
 #include "song/driver_player.h"
 #include "song/gba_bytes.h"
+#include "song/messages.h"
 #include "song/midi_export.h"
 #include "song/sequence.h"
 
@@ -158,8 +160,7 @@ public:
 
     std::optional<NoteVelocities> Velocities() const override
     {
-        return NoteVelocities{
-            std::nullopt, "A note of Brownie Brown's driver holds no velocity. Command F2 sets its channel's volume."};
+        return NoteVelocities{std::nullopt, kBrownieNoVelocity};
     }
 
 private:
@@ -291,7 +292,7 @@ const DriverRules& BrownieRules(brownie::Revision revision)
     const auto index = static_cast<std::size_t>(revision);
     if (index >= rules.size())
     {
-        throw std::invalid_argument("Brownie Brown's driver has no revision " + std::to_string(index));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kBrownie, index));
     }
 
     return rules[index];
@@ -663,9 +664,9 @@ ntdlib::sequence_export::BankConversion BrownieRom::ConvertSamples(std::span<con
         const std::string name = SampleName(sample);
         const bool looped = file.samples[static_cast<std::size_t>(index)].loop_end != 0;
         file.instruments.push_back(agb::MakeInstrument(name, {agb::RootKeyZone(index, looped, 0, 127, 60)}));
-        file.presets.push_back(agb::MakePreset(name, static_cast<uint16_t>(sample / 128),
-                                               static_cast<uint16_t>(sample % 128),
-                                               static_cast<int>(file.instruments.size()) - 1));
+        file.presets.push_back(seqlib::sf2::InstrumentPreset(name, static_cast<uint16_t>(sample / 128),
+                                                             static_cast<uint16_t>(sample % 128),
+                                                             static_cast<uint16_t>(file.instruments.size() - 1)));
     }
 
     return SamplesConversion(std::move(conversion), file, numbers, program, rom.Title());
@@ -952,8 +953,7 @@ std::shared_ptr<const BrownieRom> LoadBrownieRom(std::vector<uint8_t> bytes)
     std::string error;
     if (!brownie::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Brownie Brown's driver"
-                                                : "Hokuto can't read the tables of Brownie Brown's driver: " + error);
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kBrownie, error));
     }
 
     // The sounds keep their numbers.

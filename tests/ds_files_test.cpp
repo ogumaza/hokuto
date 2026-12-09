@@ -176,12 +176,12 @@ void TestBank()
 
     // The refusals.
     const std::vector<uint8_t> junk(64, 0x5A);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsBank(file, *archive, 2, larger); }) ==
-                 "The archive has no bank 2.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsBank(file, *archive, 2, larger); }),
+                    "The archive has no bank 2.");
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsBank(file, *archive, 0, junk); })
                      .starts_with("Can't read the file as an SBNK bank: "));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsFile(file, 99, larger); }) ==
-                 "Can't replace the file in the archive: the archive holds no file 99.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsFile(file, 99, larger); }),
+                    "Can't replace the file in the archive: the archive holds no file 99.");
 }
 
 // A new wave archive replaces a wave archive of a DS archive, with a warning for a program whose wave is missing from
@@ -203,8 +203,8 @@ void TestWaveArchive()
     XSFLIB_CHECK(hokuto::edit::DsWaveArchiveWaves(one) == 1);
     XSFLIB_CHECK(hokuto::format::ExportArchive(hokuto::edit::ReplaceDsWaveArchive(file, *archive, 0, FirstWaves())) ==
                  game);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsWaveArchive(file, *archive, 2, one); }) ==
-                 "The archive has no wave archive 2.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsWaveArchive(file, *archive, 2, one); }),
+                    "The archive has no wave archive 2.");
 
     // The sounds that play each item.
     XSFLIB_CHECK((hokuto::edit::DsSoundsOfBank(*archive, 0) == std::vector<uint32_t>{0, 1}));
@@ -248,8 +248,8 @@ void TestSequence()
 
     // The refusals.
     const std::vector<uint8_t> junk(64, 0x5A);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsSequence(file, *archive, 1, junk); }) ==
-                 "Can't read the file as an SSEQ sequence file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsSequence(file, *archive, 1, junk); }),
+                    "Can't read the file as an SSEQ sequence file.");
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReplaceDsSequence(file, *archive, 3, longer); }) ==
                  hokuto::song::DsSoundName(*archive, 3) +
                      " has no sequence that Hokuto can replace. Its commands are in a sequence archive or among other "
@@ -290,8 +290,8 @@ void TestEncoding()
     const HeldWave adpcm = WaveOf(exported(0, {rate, true, 4, sdat::WaveEncoding::kImaAdpcm}), 0);
     XSFLIB_CHECK(adpcm.wave.encoding == sdat::WaveEncoding::kImaAdpcm && adpcm.wave.Samples() == 16);
     XSFLIB_CHECK(adpcm.wave.LoopStartSample() == 8 && adpcm.wave.loop_start == 2 && adpcm.wave.loop_length == 1);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { exported(0, {rate, true, 8, sdat::WaveEncoding::kPcm16}); }) ==
-                 "The loop must start before the end of the wave.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { exported(0, {rate, true, 8, sdat::WaveEncoding::kPcm16}); }),
+                    "The loop must start before the end of the wave.");
 
     // Without an encoding, or with the one that it has, the wave keeps its bytes.
     XSFLIB_CHECK(exported(0, {rate, true, 0, sdat::WaveEncoding::kPcm8}) == game);
@@ -307,8 +307,8 @@ void TestEncoding()
         hokuto::format::ExportArchive(hokuto::edit::WithDsWaveBytes(file, *archive, 0, 2, bytes));
     XSFLIB_CHECK(sdat::DecodeWave(WaveOf(three, 2).wave) == kFirstSamples);
     XSFLIB_CHECK(sdat::DecodeWave(WaveOf(three, 0).wave) == kFirstSamples);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsWaveBytes(file, *archive, 0, 3, bytes); }) ==
-                 "WAVEARC_0 has no wave 3.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsWaveBytes(file, *archive, 0, 3, bytes); }),
+                    "WAVEARC_0 has no wave 3.");
 
     // What the Replace window shows of the current wave: the banks that play it, and its size with the parameters.
     const hokuto::edit::WaveChanges changes = hokuto::edit::ChangesOfDsWave(*archive, 0, 1);
@@ -336,8 +336,8 @@ void TestUnknownLayout()
     const std::shared_ptr<const hokuto::song::DsArchive> archive = hokuto::song::LoadDsArchive(game);
     const std::vector<uint8_t> wave_bytes =
         sdat::EncodeWave(kFirstSamples, 8000, sdat::WaveEncoding::kPcm16, std::nullopt);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsWaveBytes(file, *archive, 0, 0, wave_bytes); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithDsWaveBytes(file, *archive, 0, 0, wave_bytes); }),
         "WAVEARC_0 doesn't use the standard layout. Hokuto can't change the size of its waves.");
 }
 
@@ -473,17 +473,16 @@ void TestIncomingRefusals()
 
     // The refusals.
     const std::vector<uint8_t> three = WavOf({samples, samples, samples}, 32000, std::nullopt);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingDsWave(three); }) ==
-                 "It has 3 channels. A wave can have only one or two.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::ReadIncomingDsWave(WavOf({samples}, 100, std::nullopt)); }) ==
-                 "A DS wave must have a sample rate from 256 to 192000 Hz. This one is 100 Hz.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         hokuto::edit::ReadIncomingDsWave(WavOf({samples}, 32000, std::nullopt),
-                                                          sar::WaveEncoding::kDspAdpcm);
-                     }) == "A DS wave must be 8-bit PCM, 16-bit PCM or IMA-ADPCM.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingDsWave(three); }),
+                    "It has 3 channels. A wave can have only one or two.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingDsWave(WavOf({samples}, 100, std::nullopt)); }),
+        "A DS wave must have a sample rate from 256 to 192000 Hz. This one is 100 Hz.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&]
+            { hokuto::edit::ReadIncomingDsWave(WavOf({samples}, 32000, std::nullopt), sar::WaveEncoding::kDspAdpcm); }),
+        "A DS wave must be 8-bit PCM, 16-bit PCM or IMA-ADPCM.");
 }
 
 // A DS wave file comes in with the bytes of its wave.

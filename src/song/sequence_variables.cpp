@@ -495,16 +495,15 @@ public:
     }
 
     // The variables in the order of their numbers. The outcomes of the comparisons tell values apart only where no
-    // command takes the exact value. The global variables start at `global_start`.
-    std::vector<Variable> Variables(int global_start) const
+    // command takes the exact value. `starting_value` gives the value that the variable of a number starts with.
+    std::vector<Variable> Variables(const std::function<int(int)>& starting_value) const
     {
         std::vector<Variable> variables;
         for (const auto& [number, compared] : comparisons_)
         {
             const bool counts = (exact_ >> number & 1u) != 0;
-            const int start = number >= kFirstGlobal ? global_start : -1;
-            variables.push_back(
-                {number, counts ? std::vector<int>() : ChoicesOf(compared, start), (changed_ >> number & 1u) != 0});
+            variables.push_back({number, counts ? std::vector<int>() : ChoicesOf(compared, starting_value(number)),
+                                 (changed_ >> number & 1u) != 0});
         }
 
         return variables;
@@ -525,8 +524,9 @@ namespace sequence_parts
 // `starting` holds those that the commands read before every path to them has set them. Only such a variable's starting
 // value can change what the sound plays. A path follows the tracks that the sound's commands open, and passes the calls
 // that it meets with what they set. `all` holds every variable that the commands read. A change while the sound plays
-// can reach each of them. The global variables start at `global_start`.
-SoundVariables ReadVariables(const ntdlib::commands::Sequence& sequence, uint32_t start, int global_start)
+// can reach each of them. `starting_value` gives the value that the variable of a number starts with.
+SoundVariables ReadVariables(const ntdlib::commands::Sequence& sequence, uint32_t start,
+                             const std::function<int(int)>& starting_value)
 {
     std::vector<VariableUse> uses;
     uses.reserve(sequence.items.size());
@@ -549,7 +549,7 @@ SoundVariables ReadVariables(const ntdlib::commands::Sequence& sequence, uint32_
         all.Add(command, uses[item], ~0u);
     }
 
-    return {starting.Variables(global_start), all.Variables(global_start)};
+    return {starting.Variables(starting_value), all.Variables(starting_value)};
 }
 
 // The changes of `changes` that a game can make, in the order of their times: changes of the game's variables and of
@@ -570,19 +570,9 @@ Changes GameChanges(const Changes& changes)
     return kept;
 }
 
-// ntdlib's reason why a sound can't be read, in the program's words. An archive that is cut short is the usual cause.
-// Another reason takes a capital letter and a full stop.
+// A library's reason why a sound can't be read, as a sentence: with a capital letter and a full stop.
 std::string ReadReason(std::string reason)
 {
-    if (reason.find("truncated archive") != std::string::npos)
-    {
-        return "The archive is truncated. The sequence runs past its end.";
-    }
-    if (reason.find("extends past the archive") != std::string::npos)
-    {
-        return "The sequence runs past the end of the archive.";
-    }
-
     if (!reason.empty() && reason.front() >= 'a' && reason.front() <= 'z')
     {
         reason.front() = static_cast<char>(reason.front() - 'a' + 'A');
@@ -597,17 +587,27 @@ std::string ReadReason(std::string reason)
 }
 
 // Sets the calls of `sequence` and the variables that it reads from `commands`, the commands of its file. `starts`
-// contains the sorted starts of the file's sounds, and the sound starts at `start`, one of them. The first global
-// variable is `global_start` (ReadVariables).
+// contains the sorted starts of the file's sounds, and the sound starts at `start`, one of them. The variables start at
+// the values that StartingValue gives. `sequence` already contains the profile's values and the Wii's build.
 void SetCallsAndVariables(Sequence& sequence, const FileCommands& commands, std::span<const uint32_t> starts,
-                          uint32_t start, int global_start)
+                          uint32_t start)
 {
     const auto entry = std::lower_bound(starts.begin(), starts.end(), start) - starts.begin();
+    const auto starting_value = [&sequence](int number)
+    {
+        return StartingValue(sequence, number);
+    };
     SoundVariables variables =
-        ReadVariables(commands.sequence, commands.entries[static_cast<std::size_t>(entry)], global_start);
+        ReadVariables(commands.sequence, commands.entries[static_cast<std::size_t>(entry)], starting_value);
     sequence.calls = CountCalls(commands);
     sequence.variables = std::move(variables.starting);
     sequence.read_variables = std::move(variables.all);
+}
+
+std::string OutsideReason(const ntdlib::sequence_export::SequenceOutsideArchive& error)
+{
+    return error.Truncated() ? "The archive is truncated. The sequence runs past its end."
+                             : "The sequence runs past the end of the archive.";
 }
 
 void ThrowUnreadable(const std::string& name, const std::exception& error)
@@ -619,7 +619,11 @@ void ThrowUnreadable(const std::string& name, const std::exception& error)
 
 SoundVariables VariablesOf(const ntdlib::commands::Sequence& sequence, uint32_t start, int global_start)
 {
-    return ReadVariables(sequence, start, global_start);
+    const auto starting_value = [global_start](int number)
+    {
+        return number >= kFirstGlobal ? global_start : -1;
+    };
+    return ReadVariables(sequence, start, starting_value);
 }
 
 int StartingValue(const Sequence& sequence, int number)

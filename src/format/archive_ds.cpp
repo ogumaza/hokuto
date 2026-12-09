@@ -41,14 +41,9 @@ File ImportDsArchive(std::span<const uint8_t> sdat)
     {
         layout = ntdlib::sdat::Cut(sdat);
     }
-    catch (const xsflib::FormatError& error)
+    catch (const xsflib::BoundsError&)
     {
-        if (std::string_view(error.what()).starts_with("read out of bounds"))
-        {
-            throw xsflib::FormatError("the file is cut short, or it isn't a DS sound archive");
-        }
-
-        throw;
+        throw xsflib::FormatError("the file is cut short, or it isn't a DS sound archive");
     }
 
     File file;

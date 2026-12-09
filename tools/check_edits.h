@@ -124,6 +124,9 @@ struct Totals
     std::size_t tempo = 0;    // sounds whose tempo a variable decides, and that play other notes
     std::size_t other_passes = 0;
     std::size_t other_lengths = 0;
+    std::size_t cut_moves = 0; // moved notes of Konami's driver that a command which makes no sound ends early
+    // Moved notes of Konami's driver that end early at a PSG note command which joined them before the edits
+    std::size_t joined_moves = 0;
     std::size_t other_velocities = 0;
     std::size_t drums = 0;       // notes of Quintet's noise channel whose drum takes another key
     std::size_t row_effects = 0; // Krawall's notes that an effect of a row starts without a note command

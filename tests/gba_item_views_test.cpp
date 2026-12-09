@@ -196,16 +196,16 @@ void TestGbaPsgLimits()
     // The PSG's limits, for each value that changes.
     mp2k::Voice wrong = before;
     wrong.sustain = 16;
-    XSFLIB_CHECK(EditError(file, wrong) == "The sustain of a PSG voice must be from 0 to 15.");
+    SEQLIB_CHECK_EQ(EditError(file, wrong), "The sustain of a PSG voice must be from 0 to 15.");
     wrong = before;
     wrong.release = 8;
-    XSFLIB_CHECK(EditError(file, wrong) == "The release of a PSG voice must be from 0 to 7.");
+    SEQLIB_CHECK_EQ(EditError(file, wrong), "The release of a PSG voice must be from 0 to 7.");
     wrong = before;
     wrong.length = 101;
-    XSFLIB_CHECK(EditError(file, wrong) == "The length of a PSG voice must be from 0 to 63.");
+    SEQLIB_CHECK_EQ(EditError(file, wrong), "The length of a PSG voice must be from 0 to 63.");
     wrong = before;
     wrong.wave = 4;
-    XSFLIB_CHECK(EditError(file, wrong) == "The duty cycle of a PSG voice must be from 0 to 3.");
+    SEQLIB_CHECK_EQ(EditError(file, wrong), "The duty cycle of a PSG voice must be from 0 to 3.");
     wrong = before;
     wrong.type = 2;
     XSFLIB_CHECK(GbaVoiceAt(WithGbaVoice(file, wrong), square).type == 2);
@@ -236,16 +236,16 @@ void TestGbaDrumKitVoice()
     XSFLIB_CHECK(hokuto::song::GbaSongsWithOtherVoices(
                      *game, *hokuto::song::LoadGbaRom(hokuto::format::ExportArchive(drummed))) == std::vector<int>{0});
     noise.wave = 2;
-    XSFLIB_CHECK(EditError(file, noise) == "The noise mode of a PSG voice must be from 0 to 1.");
+    SEQLIB_CHECK_EQ(EditError(file, noise), "The noise mode of a PSG voice must be from 0 to 1.");
     mp2k::Voice moved_kit = kit;
     moved_kit.wave = cart.voices;
-    XSFLIB_CHECK(EditError(file, moved_kit) == "Can't change the tables of a key split or a drum kit.");
+    SEQLIB_CHECK_EQ(EditError(file, moved_kit), "Can't change the tables of a key split or a drum kit.");
     mp2k::Voice split = GbaVoiceAt(file, cart.voices + 4 * 12);
     split.key_table += 1;
-    XSFLIB_CHECK(EditError(file, split) == "Can't change the tables of a key split or a drum kit.");
+    SEQLIB_CHECK_EQ(EditError(file, split), "Can't change the tables of a key split or a drum kit.");
     mp2k::Voice unsplit = kit;
     unsplit.type = 0;
-    XSFLIB_CHECK(EditError(file, unsplit) == "Can't change the tables of a key split or a drum kit.");
+    SEQLIB_CHECK_EQ(EditError(file, unsplit), "Can't change the tables of a key split or a drum kit.");
 }
 
 // A sample's voice changes to a fixed pitch.
@@ -278,11 +278,11 @@ void TestGbaSongBytes()
     // The header of the song contains the address of its track, and the track is within the song.
     std::vector<uint8_t> header(12);
     std::copy_n(cart.bytes.begin() + (cart.header - agblib::agb::kRomBase), 12, header.begin());
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaBytes(file, cart.header, header); }) ==
-                 "These bytes contain the address of a song or a track. Can't change them here.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaBytes(file, cart.header, header); }),
+                    "These bytes contain the address of a song or a track. Can't change them here.");
     const uint32_t track = xsflib::LoadLe32(header.data() + 8);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaBytes(file, track, header); }) ==
-                 "These bytes are part of a song, or overlap one. Can't change them here.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaBytes(file, track, header); }),
+                    "These bytes are part of a song, or overlap one. Can't change them here.");
 }
 
 // A pattern gets new steps in its 16 bytes, high nibble first, and both voices play them. A step ranges from 0 to 15.
@@ -305,10 +305,10 @@ void TestGbaPatternEdit()
                  std::vector<int>{0});
 
     steps[7] = 16;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaPattern(file, cart.pattern, steps); }) ==
-                 "Wave pattern steps must be from 0 to 15.");
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::GbaPatternOf(rom->rom, agblib::agb::kRomBase - 16); }) ==
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithGbaPattern(file, cart.pattern, steps); }),
+                    "Wave pattern steps must be from 0 to 15.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::GbaPatternOf(rom->rom, agblib::agb::kRomBase - 16); }),
         "The wave pattern is outside the ROM.");
 }
 

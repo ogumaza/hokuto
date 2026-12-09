@@ -461,7 +461,7 @@ bool InstallMenuBar(std::span<const Menu> menus, MenuTarget& target)
     for (const Menu& menu : menus)
     {
         NSMenu* submenu = [[NSMenu alloc] initWithTitle:@(menu.name)];
-        const bool window_menu = [submenu.title isEqualToString:@"Window"];
+        const bool window_menu = menu.window;
         if (window_menu)
         {
             AddItem(submenu, @"Minimize", @selector(performMiniaturize:), @"m", NSEventModifierFlagCommand);

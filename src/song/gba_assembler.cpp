@@ -18,6 +18,7 @@
 #include "agblib/mp2k/song.h"
 #include "xsflib/bytes.h"
 
+#include "format/messages.h"
 #include "song/gba_assembly.h"
 #include "song/gba_assembly_parts.h"
 
@@ -679,7 +680,7 @@ GbaSongSource ReadGbaAssembly(std::string_view text, uint32_t base)
         const uint32_t entry = xsflib::LoadLe32(&bytes[header + 8 + 4 * t]);
         if (entry < base || entry >= base + header)
         {
-            throw std::invalid_argument("Track " + std::to_string(t + 1) + " of the header " + header_label +
+            throw std::invalid_argument(format::TrackName(t + 1) + " of the header " + header_label +
                                         " doesn't start before the header.");
         }
 

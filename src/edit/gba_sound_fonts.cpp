@@ -20,8 +20,10 @@
 #include "agblib/mp2k/song.h"
 #include "agblib/sequence_export/mp2k/soundfont.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "audio/resampler.h"
+#include "edit/conversion_warnings.h"
 #include "edit/sound_font_voices.h"
 #include "synth/sound_font.h"
 
@@ -528,7 +530,7 @@ std::size_t WordsUp(std::size_t size)
 
 std::string KeysText(std::size_t count)
 {
-    return std::to_string(count) + (count == 1 ? " key" : " keys");
+    return xsflib::Counted(count, "key", "keys");
 }
 
 } // namespace
@@ -585,7 +587,7 @@ GbaSoundFontVoices GbaVoicesOfSoundFont(std::span<const uint8_t> sf2, const mp2k
 
     for (const auto& [what, count] : builder.LeftOutCounts())
     {
-        voices.warnings.push_back("Ignored at " + KeysText(count) + ": " + what + ".");
+        voices.warnings.push_back(kIgnoredAt + KeysText(count) + ": " + what + ".");
     }
 
     return voices;
@@ -636,7 +638,7 @@ GbaGroupVersion WithGbaSoundFont(const format::File& file, const song::GbaRom& r
     const auto [free, unplayed] = GbaOpenProgramsOf(rom, group);
     if (free.empty() && unplayed.empty())
     {
-        throw std::invalid_argument("The songs use every program in this voice group. None is free for the import.");
+        throw std::invalid_argument(kNoFreeProgram);
     }
 
     const std::vector<std::optional<uint32_t>> programs = GbaSoundFontPrograms(voices, free, unplayed);

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/theme.h"
@@ -131,8 +132,8 @@ void DrawControlBar(OpenViews& views, Transport& transport, double time, const M
     // end.
     const ImVec2 square(Px(34.0f), Px(34.0f));
     const float button_top = middle - square.y * 0.5f;
-    const std::string inspector_tip = std::string("Inspector (") + ShortcutText(kInspectorKeys) + ")";
-    const std::string mixer_tip = std::string("Mixer (") + ShortcutText(kMixerKeys) + ")";
+    const std::string inspector_tip = std::string(kInspector.name) + " (" + ShortcutText(kInspectorKeys) + ")";
+    const std::string mixer_tip = std::string(kMixer.name) + " (" + ShortcutText(kMixerKeys) + ")";
     ImGui::SetCursorScreenPos(ImVec2(pos.x + Px(12.0f), button_top));
     if (IconButton("##inspector", Icon::kInspector, square, views.inspector, theme::kAccent, inspector_tip.c_str()))
     {
@@ -148,19 +149,19 @@ void DrawControlBar(OpenViews& views, Transport& transport, double time, const M
     // The zones sit in that order from the top.
     const float right = pos.x + size.x - Px(12.0f);
     const float right_buttons = square.x * 3.0f + Px(4.0f);
-    const std::string browser_tip = std::string("Browser (") + ShortcutText(kBrowserKeys) + ")";
+    const std::string browser_tip = std::string(kBrowser.name) + " (" + ShortcutText(kBrowserKeys) + ")";
     ImGui::SetCursorScreenPos(ImVec2(right - right_buttons, button_top));
     if (IconButton("##browser", Icon::kBrowser, square, views.browser, theme::kAccent, browser_tip.c_str()))
     {
         views.browser = !views.browser;
     }
     ImGui::SameLine(0.0f, Px(2.0f));
-    if (IconButton("##variables", Icon::kVariables, square, views.variables, theme::kAccent, "Variables"))
+    if (IconButton("##variables", Icon::kVariables, square, views.variables, theme::kAccent, kVariables.name))
     {
         views.variables = !views.variables;
     }
     ImGui::SameLine(0.0f, Px(2.0f));
-    if (IconButton("##history", Icon::kHistory, square, views.undo_history, theme::kAccent, "Undo History"))
+    if (IconButton("##history", Icon::kHistory, square, views.undo_history, theme::kAccent, kUndoHistory.name))
     {
         views.undo_history = !views.undo_history;
     }
@@ -192,7 +193,8 @@ void DrawControlBar(OpenViews& views, Transport& transport, double time, const M
 
     // The output's meter fills the room between the display and Studio Setup, up to 150 points. With less than 40
     // points of room, the bar leaves it out.
-    const ImVec2 label_size = CapsSize("Out");
+    constexpr std::string_view kOut = "Out";
+    const ImVec2 label_size = CapsSize(kOut);
     const float meter_right = setup_left - Px(14.0f);
     const float meter_left =
         std::max(meter_right - Px(150.0f), left + transport_width + Px(16.0f) + label_size.x + Px(8.0f));
@@ -206,8 +208,7 @@ void DrawControlBar(OpenViews& views, Transport& transport, double time, const M
                         ImVec2(meter_right, middle - Px(1.5f)), master.meter[0]);
     DrawHorizontalMeter(draw, ImVec2(meter_left, middle + Px(1.5f)),
                         ImVec2(meter_right, middle + bar_height + Px(1.5f)), master.meter[1]);
-    DrawCaps(draw, ImVec2(meter_left - Px(8.0f) - label_size.x, middle - label_size.y * 0.5f), theme::kTextMuted,
-             "Out");
+    DrawCaps(draw, ImVec2(meter_left - Px(8.0f) - label_size.x, middle - label_size.y * 0.5f), theme::kTextMuted, kOut);
 }
 
 } // namespace hokuto::app

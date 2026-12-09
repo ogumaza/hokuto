@@ -37,11 +37,14 @@
 #include "ntdlib/sar/layout.h"
 
 #include "edit/bytecode.h"
+#include "edit/dse_commands.h"
 #include "edit/engine_tracks.h"
 #include "edit/instruments.h"
+#include "edit/messages.h"
 #include "edit/track_common.h"
 #include "edit/tracks.h"
 #include "format/drivers.h"
+#include "format/messages.h"
 #include "song/dse.h"
 
 namespace hokuto::edit
@@ -182,7 +185,7 @@ TrackEdit WithDseTrack(const format::File& file, uint32_t sequence, std::span<co
     }
     catch (const std::exception&)
     {
-        throw std::invalid_argument("This console's sequence format can't store the commands of the new track.");
+        throw std::invalid_argument(kTrackNotStorable);
     }
 
     TrackEdit edit{file, static_cast<int>(items.size())};
@@ -333,9 +336,8 @@ TrackEdit PasteDseTrack(const format::File& file, std::span<const std::optional<
 
     if (song.timebase != copied.timebase)
     {
-        throw std::invalid_argument("The track uses " + std::to_string(copied.timebase) +
-                                    " ticks per quarter note, but the sound uses " + std::to_string(song.timebase) +
-                                    ".");
+        throw std::invalid_argument("The track uses " + std::to_string(copied.timebase) + kTicksPerQuarterMismatch +
+                                    std::to_string(song.timebase) + ".");
     }
 
     return WithDseTrack(file, start.sequence, copied.commands, nullptr);
@@ -366,7 +368,7 @@ format::File RemoveDseTrack(const format::File& file, std::span<const std::optio
     {
         if (sequence.items[item].kind == Kind::kTempo)
         {
-            throw std::invalid_argument("Track " + std::to_string(track) + " sets the tempo. Can't remove it.");
+            throw std::invalid_argument(format::TrackName(track) + " sets the tempo. Can't remove it.");
         }
     }
 

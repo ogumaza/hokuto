@@ -25,6 +25,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -43,7 +44,6 @@ public:
     {
         static const DriverFacts facts{.engine = Engine::kKrawall,
                                        .title = FactsOf(Engine::kKrawall).title,
-                                       .engine_name = "Krawall's",
                                        .most_revision = 1,
                                        .two_byte_fields = false,
                                        .key_holds_byte = false,
@@ -67,7 +67,7 @@ public:
         std::string error;
         if (!agblib::krawall::DetectDriver(read, {}, info, error))
         {
-            throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Krawall"
+            throw xsflib::FormatError(error.empty() ? MissingDriver(Engine::kKrawall)
                                                     : "Hokuto can't read Krawall's tables: " + error);
         }
 

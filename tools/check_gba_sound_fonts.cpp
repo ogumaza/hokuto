@@ -308,7 +308,7 @@ void CheckGroup(const std::string& rom_name, const File& file, const std::vector
         {
             totals.no_room++;
         }
-        else if (std::string_view(error.what()).ends_with("None is free for the import."))
+        else if (std::string_view(error.what()).ends_with(hokuto::edit::kNoFreeProgram))
         {
             totals.no_program++;
         }

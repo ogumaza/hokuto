@@ -28,8 +28,16 @@
 namespace hokuto::app
 {
 
+namespace
+{
+
 using import_parts::AddSoundsOfType;
 using import_parts::kNewBankName;
+
+// The texts that more than one place of this file writes.
+constexpr char kNoSoundToCopy[] = ". The archive has no wave sound or sequence sound for the new sounds to copy.";
+
+} // namespace
 
 void App::OpenItemImport(const std::string& path, edit::FileKind kind)
 {
@@ -111,7 +119,7 @@ void App::OpenSfzImport(const std::filesystem::path& file)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
     }
 }
 
@@ -135,7 +143,7 @@ void App::OpenGbaSoundFontImport(std::vector<uint8_t> bytes, const std::string& 
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
     replacement.view = MakeGbaSoundFontImportView(replacement.source, *replacement.gba_sound_font, *played_.Gba(),
@@ -185,7 +193,7 @@ void App::OpenSoundFontImport(std::vector<uint8_t> bytes, const std::string& nam
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
     replacement.sound_font = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
@@ -251,7 +259,7 @@ void App::OpenItemBytes(std::vector<uint8_t> bytes, const std::string& name, edi
     }
     catch (const std::invalid_argument& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
 
@@ -266,8 +274,7 @@ void App::OpenItemBytes(std::vector<uint8_t> bytes, const std::string& name, edi
         }
         if (source.models.empty())
         {
-            ShowMessage("Can't import " + name +
-                        ". The archive has no wave sound or sequence sound for the new sounds to copy.");
+            ShowMessage("Can't import " + name + kNoSoundToCopy);
             return;
         }
 
@@ -331,7 +338,7 @@ void App::OpenWiiItemBytes(std::vector<uint8_t> bytes, const std::string& name, 
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
 
@@ -352,8 +359,7 @@ void App::OpenWiiItem(edit::IncomingFile incoming, std::vector<edit::NamedWaveAr
         }
         if (source.models.empty())
         {
-            ShowMessage("Can't import " + name +
-                        ". The archive has no wave sound or sequence sound for the new sounds to copy.");
+            ShowMessage("Can't import " + name + kNoSoundToCopy);
             return;
         }
 

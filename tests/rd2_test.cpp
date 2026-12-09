@@ -232,12 +232,12 @@ void TestRead()
 {
     const std::shared_ptr<const Rd2Rom> rom = song::LoadRd2Rom(Cart());
     XSFLIB_CHECK(rom->Sounds() == (std::vector<uint32_t>{0, 1}));
-    XSFLIB_CHECK(rom->SoundName(0) == "Song 00");
+    SEQLIB_CHECK_EQ(rom->SoundName(0), "Song 00");
     XSFLIB_CHECK(rom->Rules().DriverEngine() == format::Engine::kRd2);
 
     // The error for a sound that the ROM doesn't have names the number of the sound.
     const std::string missing = ErrorOf<std::runtime_error>([&] { rom->ReadSequence(5); });
-    XSFLIB_CHECK(missing == "The ROM has no song 5.");
+    SEQLIB_CHECK_EQ(missing, "The ROM has no song 5.");
 
     const Sequence song0 = rom->ReadSequence(0);
     XSFLIB_CHECK(song0.timebase == 24);
@@ -270,7 +270,7 @@ void TestRead()
     // The inspector's menus offer the bank of the song's one slot, with its instruments that play.
     const std::vector<song::DriverBankSlot> slots = rom->BankSlots(0);
     SEQLIB_REQUIRE(slots.size() == 1);
-    XSFLIB_CHECK(slots[0].bank == "Bank 000");
+    SEQLIB_CHECK_EQ(slots[0].bank, "Bank 000");
     XSFLIB_CHECK(slots[0].programs == (std::vector<uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
 }
 

@@ -95,8 +95,14 @@
 // them. Such a note counts apart only where agblib's sequencer shows that its track runs a PSG note command at its tick
 // and starts no note there (PsgPitchMoves). A volume command can also start a PSG channel again in a frame where the
 // track before runs a note command. The read then names that command for the note. A move of that command into the
-// frame changes the command that the note names, and its velocity and length with it. The tool counts such a note
-// among the notes that a command starts again (NamedByTrackBefore).
+// frame changes the command that the note names, and its velocity and length with it. So does a key that an edit writes
+// before the volume command (edit::KeepKonamiVolumeStarts): the note then names the volume command. The tool counts
+// such a note among the notes that a command starts again (NamedByTrackBefore).
+// On Konami's driver, a moved note keeps its length: the commands after it that end it and make no sound move with
+// it. A moved note that plays shorter differs, where no note of its track starts at its new end and the end isn't the
+// end of the sound or of its loop (CutMoves). A jump, a call, a loop point and the track's end stay where they are, and
+// cut a moved note that sounded up to them. So does a PSG note command that moved the pitch of the note before the
+// edits: the command is the next start of the moved note.
 //
 // With --timelines, the tool opens the file's timelines as the program does (edit/timelines.h). Each edit of a timeline
 // then takes the converter's layout as the program settles it (edit::SettleTimelines). An edit that the layout can't
@@ -448,6 +454,18 @@ void PrintSummary(const EditsRun& run, bool brownie, const Totals& totals)
         totals.past_end, totals.row_effects, totals.started_again, totals.joined, totals.silenced, totals.off_centre,
         totals.shifted, totals.rare_joined, totals.rare_framed, totals.other_lengths, totals.other_velocities,
         totals.drums, saved_line.c_str());
+    if (totals.cut_moves != 0)
+    {
+        std::printf("%s: %zu moved notes of Konami's driver end early at a command that makes no sound.\n",
+                    run.name.c_str(), totals.cut_moves);
+    }
+    if (totals.joined_moves != 0)
+    {
+        std::printf(
+            "%s: %zu moved notes of Konami's driver end early at a PSG note command that joined them before "
+            "the edits.\n",
+            run.name.c_str(), totals.joined_moves);
+    }
     if (brownie)
     {
         std::printf(

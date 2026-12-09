@@ -27,19 +27,19 @@ void TestPaths()
     XSFLIB_CHECK(hokuto::song::StreamPath(*archive, kBackslashFile) == std::filesystem::path("stream/STRM_BACK.bfstm"));
     XSFLIB_CHECK(!hokuto::song::StreamPath(*archive, kOutsideFile));
     XSFLIB_CHECK(hokuto::song::StreamFileOf(*archive, kMonoSound) == kSongFile);
-    XSFLIB_CHECK(hokuto::song::StreamFileName(*archive, kStereoSound) == "STRM_SONG.bfstm");
-    XSFLIB_CHECK(hokuto::song::StreamFileName(*archive, kOutsideSound) == "STRM_OUT.bfstm");
-    XSFLIB_CHECK(hokuto::song::ItemFileName(*archive, {hokuto::song::ItemKind::kStream, kBackslashSound}) ==
-                 "STRM_BACK.bfstm");
-    XSFLIB_CHECK(hokuto::song::ItemFormat(hokuto::song::ItemKind::kStream, sar::Flavor::kCafe) == "BFSTM");
+    SEQLIB_CHECK_EQ(hokuto::song::StreamFileName(*archive, kStereoSound), "STRM_SONG.bfstm");
+    SEQLIB_CHECK_EQ(hokuto::song::StreamFileName(*archive, kOutsideSound), "STRM_OUT.bfstm");
+    SEQLIB_CHECK_EQ(hokuto::song::ItemFileName(*archive, {hokuto::song::ItemKind::kStream, kBackslashSound}),
+                    "STRM_BACK.bfstm");
+    SEQLIB_CHECK_EQ(hokuto::song::ItemFormat(hokuto::song::ItemKind::kStream, sar::Flavor::kCafe), "BFSTM");
 
     // An export finds the paths again, and refuses a file without one.
     const std::vector<uint32_t> kFiles = {kSongFile, kBackslashFile};
     XSFLIB_CHECK(hokuto::song::StreamPaths(*archive, kFiles) ==
                  std::vector<std::filesystem::path>({"stream/STRM_SONG.bfstm", "stream/STRM_BACK.bfstm"}));
     const std::vector<uint32_t> kOutside = {kOutsideFile};
-    XSFLIB_CHECK(ErrorOf<std::runtime_error>([&] { hokuto::song::StreamPaths(*archive, kOutside); }) ==
-                 "The file table has no path inside the archive folder for stream file 2.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::runtime_error>([&] { hokuto::song::StreamPaths(*archive, kOutside); }),
+                    "The file table has no path inside the archive folder for stream file 2.");
 }
 
 // The import reads the streams of the archive's console beside the archive. The file keeps them in both forms.
@@ -121,12 +121,13 @@ void TestConversions(sar::Flavor flavor)
         hokuto::song::ConvertItemFile(stream, hokuto::song::ItemKind::kStream, flavor, sar::Flavor::kCtr, ctr_versions);
     XSFLIB_CHECK(sar::StreamFile::Read(oldest).version == kCtrOldestVersion);
     XSFLIB_CHECK(hokuto::song::DecodeStreamFile(oldest).channels == decoded.channels);
-    XSFLIB_CHECK(ErrorOf<std::runtime_error>(
-                     [&]
-                     {
-                         hokuto::song::ConvertItemFile(stream, hokuto::song::ItemKind::kStream, sar::Flavor::kCtr,
-                                                       flavor, versions);
-                     }) == "It isn't a 3DS BCSTM file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::runtime_error>(
+                        [&]
+                        {
+                            hokuto::song::ConvertItemFile(stream, hokuto::song::ItemKind::kStream, sar::Flavor::kCtr,
+                                                          flavor, versions);
+                        }),
+                    "It isn't a 3DS BCSTM file.");
     XSFLIB_CHECK(ErrorOf<std::runtime_error>([&] { hokuto::song::ConvertStreamFile(stream, other, 0x00020000); })
                      .starts_with("Can't convert the stream. "));
 }
@@ -224,15 +225,15 @@ void TestStreamPreview(sar::Flavor flavor)
     XSFLIB_CHECK(played > 40000 * 48000 / (kRate * 3 / 2) && played < 40000 * 48000 / (kRate * 3 / 2) + 10 * frame);
 
     const sar::Flavor other = wii_u ? sar::Flavor::kNx : sar::Flavor::kCafe;
-    XSFLIB_CHECK(ErrorOf<std::runtime_error>(
-                     [&] { const hokuto::song::SoundPreview preview(archive, kStereoSound, StreamOf(other)); }) ==
-                 "The stream of STRM_SONG is for another console.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::runtime_error>(
+                        [&] { const hokuto::song::SoundPreview preview(archive, kStereoSound, StreamOf(other)); }),
+                    "The stream of STRM_SONG is for another console.");
     XSFLIB_CHECK(ErrorOf<std::runtime_error>([&] { const hokuto::song::SoundPreview preview(archive, kStereoSound); })
                      .starts_with("Can't read the stream of STRM_SONG. "));
     sar::SoundInfo silent = once;
     silent.stream.valid_tracks = 0;
-    XSFLIB_CHECK(
-        ErrorOf<std::runtime_error>([&] { const hokuto::song::SoundPreview preview(archive, silent, stream); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::runtime_error>([&] { const hokuto::song::SoundPreview preview(archive, silent, stream); }),
         "STRM_SONG has no tracks enabled at the start.");
 }
 
@@ -252,8 +253,8 @@ void TestReplacement(sar::Flavor flavor)
     XSFLIB_CHECK(changes.tracks == std::vector<std::vector<uint8_t>>({{0, 1}}));
     const StreamChanges missing = hokuto::edit::ChangesOfStream(file, *archive, kBackslashSound);
     XSFLIB_CHECK(!missing.present && missing.file == kBackslashFile);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ChangesOfStream(file, *archive, kOutsideSound); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ChangesOfStream(file, *archive, kOutsideSound); }),
         "Only streams in separate files beside the archive can be replaced.");
 
     // The same stream keeps the game's mark. Another one takes Hokuto's, and the stream that the file lacked does too.
@@ -432,8 +433,8 @@ void TestNewStreamSounds(sar::Flavor flavor)
     const IncomingStream pcm =
         hokuto::edit::ReadIncomingStreamWav(WavOf(2), flavor, kVersion, sar::WaveEncoding::kPcm16);
     const NewStream second = hokuto::edit::MakeNewStream(*read, kWaveSound, "strm_song", pcm);
-    XSFLIB_CHECK(second.path == "stream/strm_song_2.bfstm");
-    XSFLIB_CHECK(hokuto::edit::MakeNewStream(*read, kWaveSound, "STRM_BACK", pcm).path == "stream/STRM_BACK_2.bfstm");
+    SEQLIB_CHECK_EQ(second.path, "stream/strm_song_2.bfstm");
+    SEQLIB_CHECK_EQ(hokuto::edit::MakeNewStream(*read, kWaveSound, "STRM_BACK", pcm).path, "stream/STRM_BACK_2.bfstm");
     const File again = hokuto::edit::AddStreamSound(added, kWaveSound, "strm_song", second);
     XSFLIB_CHECK(again.native->streams.size() == 3 && *again.native->streams.at(new_file).bytes == three.bytes &&
                  *again.native->streams.at(new_file + 1).bytes == pcm.bytes);
@@ -479,13 +480,13 @@ void TestNewStreamErrors(sar::Flavor flavor)
     taken.path = "stream/STRM_SONG.bfstm";
     File bare = file;
     bare.native.Edit([](hokuto::format::NativeArchive& native) { native.tables.reset(); });
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, kStereoSound, "STRM_SONG", made); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, kStereoSound, "STRM_SONG", made); }),
         "The archive already has an item named STRM_SONG.");
     XSFLIB_CHECK(
         !ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, kStereoSound, "", made); }).empty());
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, kStereoSound, "STRM_X", taken); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, kStereoSound, "STRM_X", taken); }),
         "The archive's file table already contains stream/STRM_SONG.bfstm.");
     XSFLIB_CHECK(
         !ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(file, 9, "STRM_X", made); }).empty());
@@ -493,8 +494,8 @@ void TestNewStreamErrors(sar::Flavor flavor)
         !ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddStreamSound(bare, 0, "STRM_X", made); }).empty());
     const IncomingStream seventeen =
         hokuto::edit::ReadIncomingStreamWav(WavOf(17), flavor, kVersion, sar::WaveEncoding::kPcm16);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", seventeen); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", seventeen); }),
         "A stream sound can have at most 8 tracks. The stream has 17 channels.");
 }
 
@@ -545,12 +546,12 @@ void TestStreamValues(sar::Flavor flavor)
     longer.length = 53337;
     hokuto::edit::StreamValues late = values;
     late.loop_start = 53336;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, silent); }) ==
-                 "The sample rate must be above 0.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, longer); }) ==
-                 "The length must be from 1 to 53336 samples.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, late); }) ==
-                 "The loop must start before the end of the stream.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, silent); }),
+                    "The sample rate must be above 0.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, longer); }),
+                    "The length must be from 1 to 53336 samples.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(stream, late); }),
+                    "The loop must start before the end of the stream.");
 }
 
 // A WAV file in place of an AAC stream that the file lacks takes the channels that the sound's entry gives. A mono file

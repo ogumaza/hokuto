@@ -139,8 +139,8 @@ void TestSoundNumbers()
     XSFLIB_CHECK((first == edit::DsSoundValues{0, 90, 50, 40, 0}));
     const edit::DsSoundValues second = edit::DsSoundValuesOf(*archive, sounds[3]);
     XSFLIB_CHECK((second == edit::DsSoundValues{0, 70, 31, 21, 0}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::DsSoundValuesOf(*archive, 2); }) ==
-                 "The archive has no sound 2.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::DsSoundValuesOf(*archive, 2); }),
+                    "The archive has no sound 2.");
 }
 
 // A new DS sound gets the next number and plays its new commands. The other sounds keep their numbers, and a
@@ -242,7 +242,7 @@ void TestNewBank()
     CheckFilesKept(bytes, archive->archive);
     XSFLIB_CHECK(archive->archive.banks.size() == 2);
     XSFLIB_CHECK(archive->archive.banks[1]->file_id == 5 && archive->archive.banks[1]->wave_archives == slots);
-    XSFLIB_CHECK(song::DsBankName(*archive, 1) == "BANK_NEW");
+    SEQLIB_CHECK_EQ(song::DsBankName(*archive, 1), "BANK_NEW");
     XSFLIB_CHECK(std::ranges::equal(archive->archive.File(5), bank));
     CheckForms(added);
 
@@ -270,7 +270,7 @@ void TestNewWaveArchive()
     const std::shared_ptr<const song::DsArchive> archive = Load(added);
     CheckFilesKept(bytes, archive->archive);
     XSFLIB_CHECK(archive->archive.wave_archives.size() == 2);
-    XSFLIB_CHECK(song::DsWaveArchiveName(*archive, 1) == "WAVES_NEW");
+    SEQLIB_CHECK_EQ(song::DsWaveArchiveName(*archive, 1), "WAVES_NEW");
     XSFLIB_CHECK(song::DsWaveCount(*archive, 1) == 1);
     XSFLIB_CHECK(std::ranges::equal(archive->archive.File(archive->archive.wave_archives[1]->file_id), waves));
     CheckForms(added);
@@ -472,32 +472,32 @@ void TestBankKeySplits()
                  std::vector{region});
 
     // The refusals.
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithNewDsInstrument(bank, 0, square); }) ==
-                 "Program 0 already has an instrument.");
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { edit::WithNewDsInstrument(bank, edit::kHighestDsProgram + 1, square); }) ==
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithNewDsInstrument(bank, 0, square); }),
+                    "Program 0 already has an instrument.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { edit::WithNewDsInstrument(bank, edit::kHighestDsProgram + 1, square); }),
         "Program numbers must be from 0 to 32767.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsInstrumentCopy(bank, 1, 2); }) ==
-                 "The bank has no instrument at program 1.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsKeySplit(one_run, 0); }) ==
-                 "Program 0 has more than one region.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsSplit(two_runs, 0, 0, 0); }) ==
-                 "The region covers keys 0–59. Choose a split key above 0, up to 59 and no lower than 2.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsInstrumentCopy(bank, 1, 2); }),
+                    "The bank has no instrument at program 1.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsKeySplit(one_run, 0); }),
+                    "Program 0 has more than one region.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsSplit(two_runs, 0, 0, 0); }),
+                    "The region covers keys 0–59. Choose a split key above 0, up to 59 and no lower than 2.");
     XSFLIB_CHECK(
         ErrorOf<std::invalid_argument>([&] { edit::WithDsSplit(two_runs, 0, 0, 1); }).find("no lower than 2") !=
         std::string::npos);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithoutDsRun(one_run, 0, 0); }) ==
-                 "A key split must have at least one region.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsDrumKeys(drums, 0, 62, 58); }) ==
-                 "Drum set keys must be from 0 to 127, with the low key first.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithoutDsRun(one_run, 0, 0); }),
+                    "A key split must have at least one region.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsDrumKeys(drums, 0, 62, 58); }),
+                    "Drum set keys must be from 0 to 127, with the low key first.");
     sdat::Bank full = one_run;
     for (int key = 10; key < 80; key += 10)
     {
         full = edit::WithDsSplit(full, 0, full.instruments[0].regions.size() - 1, key);
     }
     XSFLIB_CHECK(full.instruments[0].regions.size() == 8);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsSplit(full, 0, 7, 100); }) ==
-                 "A key split can have up to 8 regions.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsSplit(full, 0, 7, 100); }),
+                    "A key split can have up to 8 regions.");
 }
 
 // The wave archives in a bank's slots, and an empty bank file.
@@ -510,10 +510,10 @@ void TestBankSlots()
     const File slots = edit::WithDsBankSlots(file, 0, {0, 0, kNone, kNone});
     XSFLIB_CHECK(Load(slots)->archive.banks[0]->wave_archives == (std::array<uint16_t, 4>{0, 0, kNone, kNone}));
     CheckFilesKept(hokuto::format::ExportArchive(file), Load(slots)->archive);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsBankSlots(file, 0, {1, kNone, kNone, kNone}); }) ==
-                 "The archive has no wave archive 1.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsBankSlots(file, 9, {0, kNone, kNone, kNone}); }) ==
-                 "The archive has no bank 9.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsBankSlots(file, 0, {1, kNone, kNone, kNone}); }),
+                    "The archive has no wave archive 1.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsBankSlots(file, 9, {0, kNone, kNone, kNone}); }),
+                    "The archive has no bank 9.");
     XSFLIB_CHECK(sdat::Bank::Parse(edit::EmptyDsBankFile()).instruments.empty());
 }
 
@@ -581,14 +581,14 @@ void TestDroppedWaves()
 
     // Several waves on a region, a region that is missing from the instrument, and a slot without a wave archive are
     // refused.
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { edit::WithDroppedDsWaves(bank, std::pair(0u, std::size_t{0}), added.places); }) ==
-                 "A region plays one wave. Drag one wave onto the region, or several onto the program list.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsRegionWave(bank, 0, 1, place); }) ==
-                 "Program 0 has no region 1.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { edit::WithDroppedDsWaves(bank, std::pair(0u, std::size_t{0}), added.places); }),
+                    "A region plays one wave. Drag one wave onto the region, or several onto the program list.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsRegionWave(bank, 0, 1, place); }),
+                    "Program 0 has no region 1.");
     const File no_slots = edit::WithDsBankSlots(file, 0, {kNone, kNone, kNone, kNone});
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::DsNewWavePlaces(*Load(no_slots), 0, 1); }) ==
-                 "The bank has no wave archive. Choose one under Wave Archives… first.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::DsNewWavePlaces(*Load(no_slots), 0, 1); }),
+                    "The bank has no wave archive. Choose one under Wave Archives… first.");
     XSFLIB_CHECK(edit::DsSlotOfWaveArchive(*archive, 0, 0) == uint16_t{0});
     XSFLIB_CHECK(!edit::DsSlotOfWaveArchive(*Load(no_slots), 0, 0));
 }
@@ -617,7 +617,7 @@ void TestWarnings()
     const files::Bytes lacked = files::Sequence({0x81, 0x05, 60, 0x7F, 0x18, 0xFF});
     const std::vector<std::string> warnings = edit::DsSequenceWarnings(*archive, 0, lacked);
     XSFLIB_CHECK(warnings.size() == 1);
-    XSFLIB_CHECK(warnings[0] == "Programs missing from BANK_ONE: 5. Their notes will be silent.");
+    SEQLIB_CHECK_EQ(warnings[0], "Programs missing from BANK_ONE: 5. Their notes will be silent.");
 
     // A bank that has program 5 accepts that program change without a warning.
     const files::Instrument played{.type = 1, .region = {.wave = 0}};
@@ -635,21 +635,21 @@ void TestRefusals()
     {
         return ErrorOf<std::invalid_argument>(call);
     };
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "", sequence, {}); }) ==
-                 "Enter a name for the new item.");
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "SEQ_TWO", sequence, {}); }) ==
-                 "The archive already has an item named SEQ_TWO.");
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "SE_TWO", sequence, {}); }) ==
-                 "The archive already has an item named SE_TWO.");
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", sequence, {.bank = 7}); }) ==
-                 "The archive has no bank 7.");
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", sequence, {.player = 7}); }) ==
-                 "The archive has no player 7.");
-    XSFLIB_CHECK(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", files::Bytes(40, 0xAB), {}); }) ==
-                 "Can't read the file as an SSEQ sequence file.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "", sequence, {}); }),
+                    "Enter a name for the new item.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "SEQ_TWO", sequence, {}); }),
+                    "The archive already has an item named SEQ_TWO.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "SE_TWO", sequence, {}); }),
+                    "The archive already has an item named SE_TWO.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", sequence, {.bank = 7}); }),
+                    "The archive has no bank 7.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", sequence, {.player = 7}); }),
+                    "The archive has no player 7.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsSequenceSound(file, "SEQ_NEW", files::Bytes(40, 0xAB), {}); }),
+                    "Can't read the file as an SSEQ sequence file.");
     XSFLIB_CHECK(!refused([&] { edit::AddDsBank(file, "BANK_NEW", files::Bytes(40, 0xAB), {}); }).empty());
-    XSFLIB_CHECK(refused([&] { edit::AddDsBank(file, "BANK_NEW", BankOfWave(0), {7, kNone, kNone, kNone}); }) ==
-                 "The archive has no wave archive 7.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsBank(file, "BANK_NEW", BankOfWave(0), {7, kNone, kNone, kNone}); }),
+                    "The archive has no wave archive 7.");
     XSFLIB_CHECK(!refused([&] { edit::AddDsWaveArchive(file, "WAVES_NEW", files::Bytes(40, 0xAB)); }).empty());
 
     // A file that shares its bytes with another isn't laid out as the tools lay one out.
@@ -660,8 +660,8 @@ void TestRefusals()
     xsflib::StoreLe32(&shared[fat + 12 + 1 * 16 + 4], parsed.files[0].size);
     const File shared_file = hokuto::format::ImportDsArchive(shared);
     XSFLIB_CHECK(edit::DsAdditionsRefused(shared_file).has_value());
-    XSFLIB_CHECK(refused([&] { edit::AddDsWaveArchive(shared_file, "WAVES_NEW", Waves()); }) ==
-                 "The archive doesn't use the standard SDK layout. Hokuto can't add items to it.");
+    SEQLIB_CHECK_EQ(refused([&] { edit::AddDsWaveArchive(shared_file, "WAVES_NEW", Waves()); }),
+                    "The archive doesn't use the standard SDK layout. Hokuto can't add items to it.");
 }
 
 } // namespace

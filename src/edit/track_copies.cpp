@@ -25,6 +25,7 @@
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
 #include "edit/engine_tracks.h"
+#include "edit/messages.h"
 #include "edit/track_common.h"
 #include "edit/tracks.h"
 #include "edit/tracks_parts.h"
@@ -255,8 +256,8 @@ void RetimeCopy(const CopiedTrack& copied, const song::Sequence& song, std::opti
         commands = counted ? InTimebase(copied.commands, copied.timebase, song.timebase) : std::nullopt;
         if (!commands || product % copied.timebase != 0)
         {
-            throw std::invalid_argument("The track uses " + std::to_string(copied.timebase) +
-                                        " ticks per quarter note, but the sound uses " + std::to_string(song.timebase) +
+            throw std::invalid_argument("The track uses " + std::to_string(copied.timebase) + kTicksPerQuarterMismatch +
+                                        std::to_string(song.timebase) +
                                         ". Some of its times come from variables or would fall between the sound's "
                                         "ticks.");
         }

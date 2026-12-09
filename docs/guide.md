@@ -155,20 +155,32 @@ comes from the notes and the loop, and the tempo row stays empty.
 - **Notes.** Velocities use the volume steps. A note sounds until the next note or rest, and a new length moves or adds
   a rest. A sample note shows at the pitch of its sample.
 - **Notes that a volume starts.** A volume command can start a PSG note again, at the key of the note command before
-  it. Such notes show in one of two ways:
-  - After a note command at volume 0, each volume command shows as a note, with its volume as the velocity. Where
-    several of them take their key from one note command, the Key Editor won't move one or give it a new key: "This
-    note takes its key from the same command as another note." To move one, drag its point in the volume lane. The
-    point can't move past a note command: "It would start another note again."
-  - After an audible note command, that note and the notes that volume commands start again show as one note. A click
-    selects all of them, and a new key changes them all. A new velocity changes only the first. Each later one plays
-    at the level of its volume command, which the volume lane shows.
+  it. Each such note shows on its own, at its volume command, with that volume as its velocity. You can select, move,
+  lengthen, remove or transpose it like any other note. A new velocity changes the volume command.
 
-  A length can change, and a note can be removed unless a later volume command starts it again. A new or moved note
-  can't go between a note command and a volume command that starts it again ("It would change another note on the
-  track."), or where "the song loops before it would play". In a song that loops before one of its tracks has played
-  all its notes, the Key Editor takes only a new velocity, length or key. To change the commands themselves, use the
-  List Editor.
+  An edit leaves every note that it doesn't name as it was: the same tick, key, level and duty or wave. Where a new or
+  moved note, a removal or a new key would change the key that a later volume command starts, Hokuto writes a note
+  command at volume 0 with the old key just before that volume command. Where it can't, because an attack or decay
+  rate is in force or the passes of a loop or a call reach the volume command at different keys, the edit is refused:
+  "It would change another note on the track." The Key Editor's limits stop before such places. When you move or
+  transpose every note that takes its key from one note command by the same amount, as a new start or a transposition
+  of a part does, Hokuto moves or changes the commands themselves and writes nothing extra.
+
+  A moved note keeps its length: the rest, the volume command at 0 or the note command at volume 0 that ends it moves
+  with it. The next note, a jump, a call, a loop point and the end of the track stay where they are, and can cut it.
+  Where a note command at volume 0 sets the key of later notes, a move that it would cut short is refused. In the
+  revision of Yu-Gi-Oh! Dungeon Dice Monsters, a release or a fade that ends a note stays where it is. A move then
+  changes the length of the note. In the revision of Yu-Gi-Oh! The Eternal Duelist Soul, a note command on a PSG track
+  only changes the pitch of a note that still sounds at the same volume. A rest that would move past the next note
+  command stops there, and a PSG note can't move in between another note and its rest.
+
+  A note that a volume command starts and a note command can't share a tick: there the note command plays and the
+  other note doesn't. Neither can move to the tick of the other, so neither can pass the other in the Key Editor. When
+  you select every note of one note command, they move and transpose as one, as far as a new start of the part moves
+  them. A drag that stops short says why in its tooltip. A volume point in the volume lane can move past a note
+  command, and Hokuto writes the key that its note needs. In a song that loops before one of its tracks has played all
+  its notes, the Key Editor takes only a new velocity, length or key. To change the commands themselves, use the List
+  Editor.
 - **Commands.** There are no comparisons. A call returns right after its last command. Move or remove that command, and
   the wait after the call changes to keep the length. Where other commands start at that point, the edit is refused. So
   is an edit that leaves a song looping without a wait: that hangs the driver. Labels stay in the `.hok` file. A song
@@ -490,9 +502,12 @@ from a random number or a variable shows as a bar.
 - **Strict** plays a sound as the console does, with its voice limit, resampling and rounding. That's what you hear in
   the game.
 - **Enhanced** lifts those limits: up to 1,024 voices, mixed at about 48 kHz in floating point with a long windowed-sinc
-  resampler. On the GBA, it also smooths the PSG channels. On the GBA with MusicPlayer2000 and on the DS, a note gets a
-  new channel where the console would drop it or cut it. A note in its release still gives way. On the DS, enhanced
-  mixing leaves out the SDK's output effect and takes no channels away from a sequence while it plays.
+  resampler. On the GBA, it also smooths the PSG channels. On the GBA with MusicPlayer2000 and on the DS with the
+  SDK's sequence player, a note gets a new channel where the console would drop it or cut it. A note in its release
+  still gives way. DSE keeps the voices that the game gives its driver, and drops and cuts notes as the game does. The
+  one exception is a known bug of DSE's driver: where a key group fills up in one tick, the driver drops a note of
+  another track, and enhanced mixing plays it. On the DS, enhanced mixing leaves out the SDK's output effect and takes
+  no channels away from a sequence while it plays.
 
 The switch in the mixer header sets the mode of the current sound, and Project > Project Setup… sets every sound. The
 Wii plays in strict mixing only.
@@ -1253,6 +1268,13 @@ on the song's beat. Everything else works like this:
   and each combination becomes a preset. A legato becomes a pitch bend of the sounding note.
 - **One path.** MIDI has no variables. The file plays the path that the starting values and changes give, with random
   numbers from one performance.
+- **Summed pans.** The DS's driver adds an instrument's pan to the track's pan, and DSE's driver adds a split's pan to
+  the channel's pan. CC10 and CC11 follow the track's or the channel's pan. A program with an instrument or a split off
+  the centre gets a preset for each pan that its track has when a note starts, and the preset's zones contain the rest
+  of the sum. Where the track's pan changes during such a note, the note keeps the pan of its start. In a SoundFont, the
+  pan generator contains a zone's pan up to its range of -500 to 500, and a modulator without a source contains the
+  rest. FluidSynth 2.4.5 and later apply that modulator. BASSMIDI ignores it and plays such a zone at -500 or 500,
+  nearer the centre than the game. An SFZ region writes such a pan as it is, beyond `pan`'s range of -100 to 100.
 - **Two voices of one wave.** A note that starts while another voice plays the same wave at the same pitch adds to it
   by the phase between them. The console starts each voice on one of its frames, and MIDI can't hold that phase. Such
   notes can play louder or quieter in the file than on the console. For DSE, the Export window lists them where the

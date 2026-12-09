@@ -171,6 +171,10 @@ std::string LabelPart(const std::string& name);
 // The start of each label of SongOfMidi and EmptySong for a song named `name`: "SMF_", LabelPart and an underscore.
 std::string SongLabelPrefix(const std::string& name);
 
+// The part of a label before the number of the track that the label starts. A converted song's tracks start at
+// SongLabelPrefix, this and the number: "SMF_song_Track_0".
+inline constexpr char kTrackLabel[] = "Track_";
+
 // A song without notes. NintendoWare's MIDI converter writes it for a MIDI file named `name` that holds a tempo of 120
 // beats a minute and nothing else: the Begin label with the allocation of track 0, then the Start label and track 0.
 // The track turns the note wait off, sets the tempo and ends. The End label and an end follow. A sound starts at the

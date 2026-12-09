@@ -18,7 +18,9 @@
 #include "agblib/sequence_export/mp2k/soundfont.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/sequence_export/linear_pan.h"
+#include "xsflib/text.h"
 
+#include "edit/conversion_warnings.h"
 #include "edit/ds_files.h"
 #include "edit/dse_files.h"
 #include "edit/effects.h"
@@ -68,14 +70,14 @@ void AddCopyWarnings(const MidiSong& midi, std::vector<std::string>& warnings)
     if (copies > 0)
     {
         std::string warning =
-            (copies == 1 ? std::string("1 track is") : std::to_string(copies) + " tracks are") +
-            " louder than one DS channel can play. " + (copies == 1 ? "It plays" : "Each plays") +
-            " on two channels, through a copy track at a lower priority. When the DS runs out of channels, a new note "
+            xsflib::Counted(copies, "track is", "tracks are") + " louder than one DS channel can play. " +
+            xsflib::Plural(copies, "It plays", "Each plays") + kDsCopyTracks +
+            " When the DS runs out of channels, a new note "
             "first takes the channel of the quietest note that is fading out. After that, the DS drops a copy's notes "
             "before any other, and their track plays up to 6 dB quieter there.";
         if (most(midi.copies) > 2.0)
         {
-            warning += " Two channels play the loudest " + std::string(copies == 1 ? "track " : "tracks ") +
+            warning += " Two channels play the loudest " + xsflib::Plural(copies, "track ", "tracks ") +
                        DbText(20.0 * std::log10(most(midi.copies) / 2.0)) + " dB quieter than the source.";
         }
 
@@ -88,14 +90,13 @@ void AddCopyWarnings(const MidiSong& midi, std::vector<std::string>& warnings)
         if (!tracks.empty())
         {
             const std::size_t count = tracks.size();
-            warnings.push_back((count == 1 ? std::string("1 track is") : std::to_string(count) + " tracks are") +
+            warnings.push_back(xsflib::Counted(count, "track is", "tracks are") +
                                " louder than one DS channel can play, and " + reason + ". " +
-                               (count == 1 ? "It plays" : "They play") + " up to " +
+                               xsflib::Plural(count, "It plays", "They play") + " up to " +
                                DbText(20.0 * std::log10(most(tracks))) + " dB quieter than the source.");
         }
     };
-    one_channel(midi.clamped, midi.clamped.size() == 1 ? "the sequence has no track left for a copy"
-                                                       : "the sequence has no track left for their copies");
+    one_channel(midi.clamped, kNoTrackForCopy + xsflib::Plural(midi.clamped.size(), "a copy", "their copies"));
     one_channel(midi.uncopied, "the conversion for two channels gave other notes");
 }
 
@@ -180,9 +181,7 @@ OtherConsoleSong FromConversion(const format::File& file, uint32_t sound,
         { return command.kind == ntdlib::commands::Kind::kSend && command.index == 0 && command.value.value != 0; });
     if (reverb && !to_ds)
     {
-        warnings.emplace_back(
-            "The song sends reverb to bus A, but the new file has no effect on bus A. Add one in FX channel A of the "
-            "mixer.");
+        warnings.emplace_back(kReverbWithoutEffect + std::string(" Add one in FX channel A of the mixer."));
     }
 
     return std::move(song.result);

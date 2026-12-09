@@ -235,8 +235,8 @@ std::vector<std::string> WiiConvertedItem(ExportWork& work, const std::shared_pt
         }
         catch (const std::exception& error)
         {
-            throw std::runtime_error("Can't convert the bank for the " + song::ConsoleName(console) + ". " +
-                                     format::AsSentence(error.what()));
+            throw std::runtime_error(
+                format::CantText("convert the bank for the " + song::ConsoleName(console), error.what()));
         }
     }
     else

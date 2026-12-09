@@ -530,7 +530,7 @@ void TestFilesBeside()
                                              });
     const SoundFontData font = ReadSoundFont(made.sf2);
     SEQLIB_CHECK_EQ(font.presets.size(), std::size_t{1});
-    XSFLIB_CHECK(PresetAt(font, 1, 2).name == "a_130");
+    SEQLIB_CHECK_EQ(PresetAt(font, 1, 2).name, "a_130");
 }
 
 } // namespace

@@ -21,6 +21,7 @@
 #include "ntdlib/sar/sequence_file.h"
 #include "ntdlib/sar/wave_file.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "song/archive.h"
 #include "song/items.h"
@@ -193,8 +194,8 @@ std::string WhyNotHeld(const ntdlib::commands::Sequence& sequence, sar::Flavor t
         listed++;
     }
 
-    return std::to_string(total) + (total == 1 ? " command in the file isn't" : " commands in the file aren't") +
-           " supported on the " + ConsoleName(to) + ": " + list + ".";
+    return xsflib::Counted(total, "command in the file isn't", "commands in the file aren't") + " supported on the " +
+           ConsoleName(to) + ": " + list + ".";
 }
 
 } // namespace

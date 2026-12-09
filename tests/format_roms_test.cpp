@@ -467,9 +467,9 @@ void TestDseImageImport()
     SEQLIB_REQUIRE(file.engine == Engine::kDse && file.native && file.native->engine == format::Engine::kDse &&
                    file.native->engine != format::Engine::kDs);
     SEQLIB_REQUIRE(file.sequences.size() == 3 && file.native->cartridge);
-    XSFLIB_CHECK(file.sequences[0]->labels.at(0).name == "SOUND_BGM_bgm_smd");
-    XSFLIB_CHECK(file.sequences[1]->labels.at(0).name == "SOUND_SE_se_sed_0");
-    XSFLIB_CHECK(file.sequences[2]->labels.at(0).name == "SOUND_SE_se_sed_1");
+    SEQLIB_CHECK_EQ(file.sequences[0]->labels.at(0).name, "SOUND_BGM_bgm_smd");
+    SEQLIB_CHECK_EQ(file.sequences[1]->labels.at(0).name, "SOUND_SE_se_sed_0");
+    SEQLIB_CHECK_EQ(file.sequences[2]->labels.at(0).name, "SOUND_SE_se_sed_1");
     XSFLIB_CHECK(format::CodeOf(Engine::kDse) == 7 && format::EngineNamed("dse") == Engine::kDse);
     const format::Cartridge& cartridge = *file.native->cartridge;
     XSFLIB_CHECK(cartridge.file == 0 && cartridge.offset == 0 && cartridge.size == image.size());
@@ -809,10 +809,10 @@ void TestEngineOfNative()
     File no_driver = ds;
     no_driver.engine = Engine::kKonami;
     no_driver.native.Edit([](NativeArchive& native) { native.engine = Engine::kKonami; });
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(no_driver); }) ==
-                 "the native archive names no driver on a driver's engine");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(no_driver); }) ==
-                 "the native archive names no driver on a driver's engine");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(no_driver); }),
+                    "the native archive names no driver on a driver's engine");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(no_driver); }),
+                    "the native archive names no driver on a driver's engine");
 }
 
 // The readers of both forms refuse a file whose ENGN chunk or engine line names another engine than the type of its

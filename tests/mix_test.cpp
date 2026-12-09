@@ -654,9 +654,9 @@ void TestDsOpeningTempos()
     to_allocation.sequences[0] = back;
     const std::string allocation_refusal = xsflib::testing::ErrorOf<std::invalid_argument>(
         [&] { EditMix(to_allocation, 0, 0, allocated_song.tracks[0].stretches, {Mix::kPan, 0, 16}); });
-    XSFLIB_CHECK(allocation_refusal ==
-                 "A command in the sequence jumps to the track allocation at its start. Can't "
-                 "add a command at the start of track 0.");
+    SEQLIB_CHECK_EQ(allocation_refusal,
+                    "A command in the sequence jumps to the track allocation at its start. Can't "
+                    "add a command at the start of track 0.");
 
     const Edited before_starts = EditMix(tempo_target, 0, 0, target_song.tracks[0].stretches, {Mix::kPan, 0, 16});
     const std::vector<Command>& target_items = before_starts.file.sequences[0]->items;
@@ -669,9 +669,9 @@ void TestDsOpeningTempos()
 
     const std::string refusal = xsflib::testing::ErrorOf<std::invalid_argument>(
         [&] { EditMix(copied, 0, 0, copied_song.tracks[0].stretches, {Mix::kPan, 0, 16}); });
-    XSFLIB_CHECK(refusal ==
-                 "A command in the sequence jumps to the tempo at its start. Can't add a command at the "
-                 "start of track 0.");
+    SEQLIB_CHECK_EQ(refusal,
+                    "A command in the sequence jumps to the tempo at its start. Can't add a command at the "
+                    "start of track 0.");
 }
 
 // A trim from 0 has no factor. A volume that a variable sets can't change, and a sequence whose bytes keep their places

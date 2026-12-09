@@ -111,6 +111,16 @@ int KonamiRate(const KonamiRom& rom);
 int KonamiVelocityOf(int volume, agblib::konami::Revision revision, bool sample_note);
 int KonamiVolumeOf(int velocity, agblib::konami::Revision revision, bool sample_note);
 
+// Whether `command` is the volume command (C0-CF) of Konami's driver: index 0 of Kind::kVolume. The other indexes are
+// Dungeon Dice Monsters' Dx and Eternal Duelist's F0 (agblib/konami/commands.h). On a PSG track, the volume command
+// starts the track's note again.
+bool IsKonamiVolume(const ntdlib::commands::Command& command);
+
+// Whether `command` is a PSG note command of Konami's driver at volume 0: a note command without a sample, at volume 0.
+// It starts no note that sounds, and sets the key of the volume commands after it (agblib src/konami/sequencer.cpp,
+// Op::kPsgNote).
+bool IsKonamiSilentNote(const ntdlib::commands::Command& command);
+
 // Whether `command`, a note command of track `holder` of Konami's driver, starts its note on track `number`. A note
 // command of the Dungeon Dice Monsters revision with index 1 plays on the track after its track, and only there. In the
 // other revisions, a track's notes can play on the next track too.
@@ -119,7 +129,7 @@ bool KonamiNoteStartsOn(const ntdlib::commands::Command& command, int holder, in
 
 // The note command at whose key a volume command (C0-CF) of Konami's driver starts a note again: the last note command
 // of track `holder` among the items `first` up to `end` of `items` that starts its note on track `number`
-// (KonamiNoteStartsOn). The track ran those items in their order before the volume command (ntdlib
+// (KonamiNoteStartsOn). The track ran those items in their order before the volume command (agblib
 // src/konami/sequencer.cpp and sequencer_wct2004.cpp, Op::kVolume). Nothing where the items contain no such command.
 // This is the one copy of the rule. ReadSequence names each note's command by it, and edit::EditKonamiNotes checks
 // with it that an edit leaves each such note at its key.
@@ -132,7 +142,7 @@ using KonamiRun = std::pair<uint32_t, uint32_t>;
 // The note command at whose key the command at item `item` of run `run` starts a note again: its run and its item
 // (KonamiNoteCommandIn). `runs` lists the items that track `holder` ran, in the order in which it ran them. Nothing
 // where the track ran no such note command before the item. ReadSequence passes the stretches that the driver's model
-// ran, and edit::CheckKonamiVolumeStarts a walk of the commands.
+// ran, and edit::KeepKonamiVolumeStarts a walk of the commands.
 std::optional<std::pair<std::size_t, uint32_t>> KonamiNoteCommandBefore(
     std::span<const ntdlib::commands::Command> items, std::span<const KonamiRun> runs, std::size_t run, uint32_t item,
     int holder, int number, agblib::konami::Revision revision);
@@ -140,10 +150,18 @@ std::optional<std::pair<std::size_t, uint32_t>> KonamiNoteCommandBefore(
 // A time that a track runs a volume command (C0-CF): the item of the volume command, and the items of the note commands
 // at whose keys it starts a note again there. `notes[0]` is the one for the track of the commands, and `notes[1]` the
 // one for the track after it (KonamiNoteStartsOn). Nothing where the track ran no such note command before.
+// `resets` is set where a note command in front of the volume command would change more than the key. Outside the
+// Dungeon Dice Monsters revision, that is an attack or a decay rate other than 0: a note command starts the attack or
+// the decay again, and a volume command doesn't (agblib src/konami/sequencer.cpp and sequencer_wct2004.cpp,
+// Op::kPsgNote). In that revision, it is a vibrato or a fade that the track set after its last note command: a note
+// command ends them (sequencer_dungeon_dice.cpp, Op::kNote and Op::kPsgNote). `program` is set where a duty or a wave
+// command ran after the last note command: the volume command starts the note with that duty or wave.
 struct KonamiRunStart
 {
     uint32_t volume = 0;
     std::array<std::optional<uint32_t>, 2> notes;
+    bool resets = false;
+    bool program = false;
 };
 
 // Each time that a track runs a volume command of `items` along `runs`, in the order of the runs. Each note command is

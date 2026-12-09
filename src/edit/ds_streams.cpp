@@ -21,6 +21,7 @@
 
 #include "edit/ds_files.h"
 #include "edit/ds_waves.h"
+#include "edit/messages.h"
 
 namespace hokuto::edit
 {
@@ -74,7 +75,7 @@ std::vector<uint8_t> EncodeDsStream(std::span<const std::vector<int16_t>> channe
     }
     if (loop_start && *loop_start >= length)
     {
-        throw std::invalid_argument("The loop must start before the end of the stream.");
+        throw std::invalid_argument(kLoopBeforeStreamEnd);
     }
 
     // A loop moves forward to a block. The samples between repeat after the end, and the loop keeps its length.
@@ -145,7 +146,7 @@ format::File WithDsStream(const format::File& file, const song::DsArchive& archi
         }
         if (values.loop_start >= parsed.samples)
         {
-            throw std::invalid_argument("The loop must start before the end of the stream.");
+            throw std::invalid_argument(kLoopBeforeStreamEnd);
         }
     }
 

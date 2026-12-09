@@ -18,6 +18,7 @@
 #include "ntdlib/commands/units.h"
 #include "ntdlib/nwsnd/console.h"
 #include "ntdlib/nwsnd/util.h"
+#include "xsflib/text.h"
 
 #include "song/items.h"
 #include "song/track_flow.h"
@@ -422,7 +423,7 @@ std::optional<std::string> BiquadWarning(const BiquadChanges& changes, const Con
 
     const auto count = [](std::size_t settings)
     {
-        return std::to_string(settings) + (settings == 1 ? " setting" : " settings");
+        return xsflib::Counted(settings, "setting", "settings");
     };
 
     const auto verb = [](std::size_t settings, const char* one, const char* more)
@@ -434,7 +435,7 @@ std::optional<std::string> BiquadWarning(const BiquadChanges& changes, const Con
     const Console& other = from_switch ? to : from;
     const std::string name = NameOf(other);
     const bool ctr = !other.wii && FlavorOf(other) == Flavor::kCtr;
-    std::string text = "The Switch runs biquad filter types 1–5 at 48 kHz, and the " + name + " runs them at " +
+    std::string text = kBiquadRates + std::string(", and the ") + name + " runs them at " +
                        (ctr ? "32,728 Hz" : "32 kHz") +
                        ". Their cutoffs are about 1.5 times higher on the Switch. Switch types 6–10 are the same "
                        "filters designed for 48 kHz.";

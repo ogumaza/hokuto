@@ -2,6 +2,7 @@
 
 // Tests the item files of the browser (src/song/items.cpp).
 
+#include "played_fixtures.h"
 #include "song_runs.h"
 
 namespace
@@ -75,10 +76,30 @@ void TestCutShortItemFiles()
     const std::string note = WiiMissingNote(*wii, bank_file, "The bank file is missing.");
     const std::string whole_note = WiiMissingNote(*wii_whole, bank_file, "The bank file is missing.");
 
-    SEQLIB_CHECK(message == "The archive is cut short. The file for BANK_TEST is missing.");
+    SEQLIB_CHECK_EQ(message, "The archive is cut short. The file for BANK_TEST is missing.");
     SEQLIB_CHECK(wii_message == "The archive is cut short. The file for " + wii->Banks()[0].name + " is missing.");
-    SEQLIB_CHECK(note == "The archive is cut short. The bank file is missing.");
-    SEQLIB_CHECK(whole_note == "The bank file is missing.");
+    SEQLIB_CHECK_EQ(note, "The archive is cut short. The bank file is missing.");
+    SEQLIB_CHECK_EQ(whole_note, "The bank file is missing.");
+}
+
+// A sequence whose file runs past the end of the archive can't be read. Where the archive's header gives more bytes
+// than the archive has, the archive is truncated.
+void TestSequenceOutsideArchive()
+{
+    std::vector<uint8_t> cut = hokuto::testing::CtrNoteArchiveBytes();
+    const auto sequence_file = std::ranges::search(cut, std::string_view("CSEQ"));
+    SEQLIB_REQUIRE(!sequence_file.empty());
+    cut.resize(static_cast<std::size_t>(sequence_file.begin() - cut.begin()) + 8);
+    std::vector<uint8_t> declared = cut;
+    xsflib::StoreLe32(&declared[0x0C], static_cast<uint32_t>(declared.size()));
+    const auto refusal = [](const std::vector<uint8_t>& bytes)
+    {
+        const std::shared_ptr<const sar::SoundArchive> archive = hokuto::song::LoadArchive(bytes, "cut");
+        return ErrorOf<std::runtime_error>([&] { hokuto::song::ReadSequence(*archive, 0); });
+    };
+
+    SEQLIB_CHECK_EQ(refusal(cut), "Can't read SEQ_NOTE. The archive is truncated. The sequence runs past its end.");
+    SEQLIB_CHECK_EQ(refusal(declared), "Can't read SEQ_NOTE. The sequence runs past the end of the archive.");
 }
 
 // An item's file takes the item's name and its format's extension. A wave takes its archive's name and its index, with
@@ -95,15 +116,15 @@ void TestItemNames()
     const std::string bank = ItemFileName(*archive, {ItemKind::kBank, 0, 0});
     const std::string wave_archive = ItemFileName(*archive, {ItemKind::kWaveArchive, 0, 0});
 
-    SEQLIB_CHECK(sequence == "SEQ_NOTE.bfseq");
-    SEQLIB_CHECK(bank == "BANK_TEST.bfbnk");
-    SEQLIB_CHECK(wave_archive == "WARC_TEST.bfwar");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWave, 0, 1}, 2) == "WARC_TEST_1.bfwav");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWave, 0, 3}, 11) == "WARC_TEST_03.bfwav");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWave, 0, 10}, 11) == "WARC_TEST_10.bfwav");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWave, 0, 7}, 300) == "WARC_TEST_007.bfwav");
-    SEQLIB_CHECK(ItemName(*archive, {ItemKind::kBank, 0, 0}) == "BANK:TEST");
-    SEQLIB_CHECK(ItemName(*archive, {ItemKind::kWave, 0, 1}) == "WARC_TEST, wave 1");
+    SEQLIB_CHECK_EQ(sequence, "SEQ_NOTE.bfseq");
+    SEQLIB_CHECK_EQ(bank, "BANK_TEST.bfbnk");
+    SEQLIB_CHECK_EQ(wave_archive, "WARC_TEST.bfwar");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWave, 0, 1}, 2), "WARC_TEST_1.bfwav");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWave, 0, 3}, 11), "WARC_TEST_03.bfwav");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWave, 0, 10}, 11), "WARC_TEST_10.bfwav");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWave, 0, 7}, 300), "WARC_TEST_007.bfwav");
+    SEQLIB_CHECK_EQ(ItemName(*archive, {ItemKind::kBank, 0, 0}), "BANK:TEST");
+    SEQLIB_CHECK_EQ(ItemName(*archive, {ItemKind::kWave, 0, 1}), "WARC_TEST, wave 1");
 }
 
 // The message about a folder that can't be made ends with one full stop. The Mac's reasons have none, such as "File
@@ -116,8 +137,8 @@ void TestFolderFailure()
     const std::string without = FolderFailure("BANK", std::error_code(17, kMac));
     const std::string with = FolderFailure("BANK", std::error_code(5, kWindows));
 
-    SEQLIB_CHECK(without == "Can't create the folder BANK. File exists.");
-    SEQLIB_CHECK(with == "Can't create the folder BANK. Access is denied.");
+    SEQLIB_CHECK_EQ(without, "Can't create the folder BANK. File exists.");
+    SEQLIB_CHECK_EQ(with, "Can't create the folder BANK. Access is denied.");
 }
 
 // Three wave sound files hold five wave sounds. The first file's wave sounds come first, and one of them comes last. A
@@ -163,12 +184,12 @@ void TestWaveSoundSets()
                  sets[1].sounds == std::vector<uint32_t>({6}));
     SEQLIB_CHECK(sets.size() == 3 && sets[2].file_id == 8 && sets[2].name == "WSD_C" &&
                  sets[2].sounds == std::vector<uint32_t>({7}));
-    SEQLIB_CHECK(ItemName(*archive, {ItemKind::kWaveSoundFile, 8, 0}) == "WSDSET:A");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWaveSoundFile, 4, 0}) == "WSDSET_A.bfwsd");
-    SEQLIB_CHECK(ItemFileName(*archive, {ItemKind::kWaveSoundFile, 6, 0}) == "WSDSET_1.bfwsd");
+    SEQLIB_CHECK_EQ(ItemName(*archive, {ItemKind::kWaveSoundFile, 8, 0}), "WSDSET:A");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWaveSoundFile, 4, 0}), "WSDSET_A.bfwsd");
+    SEQLIB_CHECK_EQ(ItemFileName(*archive, {ItemKind::kWaveSoundFile, 6, 0}), "WSDSET_1.bfwsd");
     SEQLIB_CHECK(bytes({ItemKind::kWaveSoundFile, 5, 0}) == spec.files[6].bytes);
     SEQLIB_CHECK(bytes({ItemKind::kWaveSoundFile, 7, 0}) == spec.files[8].bytes);
-    SEQLIB_CHECK(hokuto::song::ItemFormat(ItemKind::kWaveSoundFile, sar::Flavor::kCafe) == "BFWSD");
+    SEQLIB_CHECK_EQ(hokuto::song::ItemFormat(ItemKind::kWaveSoundFile, sar::Flavor::kCafe), "BFWSD");
     SEQLIB_CHECK(ThrowsRuntimeError([&] { ItemName(*archive, {ItemKind::kWaveSoundFile, kNoteSound, 0}); }));
     SEQLIB_CHECK(WaveSoundSets(*OpenTestArchive()).empty());
 }
@@ -251,18 +272,18 @@ void TestWaveSoundAsWav()
     SEQLIB_CHECK(plain_file == seqlib::WavFile(saw, 48001));
     SEQLIB_CHECK(WaveSoundAsWav(*wii_u, kHighSound) == high_file);
     SEQLIB_CHECK_EQ(preview.SampleRate(), 72000);
-    SEQLIB_CHECK(WaveSoundWavFileName(*archive, kHighSound) == "WSD_HIGH.wav");
+    SEQLIB_CHECK_EQ(WaveSoundWavFileName(*archive, kHighSound), "WSD_HIGH.wav");
     SEQLIB_CHECK(SoundsSharingFile(*archive, kHighSound) ==
                  std::vector<uint32_t>({kPannedSound, kSilentSound, kPastSound, kLostSound, kPlainSound, kNoNoteSound,
                                         kNoWaveSound, kBackwardsSound}));
-    SEQLIB_CHECK(error(kSilentSound) == "WSD_SILENT has no notes.");
-    SEQLIB_CHECK(error(kPastSound) == "The wave sound file of WSD_PAST has no wave sound 8.");
-    SEQLIB_CHECK(error(kLostSound) == "The archive is missing the wave archive that WSD_LOST uses.");
-    SEQLIB_CHECK(error(kNoNoteSound) == "WSD_NO_NOTE has no notes.");
-    SEQLIB_CHECK(error(kNoWaveSound) == "The wave sound file of WSD_NO_WAVE is missing the wave that the sound uses.");
-    SEQLIB_CHECK(error(kBackwardsSound) ==
-                 "WSD_BACKWARDS plays its wave at a pitch of -1. No WAV sample rate matches that pitch.");
-    SEQLIB_CHECK(error(kNoteSound) == "The archive has no wave sound 1.");
+    SEQLIB_CHECK_EQ(error(kSilentSound), "WSD_SILENT has no notes.");
+    SEQLIB_CHECK_EQ(error(kPastSound), "The wave sound file of WSD_PAST has no wave sound 8.");
+    SEQLIB_CHECK_EQ(error(kLostSound), "The archive is missing the wave archive that WSD_LOST uses.");
+    SEQLIB_CHECK_EQ(error(kNoNoteSound), "WSD_NO_NOTE has no notes.");
+    SEQLIB_CHECK_EQ(error(kNoWaveSound), "The wave sound file of WSD_NO_WAVE is missing the wave that the sound uses.");
+    SEQLIB_CHECK_EQ(error(kBackwardsSound),
+                    "WSD_BACKWARDS plays its wave at a pitch of -1. No WAV sample rate matches that pitch.");
+    SEQLIB_CHECK_EQ(error(kNoteSound), "The archive has no wave sound 1.");
 }
 
 // The test archive with a wave sound file of two sounds, after the four sequence sounds. Each sound plays note 0,
@@ -499,7 +520,7 @@ void TestWiiWaveSoundFiles()
     SEQLIB_CHECK(WaveSoundAsWav(*archive, 0) == seqlib::WavFile(once, 48000));
     SEQLIB_CHECK(WaveSoundAsWav(*archive, 1) == seqlib::WavFile(round, 32000));
     SEQLIB_CHECK(DecodeWaveSound(*archive, 0).sample_rate == 48000);
-    SEQLIB_CHECK(WaveSoundWavFileName(*archive, 0) == "WSD_0.wav");
+    SEQLIB_CHECK_EQ(WaveSoundWavFileName(*archive, 0), "WSD_0.wav");
     SEQLIB_CHECK(
         DecodeWaveSound(*old_archive, 0).sample_rate ==
         static_cast<uint32_t>(std::lround(hokuto::song::DecodeItemWave(*old_archive, 0, 0).sample_rate * 1.5)));
@@ -508,9 +529,9 @@ void TestWiiWaveSoundFiles()
     {
         return ErrorOf<std::runtime_error>([&] { WaveSoundNoteOf(*archive, sound); });
     };
-    SEQLIB_CHECK(error(2) == "The wave sound file of WSD_2 is missing the wave that the sound uses.");
-    SEQLIB_CHECK(error(3) == "WSD_3 has no notes.");
-    SEQLIB_CHECK(error(4) == "The archive has no wave sound 4.");
+    SEQLIB_CHECK_EQ(error(2), "The wave sound file of WSD_2 is missing the wave that the sound uses.");
+    SEQLIB_CHECK_EQ(error(3), "WSD_3 has no notes.");
+    SEQLIB_CHECK_EQ(error(4), "The archive has no wave sound 4.");
 }
 
 } // namespace
@@ -523,6 +544,7 @@ int main()
                                         TestPreviewItems();
                                         TestItemFiles();
                                         TestCutShortItemFiles();
+                                        TestSequenceOutsideArchive();
                                         TestItemNames();
                                         TestFolderFailure();
                                         TestWaveSoundSets();

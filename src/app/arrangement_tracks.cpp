@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/arrangement.h"
 #include "app/arrangement_canvas.h"
 #include "app/export_warnings.h"
@@ -112,8 +114,8 @@ std::string PsgTooltip(const TrackView& track)
     }
     if (track.cut_notes > 0)
     {
-        sentences.push_back("Later notes cut " + std::to_string(track.cut_notes) +
-                            (track.cut_notes == 1 ? " note" : " notes") + " of this track short.");
+        sentences.push_back("Later notes cut " + xsflib::Counted(track.cut_notes, "note", "notes") +
+                            " of this track short.");
     }
     if (track.locked_notes > 0)
     {
@@ -124,8 +126,8 @@ std::string PsgTooltip(const TrackView& track)
     }
     if (track.unstarted_notes > 0)
     {
-        sentences.push_back("The " + console + " never plays " + std::to_string(track.unstarted_notes) +
-                            (track.unstarted_notes == 1 ? " note" : " notes") + " of this track.");
+        sentences.push_back("The " + console + " never plays " +
+                            xsflib::Counted(track.unstarted_notes, "note", "notes") + " of this track.");
     }
     if (track.copies > 0)
     {

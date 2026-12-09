@@ -2,11 +2,11 @@
 
 #pragma once
 
-// The facts of each engine that the program's windows show, in one table: the driver that Project Setup and the
-// mixer's menus name, the mixer's tooltips, the FX channels, the effects that an insert offers, the Export window's
-// targets and the filters of the dialog that saves an archive or a ROM. format/engines.h has the facts that the other
-// layers use, such as each engine's console (ConsoleName) and whether New Project offers it (EngineFacts::creatable).
-// A new engine adds one row here.
+// The facts of each engine that the program's windows show, in one table: the hardware that the mixer's tooltips name,
+// the FX channels, the effects that an insert offers, the Export window's targets and the filters of the dialog that
+// saves an archive or a ROM. format/engines.h has the facts that the other layers use too, such as each engine's
+// console, its driver (ConsoleName and DriverName) and whether New Project offers it (EngineFacts::creatable). A new
+// engine adds one row here.
 
 #include <array>
 #include <cstddef>
@@ -54,12 +54,17 @@ inline constexpr std::array<format::EffectKind, 5> kCtrKinds = {
     format::EffectKind::kCtrReverb, format::EffectKind::kCtrDelay, format::EffectKind::kCtrNnReverb,
     format::EffectKind::kCtrNnDelay, format::EffectKind::kCtrNnReverb2011};
 
+// The hardware that more than one engine plays on.
+inline constexpr char kAx[] = "AX";
+inline constexpr char kGbaHardware[] = "the GBA sound hardware";
+inline constexpr char kDsHardware[] = "the DS sound unit";
+
 // What the windows show of one engine.
 struct EngineRow
 {
     format::Engine engine;
-    const char* driver;                        // the sound library or driver, for Project Setup and the mixer's menus
-    const char* library;                       // the library and the hardware whose rules the engine follows
+    const char* hardware;                      // the hardware whose rules the engine follows beside the library's
+    const char* library = nullptr;             // the library whose rules it follows, where it isn't the driver
     std::size_t fx_channels;                   // the FX channels, one for each aux bus of the engine's console
     std::span<const format::EffectKind> kinds; // the kinds that an insert offers (KindsOf in effect_editor.cpp)
     std::optional<ExportTarget> song_target;   // the Export window's target that sends a sequence's sound here
@@ -72,8 +77,7 @@ struct EngineRow
 inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     {
         .engine = format::Engine::kSwitch,
-        .driver = "nn::atk",
-        .library = "nn::atk on the audio renderer",
+        .hardware = "the audio renderer",
         .fx_channels = kFxChannels,
         .kinds = kSwitchKinds,
         .song_target = ExportTarget::kSwitchSong,
@@ -82,8 +86,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kWiiU,
-        .driver = "nw::snd",
-        .library = "nw::snd on AX",
+        .hardware = kAx,
         .fx_channels = kFxChannels,
         .kinds = kWiiUKinds,
         .song_target = ExportTarget::kWiiUSong,
@@ -92,8 +95,8 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::k3ds,
-        .driver = "nw::snd",
-        .library = "nn::snd on the DSP",
+        .hardware = "the DSP",
+        .library = "nn::snd",
         .fx_channels = 2,
         .kinds = kCtrKinds,
         .song_target = ExportTarget::kCtrSong,
@@ -102,8 +105,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kWii,
-        .driver = "NW4R SND",
-        .library = "NW4R SND on AX",
+        .hardware = kAx,
         .fx_channels = kFxChannels,
         .kinds = kWii2008Kinds,
         .song_target = ExportTarget::kWiiSong,
@@ -112,8 +114,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kGba,
-        .driver = "MusicPlayer2000",
-        .library = "MusicPlayer2000 on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // MusicPlayer2000's reverb is a setting of the song
         .song_target = std::nullopt, // no song converts to the GBA yet
@@ -122,8 +123,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kDs,
-        .driver = "NITRO-Composer",
-        .library = "NITRO-Composer on the DS sound unit",
+        .hardware = kDsHardware,
         .fx_channels = 0,
         .kinds = {}, // the SDK's reverb runs on the DS's capture units, without an aux bus
         .song_target = ExportTarget::kDsSong,
@@ -132,8 +132,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kDse,
-        .driver = "DSE",
-        .library = "DSE on the DS sound unit",
+        .hardware = kDsHardware,
         .fx_channels = 0,
         .kinds = {},                 // DSE's driver has no effects
         .song_target = std::nullopt, // no song converts to DSE
@@ -142,8 +141,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kKonami,
-        .driver = "Konami's driver",
-        .library = "Konami's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Konami's echo is a setting of the song
         .song_target = std::nullopt, // no song converts to Konami's driver
@@ -152,8 +150,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kRd2,
-        .driver = "Nintendo R&D2's driver",
-        .library = "Nintendo R&D2's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // the echo of Nintendo R&D2's driver is a send of each track, without an aux bus
         .song_target = std::nullopt, // no song converts to Nintendo R&D2's driver
@@ -162,8 +159,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kBrownie,
-        .driver = "Brownie Brown's driver",
-        .library = "Brownie Brown's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Brownie Brown's driver has no effects
         .song_target = std::nullopt, // no song converts to Brownie Brown's driver
@@ -172,8 +168,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kUbiMilan,
-        .driver = "Ubisoft Milan's driver",
-        .library = "Ubisoft Milan's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Ubisoft Milan's driver has no effects
         .song_target = std::nullopt, // no song converts to Ubisoft Milan's driver
@@ -182,8 +177,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kRare,
-        .driver = "Rare's driver",
-        .library = "Rare's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Rare's driver has no effects
         .song_target = std::nullopt, // no song converts to Rare's driver
@@ -192,8 +186,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kQuintet,
-        .driver = "Quintet's driver",
-        .library = "Quintet's driver on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Quintet's driver has no effects
         .song_target = std::nullopt, // no song converts to Quintet's driver
@@ -202,8 +195,7 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
     },
     {
         .engine = format::Engine::kKrawall,
-        .driver = "Krawall",
-        .library = "Krawall on the GBA sound hardware",
+        .hardware = kGbaHardware,
         .fx_channels = 0,
         .kinds = {},                 // Krawall has no effects on a bus
         .song_target = std::nullopt, // no song converts to Krawall
@@ -221,14 +213,14 @@ constexpr const EngineRow& RowOf(format::Engine engine)
 namespace engine_rows_detail
 {
 
-// Whether kEngineRows has one row for each engine, in the order of the enum, with a driver and a library. std::array
+// Whether kEngineRows has one row for each engine, in the order of the enum, with its hardware. std::array
 // fills a missing row with zeros without a warning.
 constexpr bool RowsAgree()
 {
     for (std::size_t i = 0; i < kEngineRows.size(); ++i)
     {
         const EngineRow& row = kEngineRows[i];
-        if (row.engine != static_cast<format::Engine>(i) || row.driver == nullptr || row.library == nullptr)
+        if (row.engine != static_cast<format::Engine>(i) || row.hardware == nullptr)
         {
             return false;
         }

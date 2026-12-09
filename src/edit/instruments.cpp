@@ -25,7 +25,9 @@
 #include "edit/bytecode.h"
 #include "edit/commands.h"
 #include "edit/drivers.h"
+#include "edit/dse_commands.h"
 #include "edit/konami.h"
+#include "edit/messages.h"
 #include "edit/mp2k.h"
 #include "format/archive.h"
 #include "song/driver.h"
@@ -41,6 +43,10 @@ using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Source;
+
+// The texts that more than one place of this file writes.
+constexpr char kTrackHasNotes[] = "This track has notes. Change the instrument of the notes instead.";
+constexpr char kCommandsNotInInspector[] = "The track commands aren't where the inspector shows them.";
 
 // A sound has four bank slots.
 constexpr int kBankSlots = 4;
@@ -107,37 +113,6 @@ void Select(Selection& selection, const Command& command, uint32_t item)
     selection.value = fixed ? std::optional<int64_t>(command.value.value / kOne) : std::nullopt;
 }
 
-// A DSE track selects a bank by its id: the whole id, its high byte or its low byte. The common form has no kinds for
-// these.
-constexpr uint16_t kDseBank = ntdlib::dse::kBank;
-constexpr uint16_t kDseBankHigh = ntdlib::dse::kBankHigh;
-constexpr uint16_t kDseBankLow = ntdlib::dse::kBankLow;
-
-// `id` after `command`, a DSE command. Other commands leave it as it is.
-uint16_t DseBankAfter(uint16_t id, const Command& command)
-{
-    if (command.kind != Kind::kOther)
-    {
-        return id;
-    }
-
-    const uint16_t opcode = command.encoding.opcode;
-    if (opcode == kDseBank && command.bytes.size() == 2)
-    {
-        return static_cast<uint16_t>(command.bytes[0] << 8 | command.bytes[1]);
-    }
-    if (opcode == kDseBankHigh && command.bytes.size() == 1)
-    {
-        return static_cast<uint16_t>(command.bytes[0] << 8 | (id & 0xFF));
-    }
-    if (opcode == kDseBankLow && command.bytes.size() == 1)
-    {
-        return static_cast<uint16_t>((id & 0xFF00) | command.bytes[0]);
-    }
-
-    return id;
-}
-
 // What the opening of a DSE track selects: the slot of its bank, and whether a command selects a bank at all.
 struct DseOpeningBank
 {
@@ -159,8 +134,7 @@ std::vector<Command> DseOpeningSelects(const format::File& file, uint32_t sequen
             break;
         }
 
-        const uint16_t opcode = command.encoding.opcode;
-        if (command.kind == Kind::kOther && (opcode == kDseBank || opcode == kDseBankHigh || opcode == kDseBankLow))
+        if (SelectsDseBank(command))
         {
             selects.push_back(command);
         }
@@ -242,7 +216,7 @@ Walk WalkTrack(const ntdlib::commands::Sequence& commands, const std::vector<uin
         const std::optional<uint32_t> last = ItemAtOffset(offsets, stretch.last);
         if (!first || !last || *last < *first)
         {
-            throw std::invalid_argument("The track commands aren't where the inspector shows them.");
+            throw std::invalid_argument(kCommandsNotInInspector);
         }
 
         for (uint32_t i = *first; i <= *last; ++i)
@@ -385,11 +359,11 @@ uint32_t OpeningItem(const format::File& file, const ntdlib::commands::Sequence&
 {
     if (stretches.empty() || stretches.front().entry != ntdlib::sequence_export::Entry::kOpen)
     {
-        throw std::invalid_argument("The track commands aren't where the inspector shows them.");
+        throw std::invalid_argument(kCommandsNotInInspector);
     }
     if (KeepsPlaces(file, commands))
     {
-        throw std::invalid_argument("Can't add a command. Commands in this sequence must keep their positions.");
+        throw std::invalid_argument(kFixedPositions);
     }
 
     return *ItemAtOffset(offsets, stretches.front().first);
@@ -495,16 +469,6 @@ bool TracksSelectBanks(const song::Console& console)
     return console.engine == format::Engine::kDse || song::Runs(console, Kind::kBankSelect, 0);
 }
 
-Command DseBankSelect(uint16_t id)
-{
-    Command select;
-    select.kind = Kind::kOther;
-    select.encoding.opcode = kDseBank;
-    select.bytes = {static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id)};
-
-    return select;
-}
-
 std::vector<uint16_t> DseBankIds(const format::File& file, uint32_t sequence)
 {
     // The ids alone count here: neither the build nor the tick changes them.
@@ -512,17 +476,13 @@ std::vector<uint16_t> DseBankIds(const format::File& file, uint32_t sequence)
     const std::shared_ptr<const song::DseSet> sounds = song::LoadDseSet(set, ntdlib::dse::Build::kLater, {});
     const std::vector<std::optional<uint32_t>> places =
         format::DseSoundSequences(file, set, song::DseSoundRefs(*sounds));
-    std::vector<uint16_t> ids;
     const auto place = std::find(places.begin(), places.end(), std::optional<uint32_t>(sequence));
-    if (place != places.end())
+    if (place == places.end())
     {
-        for (const auto& bank : sounds->sounds[static_cast<std::size_t>(place - places.begin())].banks)
-        {
-            ids.push_back(song::DseBankId(*bank));
-        }
+        return {};
     }
 
-    return ids;
+    return song::DseBankIdsOf(sounds->sounds[static_cast<std::size_t>(place - places.begin())].banks);
 }
 
 bool DseOpeningSelectsBank(const format::File& file, uint32_t sequence, const song::Track& track)
@@ -659,13 +619,6 @@ struct DseInsertion
     bool back = false; // the select back to the bank of a run
 };
 
-// Whether `command`, a DSE command, selects a bank, or a part of its id (DseBankAfter).
-bool SelectsDseBank(const Command& command)
-{
-    const uint16_t opcode = command.encoding.opcode;
-    return command.kind == Kind::kOther && (opcode == kDseBank || opcode == kDseBankHigh || opcode == kDseBankLow);
-}
-
 // Whether `command`, a DSE command, changes where its track goes on: the loop's point (0x99), a repeat's start, end or
 // exit (0x9C to 0x9E), or the track's end.
 bool MovesDseTrack(const Command& command)
@@ -729,6 +682,7 @@ bool SelectsDseInstrument(const Command& command)
 [[noreturn]] void RefuseDseResets(const ntdlib::commands::Sequence& commands, uint32_t begin, uint32_t end)
 {
     std::vector<std::string> names;
+    bool bend_ranges_only = true;
     for (uint32_t item = begin; item <= end; item++)
     {
         const Command& command = commands.items[item];
@@ -737,6 +691,7 @@ bool SelectsDseInstrument(const Command& command)
             continue;
         }
 
+        bend_ranges_only = bend_ranges_only && command.kind == Kind::kBendRange;
         std::array<char, 24> name{};
         if (command.kind == Kind::kBendRange)
         {
@@ -759,7 +714,7 @@ bool SelectsDseInstrument(const Command& command)
     }
 
     // The List Editor inserts a bend range again after the new select, but no LFO or envelope command.
-    if (std::ranges::all_of(names, [](const std::string& name) { return name == "Bend Range"; }))
+    if (bend_ranges_only)
     {
         throw std::invalid_argument(
             "Can't change the bank. A new bank select would reset this track's bend range, "
@@ -821,7 +776,7 @@ std::vector<DseInsertion> DseRunSelects(const format::File& file, const ntdlib::
 {
     if (KeepsPlaces(file, commands))
     {
-        throw std::invalid_argument("Can't add a command. Commands in this sequence must keep their positions.");
+        throw std::invalid_argument(kFixedPositions);
     }
 
     // The items where the track entered the sequence, and the first and last items that it ran.
@@ -903,7 +858,7 @@ std::vector<DseInsertion> DseRunSelects(const format::File& file, const ntdlib::
             const Command& command = commands.items[item];
             if (SelectsDseInstrument(command))
             {
-                needed = command.kind != Kind::kOther || command.encoding.opcode != kDseBank;
+                needed = command.kind != Kind::kOther || command.encoding.opcode != ntdlib::dse::kBank;
                 back = item;
                 break;
             }
@@ -1199,7 +1154,7 @@ Edited EditOpeningInstrument(const format::File& file, uint32_t sequence, const 
 {
     if (!track.notes.empty())
     {
-        throw std::invalid_argument("This track has notes. Change the instrument of the notes instead.");
+        throw std::invalid_argument(kTrackHasNotes);
     }
 
     const song::Console console = ConsoleOf(file);
@@ -1226,7 +1181,7 @@ Edited EditOpeningInstrument(const format::File& file, uint32_t sequence, const 
         channel = edits->ProgramChannel(commands, Offsets(commands, console), track.stretches);
         if (!channel)
         {
-            throw std::invalid_argument("This track has no channel yet. Add a note to it first.");
+            throw std::invalid_argument(kTrackHasNoChannel);
         }
     }
 
@@ -1298,7 +1253,7 @@ Edited EditNotesWithInstrument(const format::File& file, uint32_t sequence, cons
 {
     if (!track.notes.empty())
     {
-        throw std::invalid_argument("This track has notes. Change the instrument of the notes instead.");
+        throw std::invalid_argument(kTrackHasNotes);
     }
 
     const song::Console console = ConsoleOf(file);

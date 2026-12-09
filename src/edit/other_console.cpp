@@ -32,8 +32,10 @@
 #include "ntdlib/sar/archive_model.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/sequence_file.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/effects.h"
 #include "edit/files.h"
 #include "edit/new_items.h"
@@ -66,12 +68,12 @@ using other_console_parts::CopyParts;
 using other_console_parts::CopyValues;
 using other_console_parts::CountSkipped;
 using other_console_parts::CtrTimesWarning;
+using other_console_parts::EmptySlotWarning;
 using other_console_parts::FromConverter;
 using other_console_parts::FromWii;
 using other_console_parts::GoesThroughConverter;
 using other_console_parts::Held;
 using other_console_parts::HeldOf;
-using other_console_parts::kSettingsLeft;
 using other_console_parts::ListOf;
 using other_console_parts::MonoWaveArchive;
 using other_console_parts::RequireTables;
@@ -86,6 +88,7 @@ using other_console_parts::Trim;
 using other_console_parts::TrimFor;
 using other_console_parts::TrimmedBank;
 using other_console_parts::TrimmedWaveArchive;
+using other_console_parts::UnreadableSettingsWarning;
 using other_console_parts::WithMonoVolumes;
 using other_console_parts::WithoutCtrTimes;
 using other_console_parts::WithoutSkipped;
@@ -110,9 +113,7 @@ void WithoutPcm8(Song& song, uint32_t place, std::span<const uint32_t> waves, co
 
     const bool one = waves.size() == 1;
     song.result.warnings.push_back(std::to_string(waves.size()) + (one ? " wave of " : " waves of ") + name +
-                                   (one ? " is" : " are") +
-                                   " converted to 16-bit PCM without loss. The Switch audio renderer doesn't support "
-                                   "8-bit PCM.");
+                                   (one ? " is" : " are") + " converted to 16-bit PCM without loss. " + kNo8BitPcm);
 }
 
 // The warning about `converted`, a file that went in for the console of `to` with an older version than it held, or
@@ -125,7 +126,7 @@ std::optional<std::string> OlderVersionWarning(const Converted& converted, const
         return std::nullopt;
     }
 
-    return what + " is written as version " + song::VersionText(to, converted.incoming.version) + " instead of " +
+    return what + kWrittenAsVersion + song::VersionText(to, converted.incoming.version) + " instead of " +
            song::VersionText(source->flavor, source->version) + ". Its values are unchanged.";
 }
 
@@ -219,8 +220,8 @@ uint32_t AddConvertedBank(Song& song, const sar::SoundArchive& archive, uint32_t
         song.wave_archives[wave_archive] = place;
         song.wave_bytes += StoredSize(converted.incoming.bytes.size());
         const std::string what = converted.name.empty()
-                                     ? "Wave archive " + std::to_string(sar::ItemNumber(wave_archive))
-                                     : "Wave archive " + converted.name;
+                                     ? kWaveArchiveStart + std::to_string(sar::ItemNumber(wave_archive))
+                                     : kWaveArchiveStart + converted.name;
         if (const std::optional<std::string> warning = OlderVersionWarning(converted, what, to))
         {
             song.result.warnings.push_back(*warning);
@@ -247,7 +248,7 @@ uint32_t AddConvertedBank(Song& song, const sar::SoundArchive& archive, uint32_t
     }
 
     song.result.file = AddBank(song.result.file, bank.name, bank.incoming.bytes, map);
-    if (const std::optional<std::string> warning = OlderVersionWarning(bank, "Bank " + bank.name, to))
+    if (const std::optional<std::string> warning = OlderVersionWarning(bank, kBankStart + bank.name, to))
     {
         song.result.warnings.push_back(*warning);
     }
@@ -282,8 +283,7 @@ uint32_t AddBankOf(Song& song, const sar::SoundArchive& archive, uint32_t id, sa
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back("Bank " + name + " is left out. Its slot is empty. " +
-                                       format::AsSentence(error.what()));
+        song.result.warnings.push_back(EmptySlotWarning(name, error.what()));
         song.banks[id] = sar::kNoItem;
         return sar::kNoItem;
     }
@@ -336,8 +336,7 @@ format::File WithFixedSequence(const format::File& file, const std::string& name
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't add a sound to this archive. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("add a sound to this archive", error.what()));
     }
 }
 
@@ -367,11 +366,9 @@ std::vector<uint32_t> SlotBanks(Song& song, const sar::SoundArchive& archive, st
 
     if (trim)
     {
-        song.result.warnings.push_back(
-            "The banks keep only the instruments of program 0 and of the programs that the sound uses. Their wave "
-            "archives shrink from " +
-            SizeText(trim->whole) + " to " + SizeText(song.wave_bytes) + ". Hokuto's 3DS model has room for " +
-            SizeText(ctr_wave_memory) + ".");
+        song.result.warnings.push_back(kBanksTrimmed + std::string(" Their wave archives shrink from ") +
+                                       SizeText(trim->whole) + " to " + SizeText(song.wave_bytes) +
+                                       ". Hokuto's 3DS model has room for " + SizeText(ctr_wave_memory) + ".");
     }
 
     return slots;
@@ -382,10 +379,10 @@ std::vector<uint32_t> SlotBanks(Song& song, const sar::SoundArchive& archive, st
 std::string MonoWarning(const Song& song, const Held& at_once)
 {
     const bool one = song.mono.count == 1;
-    std::string warning =
-        std::to_string(song.mono.count) +
-        (one ? " stereo wave is converted to mono. It becomes" : " stereo waves are converted to mono. Each becomes") +
-        " the mean of its two channels.";
+    std::string warning = std::to_string(song.mono.count) +
+                          (one ? " stereo wave is" + std::string(kToMono) + " It becomes"
+                               : " stereo waves are" + std::string(kToMono) + " Each becomes") +
+                          " the mean of its two channels.";
     if (at_once.channels > kChannels)
     {
         warning += " In stereo, the sound has up to " + std::to_string(at_once.channels) +
@@ -412,9 +409,9 @@ std::string MonoWarning(const Song& song, const Held& at_once)
 
     if (song.mono.held > 0)
     {
-        warning += " " + std::to_string(song.mono.held) +
-                   (song.mono.held == 1 ? " region is already at the highest volume, 255. It plays"
-                                        : " regions are already at the highest volume, 255. They play") +
+        warning += " " +
+                   xsflib::Counted(song.mono.held, "region is already at the highest volume, 255. It plays",
+                                   "regions are already at the highest volume, 255. They play") +
                    " quieter than in stereo.";
     }
 
@@ -459,9 +456,8 @@ std::optional<uint32_t> ConvertSequence(Song& song, const sar::SoundArchive& arc
         song::ConvertedSequence converted = song::OtherConsoleSequenceFile(archive, sound, to);
         song.result.file = WithFixedSequence(song.result.file, name, std::move(converted.file),
                                              archive.Sounds()[sound].start_offset, slots);
-        song.result.warnings.push_back(
-            "The commands in the sequence file must stay at their offsets. The file is converted with each command "
-            "at its offset.");
+        song.result.warnings.push_back(kFixedOffsets +
+                                       std::string(" The file is converted with each command at its offset."));
         if (const std::optional<std::string> warning =
                 SkippedWarning(CountSkipped(sequence, reads, writes), reads, writes, false))
         {
@@ -518,8 +514,8 @@ void AddSequenceFileWarnings(Song& song, const sar::SoundArchive& archive, uint3
     const uint32_t version = song::ExportVersions(song::ItemKind::kSequence, to).file;
     if (song::VersionsCompare(from, to) && held > version)
     {
-        song.result.warnings.push_back("The sequence file is written as version " + song::VersionText(to, version) +
-                                       ", the oldest that " + song::ConsoleName(to) + " games read. It was version " +
+        song.result.warnings.push_back(kSequenceVersion + song::VersionText(to, version) + ", the oldest that " +
+                                       song::ConsoleName(to) + " games read. It was version " +
                                        song::VersionText(from, held) + ". Its commands are unchanged.");
     }
 
@@ -557,7 +553,7 @@ void AddWaveWarnings(Song& song, const Held& at_once, sar::Flavor to)
     if (at_once.notes > kNotes || channels > kChannels)
     {
         song.result.warnings.push_back(
-            "The 3DS plays at most " + std::to_string(kNotes) + " notes and " + std::to_string(kChannels) +
+            kCtrPlaysAtMost + std::to_string(kNotes) + " notes and " + std::to_string(kChannels) +
             " channels at once. The sound has up to " + std::to_string(at_once.notes) + " notes and " +
             std::to_string(channels) +
             " channels at once, not counting releases. The 3DS drops the notes with the lowest priority.");
@@ -567,8 +563,8 @@ void AddWaveWarnings(Song& song, const Held& at_once, sar::Flavor to)
     {
         song.result.warnings.push_back("The waves of " + ListOf(song.older_waves) + " are written as version " +
                                        song::VersionText(to, song::ExportVersions(song::ItemKind::kWave, to).file) +
-                                       ", the oldest that " + song::ConsoleName(to) +
-                                       " games read. That version has no original loop start. Playback is unchanged.");
+                                       ", the oldest that " + song::ConsoleName(to) + " games read. " +
+                                       kNoOriginalLoopStart + " Playback is unchanged.");
     }
 }
 
@@ -583,8 +579,7 @@ std::optional<sar::SoundModel> SoundSettingsOf(std::span<const uint8_t> bytes, s
     }
     catch (const std::exception& error)
     {
-        warnings.push_back(std::string(kSettingsLeft) + "Can't read them from this archive. " +
-                           format::AsSentence(error.what()));
+        warnings.push_back(UnreadableSettingsWarning(error.what()));
         return std::nullopt;
     }
 }

@@ -97,8 +97,8 @@ void TestWiiStreams()
     XSFLIB_CHECK(!hokuto::song::StreamPath(*archive, 2));
     XSFLIB_CHECK(hokuto::song::StreamFileOf(*archive, 0) == 0u);
     XSFLIB_CHECK(!hokuto::song::StreamFileOf(*archive, 1));
-    XSFLIB_CHECK(hokuto::song::StreamFileName(*archive, 0) == "BGM.brstm");
-    XSFLIB_CHECK(hokuto::song::StreamFileName(*archive, 2) == "STRM_OUT.brstm");
+    SEQLIB_CHECK_EQ(hokuto::song::StreamFileName(*archive, 0), "BGM.brstm");
+    SEQLIB_CHECK_EQ(hokuto::song::StreamFileName(*archive, 2), "STRM_OUT.brstm");
     const std::vector<uint32_t> kFiles = {0};
     XSFLIB_CHECK(hokuto::song::StreamPaths(*archive, kFiles) ==
                  std::vector<std::filesystem::path>({"stream/BGM.brstm"}));
@@ -154,8 +154,8 @@ void TestWiiStreams()
         ErrorOf<std::runtime_error>(
             [&] { const hokuto::song::SoundPreview preview(archive, 0, std::vector<uint8_t>{1, 2, 3}, std::nullopt); })
             .starts_with("Can't read the stream of STRM_BGM. "));
-    XSFLIB_CHECK(ErrorOf<std::runtime_error>([&] { const hokuto::song::SoundPreview preview(archive, 0); }) ==
-                 "The file contains no stream for STRM_BGM.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::runtime_error>([&] { const hokuto::song::SoundPreview preview(archive, 0); }),
+                    "The file contains no stream for STRM_BGM.");
 }
 
 // The samples of `stream`'s channel `channel` in DSP-ADPCM from its loop's start to its end, decoded from the loop's
@@ -327,16 +327,16 @@ void TestWiiStreamValueErrors()
     // Values that a stream can't hold.
     StreamValues stopped = values;
     stopped.rate = 0;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, stopped); }) ==
-                 "The sample rate must be above 0.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, stopped); }),
+                    "The sample rate must be above 0.");
     StreamValues longer = values;
     longer.length = kLength + 1;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, longer); }) ==
-                 "The length must be from 1 to 40000 samples.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, longer); }),
+                    "The length must be from 1 to 40000 samples.");
     StreamValues past = values;
     past.loop_start = kLength;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, past); }) ==
-                 "The loop must start before the end of the stream.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::StreamWithValues(pcm, past); }),
+                    "The loop must start before the end of the stream.");
 }
 
 // The difference of `exported` from `bytes`, two archives of the same size: the offsets of the bytes that differ.
@@ -399,8 +399,8 @@ void TestWiiStreamFileReplacement()
                  changes.loop && changes.loop_start == 4096 && changes.length == kLength && changes.from_game);
     XSFLIB_CHECK(changes.size == stream.size() && changes.table_channels == 2);
     XSFLIB_CHECK(changes.wii_tracks == kPresent);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ChangesOfWiiStream(file, *archive, 1); }) ==
-                 "Only streams in separate files beside the archive can be replaced.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ChangesOfWiiStream(file, *archive, 1); }),
+                    "Only streams in separate files beside the archive can be replaced.");
 
     // A stream file of the Wii, and the export.
     std::vector<uint8_t> padded = adpcm;
@@ -502,8 +502,8 @@ void TestWiiWavReplacement()
     XSFLIB_CHECK(rsar::StreamFile::Read(
                      hokuto::edit::ReadIncomingWiiStreamWav(WavOf(1), sar::WaveEncoding::kPcm16, kPresent).bytes)
                      .tracks == std::vector<rsar::StreamFile::Track>({{127, 64, {0}}}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingWiiStreamFile(bytes); }) ==
-                 "It's a sound archive of the Wii, not a stream file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingWiiStreamFile(bytes); }),
+                    "It's a sound archive of the Wii, not a stream file.");
 
     // ntdlib's reason for a stream that it can't read follows as a sentence. The version at 0x06 becomes 1.1.
     std::vector<uint8_t> newer = adpcm;
@@ -542,7 +542,7 @@ void TestWiiNewStreams()
         XSFLIB_CHECK(entry.name == "STRM_NEW" && entry.type == rsar::SoundType::kStream && entry.file_id == 3 &&
                      entry.volume == 100 && entry.allocate_track_flags == 1);
         XSFLIB_CHECK(entry.allocate_channels == (version >= 0x0104 ? 2 : 3));
-        XSFLIB_CHECK(hokuto::edit::MakeNewWiiStream(*archive, 0, "bgm", incoming).path == "stream/bgm_2.brstm");
+        SEQLIB_CHECK_EQ(hokuto::edit::MakeNewWiiStream(*archive, 0, "bgm", incoming).path, "stream/bgm_2.brstm");
 
         for (const File& form : {file, hokuto::format::InModelForm(file)})
         {
@@ -571,24 +571,24 @@ void TestWiiNewStreams()
         }
 
         // A name that the archive holds, a path that it names already, and a stream of too many tracks.
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "STRM_BGM", made); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "STRM_BGM", made); }),
             "The archive already has an item named STRM_BGM.");
-        XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "", made); }) ==
-                     "Enter a name for the new sound.");
+        SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "", made); }),
+                        "Enter a name for the new sound.");
         NewStream taken = made;
         taken.path = "STREAM/bgm.brstm";
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "STRM_X", taken); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiStreamSound(file, 0, "STRM_X", taken); }),
             "The archive's file table already contains STREAM/bgm.brstm.");
         rsar::StreamFile wide = rsar::StreamFile::Read(adpcm);
         wide.tracks.assign(9, {127, 64, {0}});
         const IncomingStream nine = hokuto::edit::ReadIncomingWiiStreamFile(wide.Write());
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewWiiStream(*archive, 0, "STRM_X", nine); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewWiiStream(*archive, 0, "STRM_X", nine); }),
             "A Wii stream sound can have at most 8 tracks and 16 channels. The stream has 2 channels in 9 tracks.");
-        XSFLIB_CHECK(
-            ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewWiiStream(*archive, 3, "STRM_X", incoming); }) ==
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewWiiStream(*archive, 3, "STRM_X", incoming); }),
             "The sound to copy doesn't exist in the archive.");
     }
 }

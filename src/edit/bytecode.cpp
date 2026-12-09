@@ -25,9 +25,11 @@
 
 #include "edit/converter.h"
 #include "edit/drivers.h"
+#include "edit/dse_commands.h"
 #include "edit/engine_edits.h"
 #include "edit/engine_loops.h"
 #include "format/archive.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/ds.h"
 #include "song/track_flow.h"
@@ -288,10 +290,6 @@ bool RunsInto(const format::File& file, uint32_t sequence, uint32_t item)
     return FlowFrom(commands, starts, true).outside[item - 1];
 }
 
-// DSE's commands that select a bank.
-constexpr uint16_t kDseFirstBankSelect = ntdlib::dse::kBank;
-constexpr uint16_t kDseLastBankSelect = ntdlib::dse::kBankLow;
-
 namespace
 {
 
@@ -306,14 +304,15 @@ uint32_t TimelineOpening(const format::File& file, uint32_t sequence, const ntdl
         number ? TrackOpening(edited, file.timelines->at(sequence), *number) : std::nullopt;
     if (!opening)
     {
-        throw std::invalid_argument("Track " + std::to_string(track) + " isn't part of the timeline.");
+        throw std::invalid_argument(format::TrackName(track) + " isn't part of the timeline.");
     }
 
     return *opening;
 }
 
 // The item of `edited` after the bank selects of DSE among the commands from item `first` that run before a note, a
-// wait or an end (InsertAtOpening).
+// wait or an end (InsertAtOpening). AfterBankSelects in tools/check_mix_plans.cpp works out the place on its own, to
+// check this one.
 uint32_t AfterDseBankSelects(const ntdlib::commands::Sequence& edited, uint32_t first)
 {
     using ntdlib::commands::Command;
@@ -327,8 +326,7 @@ uint32_t AfterDseBankSelects(const ntdlib::commands::Sequence& edited, uint32_t 
             break;
         }
 
-        const uint16_t opcode = command.encoding.opcode;
-        if (command.kind == Kind::kOther && opcode >= kDseFirstBankSelect && opcode <= kDseLastBankSelect)
+        if (SelectsDseBank(command))
         {
             first = item + 1;
         }

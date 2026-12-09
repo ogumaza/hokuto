@@ -16,6 +16,7 @@
 
 #include "agblib/mp2k/commands.h"
 #include "ntdlib/commands/units.h"
+#include "xsflib/text.h"
 
 #include "edit/gba_midi.h"
 #include "edit/gba_midi_reader_parts.h"
@@ -277,7 +278,7 @@ void GbaMidiReader::AddWarnings()
 {
     if (moved_ > 0)
     {
-        song_.warnings.push_back(std::to_string(moved_) + (moved_ == 1 ? " event is" : " events are") +
+        song_.warnings.push_back(xsflib::Counted(moved_, "event is", "events are") +
                                  " moved to the nearest tick. The GBA uses 24 ticks per quarter note.");
     }
 

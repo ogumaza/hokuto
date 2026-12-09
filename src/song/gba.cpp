@@ -24,6 +24,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 
+#include "format/messages.h"
 #include "song/gba_bytes.h"
 
 namespace hokuto::song
@@ -36,8 +37,7 @@ std::shared_ptr<const GbaRom> LoadGbaRom(std::vector<uint8_t> bytes)
     std::string error;
     if (!agblib::mp2k::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM doesn't use MusicPlayer2000"
-                                                : "the MusicPlayer2000 song table has no song that Hokuto can read");
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kGba, error));
     }
     if (GbaSongs(*rom).empty())
     {

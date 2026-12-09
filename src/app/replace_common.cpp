@@ -24,6 +24,7 @@
 
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/sar/formats.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
@@ -53,7 +54,7 @@ std::string TrackList(uint32_t tracks)
         }
     }
 
-    return (numbers.size() == 1 ? "track " : "tracks ") + NameList(numbers);
+    return xsflib::Plural(numbers.size(), "track ", "tracks ") + NameList(numbers);
 }
 
 std::vector<uint32_t> SoundBanks(const ReplaceSource& source, uint32_t sound)
@@ -241,7 +242,7 @@ std::string LengthText(std::size_t frames, uint32_t rate)
     std::array<char, 32> seconds{};
     std::snprintf(seconds.data(), seconds.size(), "%.2f", rate == 0 ? 0.0 : static_cast<double>(frames) / rate);
 
-    return Grouped(frames) + (frames == 1 ? " sample (" : " samples (") + seconds.data() + " s)";
+    return Grouped(frames) + " " + xsflib::Plural(frames, "sample (", "samples (") + seconds.data() + " s)";
 }
 
 bool HoldsNames(const ReplaceSource& source)
@@ -253,6 +254,23 @@ bool HoldsNames(const ReplaceSource& source)
 std::string Placed(std::size_t number, const std::string& items)
 {
     return number == 0 ? " (the first in the archive)" : " (after the existing " + items + ")";
+}
+
+std::string NewSoundNumberWarning(std::size_t number)
+{
+    return "The new sound is number " + std::to_string(number) + Placed(number, "sounds") +
+           ". The game plays it only if the game code requests that number or name.";
+}
+
+std::string NewStreamText(ntdlib::sar::WaveEncoding encoding, std::size_t bytes)
+{
+    return "The new stream is " + std::string(EncodingText(encoding)) + " (" + SizeText(bytes) + ")";
+}
+
+std::string ProposedSourceGroups(const std::string& name, bool one_sound)
+{
+    return "Proposed: groups that load " + name +
+           (one_sound ? ". The new sound uses its settings." : ". The new sounds use its settings.");
 }
 
 std::vector<std::string> TakenNames(const format::NativeTables& tables, const ntdlib::sar::SoundArchive* archive)
@@ -286,11 +304,6 @@ std::vector<std::string> TakenNames(const format::NativeTables& tables, const nt
 bool NameTaken(std::span<const std::string> taken, const std::string& name)
 {
     return std::ranges::binary_search(taken, name);
-}
-
-std::string NoNameRefusal(std::string_view items)
-{
-    return "Enter a name for the new " + std::string(items) + ".";
 }
 
 std::string NameInUse(const std::string& name)
@@ -362,7 +375,7 @@ std::string RateChangeText(uint32_t from, uint32_t to)
 
 std::string WavesText(std::size_t count)
 {
-    return Grouped(count) + (count == 1 ? " wave" : " waves");
+    return Grouped(count) + " " + xsflib::Plural(count, "wave", "waves");
 }
 
 } // namespace replace_common
@@ -478,7 +491,7 @@ void SizeGroups(ReplaceView& view, const ReplaceSource& source, const std::map<u
         if (!others.empty())
         {
             view.group_growth[i] +=
-                " " + NameList(others) + (others.size() == 1 ? " is" : " are") + " also added to the group.";
+                " " + NameList(others) + xsflib::Plural(others.size(), " is", " are") + " also added to the group.";
         }
     }
 }
@@ -623,10 +636,10 @@ void WavWarnings(const edit::IncomingWave& incoming, std::vector<std::string>& w
     }
     if (incoming.dropped > 0)
     {
-        warnings.push_back("The WAV data ends with " + Grouped(incoming.dropped) +
-                           (incoming.dropped == 1
-                                ? " byte that doesn't form a complete sample frame. It's ignored."
-                                : " bytes that don't form a complete sample frame. They're ignored."));
+        warnings.push_back("The WAV data ends with " + Grouped(incoming.dropped) + " " +
+                           xsflib::Plural(incoming.dropped,
+                                          "byte that doesn't form a complete sample frame. It's ignored.",
+                                          "bytes that don't form a complete sample frame. They're ignored."));
     }
 }
 

@@ -24,6 +24,7 @@
 #include "ntdlib/wave/pcm.h"
 #include "xsflib/bytes.h"
 
+#include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
 #include "format/file.h"
@@ -351,7 +352,7 @@ std::vector<uint8_t> EncodeGbaSample(std::span<const int16_t> samples, uint32_t 
     }
     if (loop_start && *loop_start >= samples.size())
     {
-        throw std::invalid_argument("The loop must start before the end of the sample.");
+        throw std::invalid_argument(kLoopBeforeSampleEnd);
     }
 
     std::vector<uint8_t> bytes(16);
@@ -378,7 +379,7 @@ PlacedGbaBytes WithGbaNewBytes(const format::File& file, std::span<const uint8_t
     const auto* last = pieces.empty() ? nullptr : std::get_if<std::vector<uint8_t>>(&pieces.back());
     if (last == nullptr)
     {
-        throw std::invalid_argument("The ROM ends inside a song. There's no room for new bytes.");
+        throw NoRoomForBytes(kRomEndsInSong);
     }
 
     // The bytes, then zeros up to a multiple of 4 bytes. The free space then starts after them.
@@ -387,8 +388,8 @@ PlacedGbaBytes WithGbaNewBytes(const format::File& file, std::span<const uint8_t
 
     const std::vector<uint64_t> starts = format::NativePieceStarts(file);
     const uint64_t run_start = starts[pieces.size() - 1];
-    const uint64_t start = std::max(mp2k::FreeSpaceStart(*last, run_start),
-                                    ntdlib::AlignUp<uint64_t>(file.native->gba_free_floor, 4));
+    const uint64_t start =
+        std::max(mp2k::FreeSpaceStart(*last, run_start), ntdlib::AlignUp<uint64_t>(file.native->gba_free_floor, 4));
     if (start + placed.size() <= mp2k::kLargestRom)
     {
         return {WithLastRunBytes(file, static_cast<std::size_t>(start - run_start), placed, 0xFF),
@@ -411,13 +412,13 @@ PlacedGbaBytes WithGbaNewBytes(const format::File& file, std::span<const uint8_t
             }
         }
 
-        throw std::invalid_argument("No room for " + std::to_string(placed.size()) +
-                                    " more bytes. The ROM can't exceed 32 MiB, and no filler run is large enough.");
+        throw NoRoomForBytes("No room for " + std::to_string(placed.size()) +
+                             " more bytes. The ROM can't exceed 32 MiB, and no filler run is large enough.");
     }
 
-    throw std::invalid_argument("No room for " + std::to_string(placed.size()) +
-                                " more bytes. The ROM can't exceed 32 MiB. To use runs of 0xFF bytes inside the ROM, "
-                                "turn on Move songs into filler runs in the Export window.");
+    throw NoRoomForBytes("No room for " + std::to_string(placed.size()) +
+                         " more bytes. The ROM can't exceed 32 MiB. To use runs of 0xFF bytes inside the ROM, "
+                         "turn on Move songs into filler runs in the Export window.");
 }
 
 mp2k::Voice GbaVoiceOfKind(const mp2k::Voice& voice, int psg, uint32_t wave)

@@ -34,6 +34,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 
+#include "format/messages.h"
 #include "song/driver_player.h"
 #include "song/gba_bytes.h"
 #include "song/midi_export.h"
@@ -418,7 +419,7 @@ const DriverRules& Rd2Rules(rd2::Revision revision)
     const auto index = static_cast<std::size_t>(revision);
     if (index >= rules.size())
     {
-        throw std::invalid_argument("Nintendo R&D2's driver has no revision " + std::to_string(index));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kRd2, index));
     }
 
     return rules[index];
@@ -716,9 +717,9 @@ ntdlib::sequence_export::BankConversion Rd2Rom::ConvertSamples(std::span<const i
         const std::string name = SampleName(sample);
         const bool looped = file.samples[static_cast<std::size_t>(index)].loop_end != 0;
         file.instruments.push_back(agb::MakeInstrument(name, {agb::RootKeyZone(index, looped, 0, 127, 60)}));
-        file.presets.push_back(agb::MakePreset(name, static_cast<uint16_t>(sample / 128),
-                                               static_cast<uint16_t>(sample % 128),
-                                               static_cast<int>(file.instruments.size()) - 1));
+        file.presets.push_back(seqlib::sf2::InstrumentPreset(name, static_cast<uint16_t>(sample / 128),
+                                                             static_cast<uint16_t>(sample % 128),
+                                                             static_cast<uint16_t>(file.instruments.size() - 1)));
     }
 
     return SamplesConversion(std::move(conversion), file, samples, program, rom.Title());
@@ -858,8 +859,7 @@ std::shared_ptr<const Rd2Rom> LoadRd2Rom(std::vector<uint8_t> bytes)
     std::string error;
     if (!rd2::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Nintendo R&D2's driver"
-                                                : "Hokuto can't read the tables of Nintendo R&D2's driver: " + error);
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kRd2, error));
     }
 
     // Each song's first version, then the other versions.

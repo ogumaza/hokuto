@@ -6,6 +6,7 @@
 #include "agblib/sequence_export/rd2/performance.h"
 #include "ntdlib/sequence_export/instruments.h"
 
+#include "song/messages.h"
 #include "song/rd2.h"
 #include "song/sequence_parts.h"
 
@@ -30,7 +31,7 @@ Sequence ReadSequence(const Rd2Rom& rom, uint32_t sound)
     const int song = rom.SongOf(sound);
     if (song < 0 || song >= agblib::rd2::SongCount(rom.info))
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     // The performer plays one pass of the loop.

@@ -24,6 +24,7 @@
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
 #include "edit/event_timelines.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "edit/tracks.h"
@@ -484,7 +485,7 @@ void EditRareNote(const NoteEdit& edit, const Found& found)
         const int key = note.command.key + edit.transpose;
         if (key < 0 || key > kHighestKey)
         {
-            throw std::invalid_argument("Keys run from 0 to " + std::to_string(kHighestKey) + ".");
+            throw std::invalid_argument(KeyRangeRefusal(kHighestKey));
         }
 
         if (off)
@@ -511,7 +512,7 @@ void AddRareNote(const Sequence& before, const std::vector<uint32_t>& offsets, c
 {
     if (addition.key < 0 || addition.key > kHighestKey)
     {
-        throw std::invalid_argument("Keys run from 0 to " + std::to_string(kHighestKey) + ".");
+        throw std::invalid_argument(KeyRangeRefusal(kHighestKey));
     }
     if (addition.length < 1)
     {
@@ -718,7 +719,7 @@ public:
         const std::optional<uint8_t> channel = RareTrackChannel(commands, first);
         if (!channel)
         {
-            throw std::invalid_argument("This track has no channel yet. Add a note to it first.");
+            throw std::invalid_argument(kTrackHasNoChannel);
         }
 
         command.index = *channel;

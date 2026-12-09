@@ -15,6 +15,7 @@
 
 #include "agblib/mp2k/song.h"
 #include "xsflib/files.h"
+#include "xsflib/text.h"
 
 #include "app/app.h"
 #include "app/app_internal.h"
@@ -260,8 +261,8 @@ void App::DropFilesOnGbaBank(const std::vector<std::string>& paths, const BankDr
         const std::vector<uint32_t>& free = gba_bank_view_->free_programs;
         if (free.size() < samples.size())
         {
-            ShowMessage("Not enough free programs. The voice group has only " + std::to_string(free.size()) +
-                        (free.size() == 1 ? " free program." : " free programs."));
+            ShowMessage("Not enough free programs. The voice group has only " +
+                        xsflib::Counted(free.size(), "free program.", "free programs."));
             return;
         }
         std::vector<std::pair<uint32_t, agblib::mp2k::Voice>> voices;
@@ -329,7 +330,7 @@ std::optional<std::vector<std::vector<uint8_t>>> App::ReadDroppedGbaSamples(cons
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't add " + name + " to the voice group. " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("add " + name + " to the voice group", error.what()));
             return std::nullopt;
         }
     }

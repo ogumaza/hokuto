@@ -146,9 +146,10 @@ void TestGbaAdd()
     XSFLIB_CHECK(GbaHeader(looped.file, kGbaShared).address == GbaHeader(looped.file, kGbaLoop).address);
     const TrackEdit again = AddTrack(looped.file, GbaPlacesOf(looped.file), kGbaLoop, played, std::nullopt);
     XSFLIB_CHECK(again.track == 2 && Numbers(GbaPlayed(again.file, kGbaShared)) == (std::vector<int>{0, 1, 2}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { AddTrack(again.file, GbaPlacesOf(again.file), kGbaLoop, played, std::nullopt); }) ==
-                 "The song's music player plays only 3 tracks, and the song already has 3. A new track wouldn't play.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&] { AddTrack(again.file, GbaPlacesOf(again.file), kGbaLoop, played, std::nullopt); }),
+        "The song's music player plays only 3 tracks, and the song already has 3. A new track wouldn't play.");
     XSFLIB_CHECK(Refused([&] { AddTrack(file, places, kGbaFull, GbaPlayed(file, kGbaFull), std::nullopt); }));
     XSFLIB_CHECK(Refused([&] { DuplicateTrack(file, places, kGbaFull, 0); }));
 }
@@ -228,8 +229,8 @@ void TestGbaRemove()
     const File last = RemoveTrack(file, places, kGbaSong, 1);
     XSFLIB_CHECK(Numbers(GbaPlayed(last, kGbaSong)) == (std::vector<int>{0}) &&
                  Notes(GbaPlayed(last, kGbaSong), 0) == Notes(before, 0));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kGbaLoop, 0); }) ==
-                 "A song must keep at least one track.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kGbaLoop, 0); }),
+                    "A song must keep at least one track.");
     XSFLIB_CHECK(Refused([&] { RemoveTrack(file, places, kGbaSong, 2); }));
 }
 
@@ -359,9 +360,9 @@ void TestDsCopies()
     const Sequence played = DsPlayed(pasted.file, kDsOne);
     XSFLIB_CHECK(pasted.track == 1 && Notes(played, 1) == Notes(before, 1) && Notes(played, 0) == Notes(one, 0));
     XSFLIB_CHECK(DsAllocation(pasted.file, places[kDsOne]->sequence) == 3u);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { PasteTrack(file, places, kDsOtherBank, DsPlayed(file, kDsOtherBank), track); }) ==
-                 "The track uses BANK_0, but the sound uses BANK_1. A DS sequence can use only one bank.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { PasteTrack(file, places, kDsOtherBank, DsPlayed(file, kDsOtherBank), track); }),
+                    "The track uses BANK_0, but the sound uses BANK_1. A DS sequence can use only one bank.");
 
     const File gba = hokuto::format::ImportGbaRom(GbaRom());
     const std::vector<std::optional<SoundPlace>> gba_places = GbaPlacesOf(gba);
@@ -385,8 +386,8 @@ void TestDsRemove()
     XSFLIB_CHECK(DsAllocation(removed, places[kDsTwo]->sequence) == 1u);
     XSFLIB_CHECK(Numbers(DsPlayed(removed, kDsShared)) == (std::vector<int>{0}));
     XSFLIB_CHECK(Refused([&] { RemoveTrack(file, places, kDsTwo, 0); }));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDsOne, 1); }) ==
-                 "The sound doesn't allocate that track.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDsOne, 1); }),
+                    "The sound doesn't allocate that track.");
 }
 
 // A DSE song's tracks and its bank, and a second song of the same bank. Its first track is the conductor. A sound
@@ -539,8 +540,8 @@ void TestDseAdd()
         full = AddTrack(full.file, places, kDseEffect, effect, std::nullopt);
     }
     XSFLIB_CHECK(Numbers(DsePlayed(full.file, kDseEffect)).size() == 4);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { AddTrack(full.file, places, kDseEffect, effect, std::nullopt); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { AddTrack(full.file, places, kDseEffect, effect, std::nullopt); }),
         "DSE plays at most 4 tracks in a sound effect.");
 
     std::vector<files::Bytes> sixteen = {{0, 0, 0, 0, 0xA4, 0x78, 0x98}};
@@ -554,8 +555,8 @@ void TestDseAdd()
                    {"SOUND/BGM/bgm0001.swd", files::BankFile()}};
     const File taken = hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(image).first);
     const std::vector<std::optional<SoundPlace>> taken_places = DsePlacesOf(taken);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { AddTrack(taken, taken_places, 0, DsePlayed(taken, 0), std::nullopt); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { AddTrack(taken, taken_places, 0, DsePlayed(taken, 0), std::nullopt); }),
         "Channels 0 to 15 of the song already have a track, and Hokuto shows the notes of no later channel. "
         "Tracks on the same channel share its volume, pan and program.");
 
@@ -582,9 +583,9 @@ void TestDseAdd()
     image.files[1].second = files::SongFile(widest);
     const File full_song = hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(image).first);
     const std::vector<std::optional<SoundPlace>> full_places = DsePlacesOf(full_song);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { AddTrack(full_song, full_places, 0, DsePlayed(full_song, 0), std::nullopt); }) ==
-                 "A DSE song has at most 255 tracks.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { AddTrack(full_song, full_places, 0, DsePlayed(full_song, 0), std::nullopt); }),
+                    "A DSE song has at most 255 tracks.");
 }
 
 // A copy plays the track's notes on a free channel, and leaves out the tempo. A track pastes into a song of the same
@@ -638,12 +639,12 @@ void TestDseRemove()
     const Sequence after = DsePlayed(removed, kDseSong);
     XSFLIB_CHECK(Numbers(after) == (std::vector<int>{0, 1}) && Notes(after, 1) == Notes(before, 2));
     XSFLIB_CHECK(ChannelsOf(after) == (std::vector<int>{0, 2}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseSong, 0); }) ==
-                 "Track 0 sets the tempo. Can't remove it.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseSong, 3); }) ==
-                 "The sound has no such track.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseEffect, 0); }) ==
-                 "A sound must keep at least one track.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseSong, 0); }),
+                    "Track 0 sets the tempo. Can't remove it.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseSong, 3); }),
+                    "The sound has no such track.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { RemoveTrack(file, places, kDseEffect, 0); }),
+                    "A sound must keep at least one track.");
 }
 
 } // namespace

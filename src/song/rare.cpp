@@ -29,6 +29,7 @@
 #include "ntdlib/sequence_export/convert.h"
 #include "xsflib/binary.h"
 
+#include "format/messages.h"
 #include "format/rare.h"
 #include "song/driver_player.h"
 #include "song/midi_export.h"
@@ -333,7 +334,7 @@ const DriverRules& RareRules(uint8_t revision)
         RareDriverRules(0), RareDriverRules(1), RareDriverRules(2), RareDriverRules(3)};
     if (revision >= rules.size())
     {
-        throw std::invalid_argument("Rare's driver has no revision " + std::to_string(revision));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kRare, revision));
     }
 
     return rules[revision];
@@ -557,8 +558,9 @@ ntdlib::sequence_export::BankConversion RareRom::ConvertSamples(std::span<const 
             continue;
         }
 
-        builder.File().presets.push_back(agb::MakePreset(SampleName(sample), static_cast<uint16_t>(sample / 128),
-                                                         static_cast<uint16_t>(sample % 128), index));
+        builder.File().presets.push_back(
+            seqlib::sf2::InstrumentPreset(SampleName(sample), static_cast<uint16_t>(sample / 128),
+                                          static_cast<uint16_t>(sample % 128), static_cast<uint16_t>(index)));
     }
 
     return SamplesConversion(std::move(conversion), builder.File(), samples, program, rom.Title());
@@ -622,8 +624,7 @@ std::shared_ptr<const RareRom> LoadRareRom(std::vector<uint8_t> bytes)
     std::string error;
     if (!rare::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Rare's driver"
-                                                : "Hokuto can't read the tables of Rare's driver: " + error);
+        throw xsflib::FormatError(format::DetectionFailure(format::Engine::kRare, error));
     }
 
     // Each tune's first version, then the other versions.

@@ -21,8 +21,10 @@
 #include "ntdlib/sar/wave_file.h"
 #include "ntdlib/sdat/files.h"
 #include "ntdlib/sdat/formats.h"
+#include "xsflib/text.h"
 
 #include "audio/resampler.h"
+#include "edit/conversion_warnings.h"
 #include "edit/ds_conversion.h"
 #include "edit/ds_waves.h"
 
@@ -371,58 +373,57 @@ void AddDsBankWarnings(const DsBankFiles& files, std::vector<std::string>& warni
     if (files.stereo_waves > 0)
     {
         warnings.push_back(files.stereo_waves == 1
-                               ? "DS waves are mono. 1 stereo wave is converted to mono by averaging its channels."
-                               : "DS waves are mono. " + std::to_string(files.stereo_waves) +
+                               ? kDsMonoWaves +
+                                     std::string(" 1 stereo wave is converted to mono by averaging its channels.")
+                               : kDsMonoWaves + std::string(" ") + std::to_string(files.stereo_waves) +
                                      " stereo waves are converted to mono by averaging their channels.");
     }
 
     if (files.velocity_splits > 0)
     {
         warnings.push_back(
-            "DS regions have no velocity ranges. " + std::to_string(files.velocity_splits) +
-            (files.velocity_splits == 1 ? " key range of the bank uses" : " key ranges of the bank use") +
+            kDsNoVelocityRanges + std::string(" ") +
+            xsflib::Counted(files.velocity_splits, "key range of the bank uses", "key ranges of the bank use") +
             " different regions at different velocities. Only the region with the widest velocity range is kept.");
     }
 
     if (files.holds > 0)
     {
-        warnings.push_back(std::to_string(files.holds) +
-                           (files.holds == 1 ? " region holds its level" : " regions hold their level") +
-                           " before the decay. DS regions have no hold. The decay starts at once.");
+        warnings.push_back(xsflib::Counted(files.holds, "region holds its level", "regions hold their level") +
+                           " before the decay. " + kDsNoHold + " The decay starts at once.");
     }
 
     if (files.key_groups > 0)
     {
-        warnings.push_back(std::to_string(files.key_groups) + (files.key_groups == 1 ? " region is" : " regions are") +
-                           " in a key group. DS regions have no key groups. Their notes don't cut off other notes.");
+        warnings.push_back(xsflib::Counted(files.key_groups, "region is", "regions are") + " in a key group. " +
+                           kDsNoKeyGroups + " Their notes don't cut off other notes.");
     }
 
     if (files.lost_loops > 0)
     {
-        warnings.push_back(
-            files.lost_loops == 1
-                ? std::string("1 wave loses its loop and plays once. The loop starts beyond the 65,535-word limit of "
-                              "a DS wave.")
-                : std::to_string(files.lost_loops) +
-                      " waves lose their loops and play once. The loops start beyond the 65,535-word limit of a DS "
-                      "wave.");
+        warnings.push_back(files.lost_loops == 1
+                               ? std::string("1 wave loses its loop and plays once. The loop starts") + kDsLoopLimit
+                               : std::to_string(files.lost_loops) +
+                                     " waves lose their loops and play once. The loops start" + kDsLoopLimit);
     }
 
     if (files.rates_lowered > 0)
     {
         static_assert(kDsMixRate == 32728, "The warning's text gives the DS's mix rate.");
-        warnings.push_back("The DS mixes at 32,728 Hz. " + std::to_string(files.rates_lowered) +
-                           (files.rates_lowered == 1 ? " wave above that rate is" : " waves above that rate are") +
-                           " resampled to it.");
+        warnings.push_back(
+            kDsMixRateWarning + std::string(" ") +
+            xsflib::Counted(files.rates_lowered, "wave above that rate is", "waves above that rate are") +
+            " resampled to it.");
     }
 
     if (files.rates_held > 0)
     {
         warnings.push_back(std::to_string(files.rates_held) +
-                           (files.rates_held == 1 ? " region plays a wave at a rate above the DS maximum and uses "
-                                                    "the nearest rate. Its notes play at a different pitch."
-                                                  : " regions play waves at rates above the DS maximum and use the "
-                                                    "nearest rate. Their notes play at a different pitch."));
+                           (files.rates_held == 1
+                                ? " region plays a wave at a rate" + std::string(kDsAboveMaximum) +
+                                      "and uses the nearest rate. Its notes play at a different pitch."
+                                : " regions play waves at rates" + std::string(kDsAboveMaximum) +
+                                      "and use the nearest rate. Their notes play at a different pitch."));
     }
 }
 

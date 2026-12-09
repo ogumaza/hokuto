@@ -22,6 +22,7 @@
 #include "ntdlib/sar/formats.h"
 
 #include "app/key_edits.h"
+#include "app/messages.h"
 #include "app/sound_section.h"
 #include "app/sound_section_parts.h"
 #include "app/theme.h"
@@ -74,7 +75,7 @@ const char* const kBiquadValueTip = "Strength of the biquad filter, 0–127. 0 h
 const char* const kWaveAttackTip =
     "Attack rate, 0–127. Higher values rise faster. At 127 the sound starts at full level.";
 const char* const kWaveHoldTip = "Hold time at full level after the attack, 0–127.";
-const char* const kWaveDecayTip = "Decay rate, 0–127. Higher values decay faster.";
+const char* const kWaveDecayTip = kDecayRateTip;
 const char* const kWaveSustainTip = "Sustain level until the game stops the sound, 0–127. 127 is full level.";
 const char* const kWaveReleaseTip =
     "Release rate, 0–127. Higher values fade out faster after the game stops the sound.";

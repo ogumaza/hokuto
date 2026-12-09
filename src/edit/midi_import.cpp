@@ -23,7 +23,9 @@
 #include "seqlib/midi/controllers.h"
 #include "seqlib/midi/performance.h"
 #include "seqlib/midi/reader.h"
+#include "xsflib/text.h"
 
+#include "edit/conversion_warnings.h"
 #include "edit/converter.h"
 #include "edit/midi_events.h"
 #include "edit/midi_songs.h"
@@ -782,11 +784,10 @@ void MidiImport::LimitTracks()
         const std::size_t joined = JoinLayers(tracks_, names_);
         if (joined > 0)
         {
-            song_.warnings.push_back(
-                "The MIDI file uses " + std::to_string(channels) +
-                " channels, but NintendoWare sequences have at most 16 tracks. " +
-                (joined == 1 ? std::string("1 layer was merged back into the track it came from.")
-                             : std::to_string(joined) + " layers were merged back into the tracks they came from."));
+            song_.warnings.push_back("The MIDI file uses " + std::to_string(channels) +
+                                     " channels, but NintendoWare sequences have at most 16 tracks. " +
+                                     xsflib::Counted(joined, "layer was merged back into the track it came from.",
+                                                     "layers were merged back into the tracks they came from."));
         }
     }
 
@@ -931,8 +932,7 @@ void MidiImport::CountMoved()
     if (song_.moved > 0)
     {
         song_.warnings.push_back(
-            std::to_string(song_.moved) +
-            (song_.moved == 1 ? " event falls between ticks and is" : " events fall between ticks and are") +
+            xsflib::Counted(song_.moved, "event falls between ticks and is", "events fall between ticks and are") +
             " moved to the nearest tick. The song uses " + std::to_string(options_.timebase) +
             " ticks per quarter note.");
     }
@@ -1027,7 +1027,7 @@ void MidiImport::AddTempos()
     }
 
     // The tempo commands of NITRO-Composer and DSE store a whole number of beats a minute too.
-    const std::string whole_tempos = std::string(options_.engine) + " tempos must be whole BPM values.";
+    const std::string whole_tempos = std::string(options_.engine) + kWholeTempos;
     std::vector<Placed> tempo_commands;
     if (options_.keeps_time)
     {
@@ -1071,7 +1071,7 @@ Sequence MidiImport::WriteCode(const std::string& name)
     const std::string prefix = SongLabelPrefix(name);
     const auto track_label = [&prefix](std::size_t track)
     {
-        return prefix + "Track_" + std::to_string(track);
+        return prefix + kTrackLabel + std::to_string(track);
     };
     Sequence code;
     LabelWriter writer(code);
@@ -1266,17 +1266,15 @@ void MidiImport::AddWarnings()
     if (biquad_values_ > 0)
     {
         song_.warnings.push_back(
-            std::to_string(biquad_values_) +
-            (biquad_values_ == 1 ? " control change 104 event sets" : " control change 104 events set") +
+            xsflib::Counted(biquad_values_, "control change 104 event sets", "control change 104 events set") +
             " the biquad filter value. The MIDI file sets no filter type. The filter stays off "
             "until you set a type in the List Editor.");
     }
 
     if (outlasting_ > 0)
     {
-        song_.warnings.push_back(std::to_string(outlasting_) +
-                                 (outlasting_ == 1 ? " note lasts longer than one pass of the loop. It ends"
-                                                   : " notes last longer than one pass of the loop. They end") +
+        song_.warnings.push_back(xsflib::Counted(outlasting_, "note lasts longer than one pass of the loop. It ends",
+                                                 "notes last longer than one pass of the loop. They end") +
                                  " where the next pass starts.");
     }
 
@@ -1292,9 +1290,8 @@ void MidiImport::AddWarnings()
 
     if (endless_ > 0)
     {
-        song_.warnings.push_back(std::to_string(endless_) +
-                                 (endless_ == 1 ? " note in the MIDI file never ends. It's left out."
-                                                : " notes in the MIDI file never end. They're left out."));
+        song_.warnings.push_back(xsflib::Counted(endless_, "note in the MIDI file never ends. It's left out.",
+                                                 "notes in the MIDI file never end. They're left out."));
     }
 
     AddLeftOutWarnings(left_out_, song_.warnings);

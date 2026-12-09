@@ -22,8 +22,10 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 #include "xsflib/wav.h"
 
+#include "edit/messages.h"
 #include "format/archive.h"
 #include "format/kinds.h"
 #include "song/archive.h"
@@ -85,8 +87,7 @@ WiiSequenceFile WiiSequenceFileOf(const ntdlib::commands::Sequence& sequence, co
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't write the new commands for the Wii. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the new commands for the Wii", error.what()));
     }
 
     WiiSequenceFile made;
@@ -111,7 +112,7 @@ sar::WaveArchiveFile WaveArchiveFileOf(const sar::SoundArchive& archive, uint32_
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave archive. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave archive", error.what()));
     }
 }
 
@@ -119,9 +120,8 @@ void CheckWave(const sar::WaveArchiveFile& file, uint32_t wave)
 {
     if (wave >= file.waves.size())
     {
-        throw std::invalid_argument("The wave archive has " + std::to_string(file.waves.size()) +
-                                    (file.waves.size() == 1 ? " wave" : " waves") + ". There's no wave " +
-                                    std::to_string(wave) + ".");
+        throw std::invalid_argument("The wave archive has " + xsflib::Counted(file.waves.size(), "wave", "waves") +
+                                    ". There's no wave " + std::to_string(wave) + ".");
     }
 }
 
@@ -134,7 +134,7 @@ sar::WaveFile WaveFileOf(const sar::WaveArchiveFile& file, uint32_t wave)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the current wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the current wave", error.what()));
     }
 }
 
@@ -183,7 +183,7 @@ SequenceNumbering SequenceNumbers(const std::map<uint32_t, uint32_t>& before, co
         const auto found = after.find(id);
         if (found == after.end() || numbers.emplace(found->second, sequence).first->second != sequence)
         {
-            throw std::invalid_argument("After adding the items, can't find the existing sequences in the archive.");
+            throw std::invalid_argument(kExistingSequencesLost);
         }
     }
 

@@ -19,6 +19,7 @@
 
 #include "edit/bytecode.h"
 #include "edit/commands.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "edit/tracks.h"
@@ -126,7 +127,7 @@ void EditQuintetNote(const Sequence& before, const std::vector<uint32_t>& offset
     const std::optional<uint32_t> item = ItemAtOffset(offsets, edit.command);
     if (!item || after.items[*item].kind != Kind::kNote)
     {
-        throw std::invalid_argument("The note's command isn't where the Key Editor shows it.");
+        throw std::invalid_argument(kNoteNotInKeyEditor);
     }
 
     // A tie joins notes of one pitch into the note, and rests into a rest: an edit changes them together.

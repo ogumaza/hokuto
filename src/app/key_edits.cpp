@@ -65,17 +65,19 @@ std::optional<KeyEdit> Moving(const KeyEditorState& state, const KeyNote& first,
     // The notes move only as far as the note with the least room.
     KeyEdit edit;
     edit.name = "Move";
-    const std::optional<edit::ShiftRange> range = SharedRange(state, state.selected);
-    if (!range && LimitsKnown(state))
+    const std::optional<NotesRange> notes = SelectedRange(state);
+    if (!notes && LimitsKnown(state))
     {
         edit.refused = FixedText(state, true);
         return edit;
     }
-    if (range && (shift < -int64_t{range->earlier} || shift > int64_t{range->later}))
+    if (notes && (shift < -int64_t{notes->range.earlier} || shift > int64_t{notes->range.later}))
     {
         const bool early = shift < 0;
-        const int64_t bound = int64_t{first.start} + (early ? -int64_t{range->earlier} : int64_t{range->later});
-        edit.refused = ShiftLimitText("The first selected note", bound, early, quarter);
+        const int64_t bound =
+            int64_t{first.start} + (early ? -int64_t{notes->range.earlier} : int64_t{notes->range.later});
+        edit.refused = ShiftLimitText("The first selected note", bound, early, quarter,
+                                      early ? notes->stops.earlier : notes->stops.later);
         return edit;
     }
     for (const uint32_t command : state.selected)
@@ -178,11 +180,27 @@ std::string FixedText(const KeyEditorState& state, bool move)
                 : "Hokuto can't change the length of these notes yet. On this track, the note lengths set the timing.";
 }
 
-std::string ShiftLimitText(std::string_view subject, int64_t bound, bool early, double quarter)
+std::string ShiftLimitText(std::string_view subject, int64_t bound, bool early, double quarter, edit::ShiftStop stop)
 {
+    std::string_view why = "Notes can't move past jumps, calls and loop points.";
+    switch (stop)
+    {
+    case edit::ShiftStop::kTiming:
+        break;
+    case edit::ShiftStop::kNote:
+        why = "On this track, a note can't move onto or past the note next to it.";
+        break;
+    case edit::ShiftStop::kKeyCommand:
+        why = early ? "A note can't move onto or before the command that sets its key."
+                    : "The command that sets the key of the next notes would end it early.";
+        break;
+    case edit::ShiftStop::kRest:
+        why = "On this track, a note can't move past the rest before it.";
+        break;
+    }
+
     return std::string(subject) + " can start no " + (early ? "earlier" : "later") + " than " +
-           PlainPosition(static_cast<double>(bound) / quarter) +
-           ". Notes can't move past jumps, calls and loop points.";
+           PlainPosition(static_cast<double>(bound) / quarter) + ". " + std::string(why);
 }
 
 std::string PointLimitText(int64_t bound, bool early, double quarter)
@@ -287,6 +305,56 @@ std::optional<edit::ShiftRange> SharedRange(const KeyEditorState& state, const s
     return shared;
 }
 
+namespace
+{
+
+// Whether the selection of `state` contains every note of the group of `limits` (edit::NoteLimits::group).
+bool WholeGroup(const KeyEditorState& state, const edit::NoteLimits& limits)
+{
+    return limits.group && std::ranges::all_of(state.limits,
+                                               [&](const auto& entry)
+                                               {
+                                                   const std::optional<edit::KonamiGroup>& other = entry.second.group;
+                                                   return !other || other->key != limits.group->key ||
+                                                          state.selected.contains(entry.first);
+                                               });
+}
+
+} // namespace
+
+std::optional<NotesRange> SelectedRange(const KeyEditorState& state)
+{
+    NotesRange notes{{std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max()}, {}};
+    for (const uint32_t command : state.selected)
+    {
+        const auto limits = state.limits.find(command);
+        if (limits == state.limits.end())
+        {
+            return std::nullopt;
+        }
+
+        const bool whole = WholeGroup(state, limits->second);
+        const std::optional<edit::ShiftRange>& shift = whole ? limits->second.group->shift : limits->second.shift;
+        const edit::ShiftStops& stops = whole ? limits->second.group->stops : limits->second.stops;
+        if (!shift)
+        {
+            return std::nullopt;
+        }
+        if (shift->earlier < notes.range.earlier)
+        {
+            notes.range.earlier = shift->earlier;
+            notes.stops.earlier = stops.earlier;
+        }
+        if (shift->later < notes.range.later)
+        {
+            notes.range.later = shift->later;
+            notes.stops.later = stops.later;
+        }
+    }
+
+    return notes;
+}
+
 std::optional<std::map<uint32_t, uint32_t>> BaseLengths(const KeyTrack& track, const KeyEditorState& state)
 {
     std::map<uint32_t, uint32_t> lengths;
@@ -331,7 +399,7 @@ std::string FixedKeyText(const KeyEditorState& state)
     for (const uint32_t command : state.selected)
     {
         const auto limits = state.limits.find(command);
-        if (limits != state.limits.end() && !limits->second.fixed_key.empty())
+        if (limits != state.limits.end() && !limits->second.fixed_key.empty() && !WholeGroup(state, limits->second))
         {
             return limits->second.fixed_key;
         }
@@ -675,7 +743,7 @@ std::string StoppedText(const KeyTrack& track, const KeyEditorState& state, bool
     {
         return side && !BaseLengths(track, state) ? FixedText(state, false) : std::string();
     }
-    if (side && !SharedRange(state, state.selected))
+    if (side && !SelectedRange(state))
     {
         return FixedText(state, true);
     }

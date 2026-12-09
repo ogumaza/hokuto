@@ -65,7 +65,7 @@ std::span<const Menu> Menus()
          {
              {"Undo", Command::kUndo, ImGuiMod_Ctrl | ImGuiKey_Z},
              {"Redo", Command::kRedo, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z},
-             {kUndoHistory, Command::kUndoHistory},
+             {kUndoHistory.name, Command::kUndoHistory},
              {},
              {"Cut", Command::kCut, ImGuiMod_Ctrl | ImGuiKey_X},
              {"Copy", Command::kCopy, ImGuiMod_Ctrl | ImGuiKey_C},
@@ -121,18 +121,19 @@ std::span<const Menu> Menus()
          }},
         {"Studio",
          {
-             {kMixer, Command::kMixer, kMixerKeys},
+             {kMixer.name, Command::kMixer, kMixerKeys},
              {},
              {"Studio Setup…", Command::kStudioSetup},
          }},
         {"Window",
          {
-             {kInspector, Command::kInspector, kInspectorKeys},
-             {kBrowser, Command::kBrowser, kBrowserKeys},
-             {kVariables, Command::kVariables},
+             {kInspector.name, Command::kInspector, kInspectorKeys},
+             {kBrowser.name, Command::kBrowser, kBrowserKeys},
+             {kVariables.name, Command::kVariables},
              {},
              {"Reset Layout", Command::kResetLayout},
-         }},
+         },
+         true},
     };
     return kMenus;
 }

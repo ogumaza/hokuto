@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "agblib/agb/layout.h"
 #include "ntdlib/rvl/snd/rsar_options.h"
 #include "seqlib/file_name.h"
 #include "xsflib/files.h"
@@ -182,10 +183,10 @@ void ExportProjectWork(ExportWork& work, const format::Project& project, const f
     {
         work.archive = format::ExportProject(project);
     }
-    catch (const std::invalid_argument& error)
+    catch (const agblib::agb::NoRoom& error)
     {
-        // The joins refuse songs that pass the GBA's 32 MiB. Their message names the 32 MiB.
-        if (std::string_view(error.what()).find("32 MiB") == std::string_view::npos)
+        // The joins refuse songs that pass the GBA's 32 MiB.
+        if (error.Kind() != agblib::agb::RoomKind::kRom)
         {
             throw;
         }
@@ -685,7 +686,7 @@ void App::StartSongWork(Export& job)
             {
                 named += (i + 1 == consoles.size() ? " or " : ", ") + consoles[i];
             }
-            work.error = "Can't send the sound to " + named + ". " + format::AsSentence(error.what());
+            work.error = format::CantText("send the sound to " + named, error.what());
         }
 
         return work;

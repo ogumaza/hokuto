@@ -17,6 +17,7 @@
 #include "edit/commands.h"
 #include "edit/commands_parts.h"
 #include "edit/drivers.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "song/archive.h"
 #include "song/ds.h"
@@ -164,7 +165,7 @@ Edited InsertCommand(const format::File& file, uint32_t sequence, const CommandP
     const uint32_t at = CommandItem(Offsets(commands, console), place.command);
     if (at >= commands.items.size())
     {
-        throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+        throw std::invalid_argument(kCommandNotInList);
     }
 
     CheckInsertable(file, commands, console, at, command);
@@ -196,7 +197,7 @@ Edited InsertCommand(const format::File& file, uint32_t sequence, const CommandP
 
     if (ntdlib::commands::HasTarget(command.kind) && !command.target_outside && command.target > commands.items.size())
     {
-        throw std::invalid_argument("A jump, call or track start must point to a command in this sequence.");
+        throw std::invalid_argument(kTargetInSequence);
     }
 
     // The items from `at` on move one on. Code that entered at `at` enters at the new command when the track entered
@@ -254,7 +255,7 @@ void SortRemovals(const format::File& file, const ntdlib::commands::Sequence& co
         const uint32_t item = CommandItem(offsets, place.command);
         if (item >= commands.items.size())
         {
-            throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+            throw std::invalid_argument(kCommandNotInList);
         }
 
         if (ConsoleOf(file).engine == format::Engine::kDse &&

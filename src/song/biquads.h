@@ -67,6 +67,9 @@ uint8_t NearestBiquadValue(int type, uint8_t value, const Console& to);
 BiquadChanges MapBiquads(ntdlib::commands::Sequence& sequence, std::span<const uint32_t> entries, const Console& from,
                          const Console& to);
 
+// The start of the warning about biquad filters to or from the Switch. A check finds the warning by these words.
+inline constexpr char kBiquadRates[] = "The Switch runs biquad filter types 1–5 at 48 kHz";
+
 // The warning for the user about `changes`, on the way from `from` to `to`, or nothing for no change.
 std::optional<std::string> BiquadWarning(const BiquadChanges& changes, const Console& from, const Console& to);
 

@@ -23,8 +23,10 @@
 #include "edit/bytecode.h"
 #include "edit/engine_edits.h"
 #include "edit/konami.h"
+#include "edit/messages.h"
 #include "song/archive.h"
 #include "song/driver.h"
+#include "song/konami.h"
 
 namespace hokuto::edit
 {
@@ -236,7 +238,7 @@ uint32_t ItemAt(const Code& code, uint32_t offset)
     const std::optional<uint32_t> item = ItemAtOffset(code.offsets, offset);
     if (!item)
     {
-        throw std::invalid_argument("Can't find the command of this note in the sequence.");
+        throw std::invalid_argument(kNoNoteCommand);
     }
 
     return *item;
@@ -247,7 +249,7 @@ uint32_t NoteAt(const Code& code, uint32_t offset)
     const uint32_t item = ItemAt(code, offset);
     if ((*code.items)[item].kind != Kind::kNote)
     {
-        throw std::invalid_argument("Can't find the command of this note in the sequence.");
+        throw std::invalid_argument(kNoNoteCommand);
     }
 
     return item;
@@ -273,7 +275,7 @@ uint32_t EditedAt(const Code& code, uint32_t offset, bool settings)
         // A rest of Konami's driver moves with its note (EditKonamiNotes). A volume command can start the note that
         // names it (KonamiSilentNote).
         const Command& command = (*code.items)[ItemAt(code, offset)];
-        if (code.konami && (command.kind == Kind::kNoteOff || (command.kind == Kind::kVolume && command.index == 0)))
+        if (code.konami && (command.kind == Kind::kNoteOff || song::IsKonamiVolume(command)))
         {
             return ItemAt(code, offset);
         }
@@ -300,7 +302,7 @@ std::size_t BlockOf(const Code& code, uint32_t item)
 std::optional<uint32_t> KonamiSilentNote(const Code& code, uint32_t item)
 {
     const std::vector<Command>& items = *code.items;
-    if (!code.konami || items[item].kind != Kind::kVolume || items[item].index != 0)
+    if (!code.konami || !song::IsKonamiVolume(items[item]))
     {
         return std::nullopt;
     }
@@ -310,39 +312,87 @@ std::optional<uint32_t> KonamiSilentNote(const Code& code, uint32_t item)
         const Command& before = items[i - 1];
         if (before.kind == Kind::kNote)
         {
-            return !before.sample && before.velocity == 0 ? std::optional(i - 1) : std::nullopt;
+            return song::IsKonamiSilentNote(before) ? std::optional(i - 1) : std::nullopt;
         }
     }
 
     return std::nullopt;
 }
 
-bool KonamiStartsAlone(const Code& code, uint32_t silent)
+std::optional<uint32_t> KonamiKeyNote(const Code& code, uint32_t item)
 {
-    const std::vector<Command>& items = *code.items;
-    std::size_t volumes = 0;
-    for (uint32_t i = silent + 1; i < code.starts[BlockOf(code, silent) + 1] && items[i].kind != Kind::kNote; ++i)
+    if (!code.konami)
     {
-        volumes += items[i].kind == Kind::kVolume && items[i].index == 0 ? 1 : 0;
+        return std::nullopt;
     }
 
-    return volumes == 1;
+    return song::KonamiNoteCommandIn(*code.items, code.starts[BlockOf(code, item)], item, 0, 0, *code.konami);
 }
 
-bool KonamiKeyEndsInBlock(const Code& code, uint32_t silent)
+KonamiVolumes KonamiVolumesAfter(const Code& code, uint32_t key)
 {
     const std::vector<Command>& items = *code.items;
-    const auto is_note = [](const Command& command)
+    const uint32_t end = code.starts[BlockOf(code, key) + 1];
+    KonamiVolumes volumes;
+    uint32_t i = key + 1;
+    for (; i < end && items[i].kind != Kind::kNote; ++i)
     {
-        return command.kind == Kind::kNote;
-    };
+        if (song::IsKonamiVolume(items[i]))
+        {
+            volumes.items.push_back(i);
+        }
+    }
+    volumes.to_block_end = i == end;
 
-    return std::any_of(items.begin() + silent + 1, items.begin() + code.starts[BlockOf(code, silent) + 1], is_note);
+    return volumes;
 }
 
-std::string KonamiSharedKeyRefusal(const std::string& action)
+bool KonamiStartsAlone(const Code& code, uint32_t silent)
 {
-    return "This note takes its key from the same command as another note. Can't " + action + " it.";
+    return KonamiVolumesAfter(code, silent).items.size() == 1;
+}
+
+bool KonamiSetsKeys(const Code& code, uint32_t silent)
+{
+    const KonamiVolumes volumes = KonamiVolumesAfter(code, silent);
+    return volumes.to_block_end ||
+           std::ranges::any_of(volumes.items, [&](uint32_t i) { return (*code.items)[i].value.value != 0; });
+}
+
+bool KonamiSilences(const Code& code, uint32_t item, const Command& note)
+{
+    const Command& command = (*code.items)[item];
+    if (command.kind == Kind::kNoteOff)
+    {
+        return true;
+    }
+    if (command.kind == Kind::kNote)
+    {
+        return song::IsKonamiSilentNote(command) && !KonamiSetsKeys(code, item);
+    }
+
+    return command.value.value == 0 && KonamiStartsNoteAgain(command, note, *code.konami);
+}
+
+KonamiEnd KonamiEndOf(const Code& code, uint32_t item)
+{
+    const std::vector<Command>& items = *code.items;
+    const Command& note = items[item];
+    KonamiEnd end;
+    for (uint32_t i = item + 1; i < code.starts[BlockOf(code, item) + 1]; ++i)
+    {
+        if (KonamiSilences(code, i, note))
+        {
+            end.silent.push_back(i);
+        }
+        else if (items[i].kind == Kind::kNote || KonamiStartsNoteAgain(items[i], note, *code.konami))
+        {
+            end.next = i;
+            break;
+        }
+    }
+
+    return end;
 }
 
 std::optional<bool> NoteWaitAt(const Code& code, const song::Stretch& stretch, uint32_t item)

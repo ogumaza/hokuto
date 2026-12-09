@@ -20,6 +20,7 @@
 #include "agblib/mp2k/commands.h"
 #include "ntdlib/commands/sequence.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/gba_tables.h"
 #include "format/archive.h"
@@ -146,8 +147,8 @@ format::File WithGbaMidiSong(const format::File& file, std::span<const std::opti
     const std::vector<uint32_t>& fields = place.track_fields;
     if (fields.size() < midi.entries.size())
     {
-        throw std::invalid_argument("The song header has room for " + std::to_string(fields.size()) +
-                                    (fields.size() == 1 ? " track" : " tracks") + ", but the new song has " +
+        throw std::invalid_argument("The song header has room for " +
+                                    xsflib::Counted(fields.size(), "track", "tracks") + ", but the new song has " +
                                     std::to_string(midi.entries.size()) + ". Hokuto can't add tracks to a header yet.");
     }
 

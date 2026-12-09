@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/arrangement_canvas.h"
 #include "app/ruler.h"
 #include "app/song_view.h"
@@ -490,18 +492,10 @@ void DrawCorner(ImDrawList* draw, const ImRect& inner, float header_width, float
     draw->AddRectFilled(corner.Min, corner.Max, theme::kRaised);
     draw->AddRectFilled(ImVec2(corner.Min.x, corner.Max.y - Px(1.0f)), corner.Max, theme::kBorder);
     draw->AddRectFilled(ImVec2(corner.Max.x - Px(1.0f), corner.Min.y), corner.Max, theme::kBorder);
-    std::array<char, 32> count{};
-    if (tracks == 0)
-    {
-        std::snprintf(count.data(), count.size(), "No tracks");
-    }
-    else
-    {
-        std::snprintf(count.data(), count.size(), tracks == 1 ? "%zu track" : "%zu tracks", tracks);
-    }
+    const std::string count = tracks == 0 ? std::string("No tracks") : xsflib::Counted(tracks, "track", "tracks");
     // The count sits on the baseline of the ruler's numbers.
     DrawText(draw, theme::GetFonts().text, theme::kSmallSize,
-             ImVec2(corner.Min.x + Px(14.0f), corner.Max.y - Px(16.0f)), theme::kTextMuted, count.data());
+             ImVec2(corner.Min.x + Px(14.0f), corner.Max.y - Px(16.0f)), theme::kTextMuted, count.c_str());
 }
 
 // The marker row's header, under the corner, with the marker row's menu.
@@ -513,9 +507,9 @@ void DrawMarkerHeader(ImDrawList* draw, const ImRect& inner, const Canvas& canva
     draw->AddRectFilled(header.Min, header.Max, theme::kRaised);
     draw->AddRectFilled(ImVec2(header.Min.x, header.Max.y - Px(1.0f)), header.Max, theme::kBorder);
     draw->AddRectFilled(ImVec2(header.Max.x - Px(1.0f), header.Min.y), header.Max, theme::kBorder);
-    const ImVec2 caps = CapsSize("MARKERS");
-    DrawCaps(draw, ImVec2(header.Min.x + Px(14.0f), header.GetCenter().y - caps.y * 0.5f), theme::kTextMuted,
-             "MARKERS");
+    constexpr std::string_view kTitle = "MARKERS";
+    const ImVec2 caps = CapsSize(kTitle);
+    DrawCaps(draw, ImVec2(header.Min.x + Px(14.0f), header.GetCenter().y - caps.y * 0.5f), theme::kTextMuted, kTitle);
 
     // A click on the header opens the marker row's menu. A chevron at the header's end shows that it opens. The
     // track list's edge stays free for a drag.
@@ -858,14 +852,14 @@ void DrawPartInfoLine(const SongView* song, ArrangementState& state, const Shown
 
 void DrawArrangement(SongView* song, Transport& transport, ArrangementState& state, const ShownItem& shown, bool busy)
 {
-    if (BeginZone(kArrangement, nullptr))
+    if (BeginZone(kArrangement.name, kArrangement.id, nullptr))
     {
         std::string detail;
         if (song != nullptr)
         {
             detail = song->name;
         }
-        ZoneHeader("Arrangement", detail);
+        ZoneHeader(kArrangement.name, detail);
         DrawPartInfoLine(song, state, shown, busy);
         DrawCanvas(song, transport, state);
     }

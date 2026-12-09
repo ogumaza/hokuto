@@ -21,6 +21,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -59,7 +60,6 @@ public:
         static const DriverFacts facts{
             .engine = Engine::kKonami,
             .title = FactsOf(Engine::kKonami).title,
-            .engine_name = "Konami's",
             .most_revision = static_cast<uint8_t>(agblib::konami::Revision::kDungeonDiceMonsters),
             .two_byte_fields = true,
             .key_holds_byte = true,
@@ -80,9 +80,7 @@ public:
         const std::optional<agblib::konami::DriverInfo> info = Detect(read, error);
         if (!info)
         {
-            throw xsflib::FormatError(
-                error.empty() ? "the ROM doesn't use Konami's driver"
-                              : "the song table of Konami's driver has no song that Hokuto can read: " + error);
+            throw xsflib::FormatError(DetectionFailure(Engine::kKonami, error));
         }
 
         agblib::konami::Layout layout = agblib::konami::Cut(read, *info);

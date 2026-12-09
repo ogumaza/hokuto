@@ -102,6 +102,7 @@ struct Menu
 {
     const char* name;
     std::vector<MenuItem> items;
+    bool window = false; // the Window menu, to which the Mac's menu bar adds the system's items and the window list
 };
 
 // The menus, from left to right. The Mac's application menu isn't among them. The system's menu bar adds it, and the

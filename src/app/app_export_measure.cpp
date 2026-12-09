@@ -34,6 +34,9 @@ namespace hokuto::app
 namespace
 {
 
+// The texts that more than one place of this file writes.
+constexpr char kNoSequencePlays[] = "Couldn't measure the export because no sequence plays.";
+
 // What neither render of the Export window's measure includes (MeasuredLines) for what `played` contains: the effects
 // on the aux buses, the reverb of MusicPlayer2000's mixer on the GBA, or the echo of another GBA driver. The DS has
 // none of them.
@@ -123,7 +126,7 @@ MeasuredView MeasureOtherConsole(std::vector<uint8_t> target, const PlayedSource
     MeasuredView view;
     if (!played || !sequence)
     {
-        view.status = "Couldn't measure the export because no sequence plays.";
+        view.status = kNoSequencePlays;
         return view;
     }
 
@@ -161,7 +164,7 @@ MeasuredView MeasureMidi(const ntdlib::sequence_export::Conversion& conversion, 
     MeasuredView view;
     if (!played || !sequence)
     {
-        view.status = "Couldn't measure the export because no sequence plays.";
+        view.status = kNoSequencePlays;
         return view;
     }
 

@@ -274,8 +274,9 @@ void DrawStripPan(ImDrawList* draw, const Strip& strip, float centre, float y)
     }
     else
     {
-        const ImVec2 label_size = CapsSize("Output");
-        DrawCaps(draw, ImVec2(centre - label_size.x * 0.5f, y + Px(10.0f)), theme::kTextMuted, "Output");
+        constexpr std::string_view kOutput = "Output";
+        const ImVec2 label_size = CapsSize(kOutput);
+        DrawCaps(draw, ImVec2(centre - label_size.x * 0.5f, y + Px(10.0f)), theme::kTextMuted, kOutput);
     }
 }
 

@@ -242,8 +242,8 @@ void App::TakeEngine(song::SequenceReader::Result& read)
     const format::File* document = Document();
     if (!engine_error_.empty() && engine && (!known || dropped) && document != nullptr)
     {
-        ShowMessage("Can't play the sound on " + TheEngine(*engine) + ". " + format::AsSentence(engine_error_) +
-                    " The sound " + (dropped ? "stays" : "plays") + " on " + TheEngine(document->engine) + ".");
+        ShowMessage(format::CantText("play the sound on " + TheEngine(*engine), engine_error_) + " The sound " +
+                    (dropped ? "stays" : "plays") + " on " + TheEngine(document->engine) + ".");
     }
 }
 

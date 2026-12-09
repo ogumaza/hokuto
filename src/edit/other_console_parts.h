@@ -36,6 +36,7 @@
 #include "ntdlib/sequence_export/convert.h"
 #include "ntdlib/sound_build.h"
 
+#include "edit/conversion_warnings.h"
 #include "edit/files.h"
 #include "edit/midi_songs.h"
 #include "edit/other_console.h"
@@ -318,6 +319,12 @@ std::string DbText(double db);
 // The warning about the settings of the new sound that only the model holds, when they stay behind.
 inline constexpr std::string_view kSettingsLeft =
     "The sound's 3D settings, single play, user parameters and remote filter are left out. ";
+
+// The kSettingsLeft warning when the archive can't give the settings, with `error` as the reason.
+std::string UnreadableSettingsWarning(const std::string& error);
+
+// The warning about bank `name`. The conversion leaves the bank out for `error`, and its slot stays empty.
+std::string EmptySlotWarning(const std::string& name, const std::string& error);
 
 // `song`'s file as a save and an open give it: the archive that its model lays out. The new sound, sound `added`, takes
 // the settings of `source`, the model of the source sound, that the archive's tables hold beyond the Sound sections'
@@ -681,7 +688,7 @@ MergedBank<Wave> MergedBankOf(Song& song, const sar::SoundArchive& archive, std:
             }
             catch (const std::exception& error)
             {
-                song.result.warnings.push_back("Bank " + name + " is left out. " + format::AsSentence(error.what()) +
+                song.result.warnings.push_back(kBankStart + name + kLeftOut + " " + format::AsSentence(error.what()) +
                                                " Its programs are silent.");
                 bank.reset();
             }

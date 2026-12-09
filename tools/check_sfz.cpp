@@ -225,7 +225,7 @@ void RenderSound(const Sound& info, const std::string& name, Tallies& tallies)
         const std::string message = error.what();
         std::printf("%s: %s: the render fails: %s\n", name.c_str(), info.name.c_str(), message.c_str());
         tallies.failed_renders++;
-        tallies.not_finite += message.find("aren't finite") != std::string::npos ? 1 : 0;
+        tallies.not_finite += message.find(hokuto::synth::kNotFiniteSamples) != std::string::npos ? 1 : 0;
         return;
     }
     const double took = xsflib::SecondsSince(render_start);

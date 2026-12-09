@@ -156,15 +156,16 @@ void TestLayout()
     XSFLIB_CHECK(sdat::DecodeStream(pcm8_stream, 0).size() == channels[0].size());
 
     // A stream has one or two channels of the same length, at a rate from 256 to 65,535 Hz.
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         const std::vector<std::vector<int16_t>> three(3, channels[0]);
-                         edit::EncodeDsStream(three, kRate, sdat::WaveEncoding::kPcm16, std::nullopt);
-                     }) == "A DS stream must have one or two channels.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { edit::EncodeDsStream(channels, 70000, sdat::WaveEncoding::kPcm16, std::nullopt); }) ==
-                 "The sample rate of a DS stream must be from 256 to 65,535 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&]
+                        {
+                            const std::vector<std::vector<int16_t>> three(3, channels[0]);
+                            edit::EncodeDsStream(three, kRate, sdat::WaveEncoding::kPcm16, std::nullopt);
+                        }),
+                    "A DS stream must have one or two channels.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { edit::EncodeDsStream(channels, 70000, sdat::WaveEncoding::kPcm16, std::nullopt); }),
+                    "The sample rate of a DS stream must be from 256 to 65,535 Hz.");
 }
 
 // A loop moves forward to a block's start, and the samples between repeat after the end.
@@ -191,9 +192,9 @@ void TestLoop()
     const std::vector<uint8_t> at_block = edit::EncodeDsStream(channels, kRate, sdat::WaveEncoding::kImaAdpcm, 1016);
     const sdat::Stream on_block = sdat::Stream::Parse(at_block);
     XSFLIB_CHECK(on_block.loop_start == 1016 && on_block.samples == 2000);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { edit::EncodeDsStream(channels, kRate, sdat::WaveEncoding::kPcm16, 2000); }) ==
-                 "The loop must start before the end of the stream.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { edit::EncodeDsStream(channels, kRate, sdat::WaveEncoding::kPcm16, 2000); }),
+                    "The loop must start before the end of the stream.");
 }
 
 // The properties' edits, and a new stream file in the place of the current one.
@@ -247,17 +248,17 @@ void TestEdits()
     edit::DsStreamValues off = values;
     off.loop = true;
     off.loop_start = 100;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, off); }) ==
-                 "The loop start of this stream must be a multiple of 1016 samples.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, off); }),
+                    "The loop start of this stream must be a multiple of 1016 samples.");
     off.loop_start = 1016 * 3;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, off); }) ==
-                 "The loop must start before the end of the stream.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, off); }),
+                    "The loop must start before the end of the stream.");
     edit::DsStreamValues fast = values;
     fast.rate = 65536;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, fast); }) ==
-                 "The sample rate of a DS stream must be from 256 to 65,535 Hz.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 1, values); }) ==
-                 "The archive has no stream 1.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 0, fast); }),
+                    "The sample rate of a DS stream must be from 256 to 65,535 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithDsStream(file, *archive, 1, values); }),
+                    "The archive has no stream 1.");
 
     // A stream file in the place of the stream, of another size.
     const std::vector<uint8_t> other = edit::EncodeDsStream(Stereo(500), 16000, sdat::WaveEncoding::kPcm8, 256);
@@ -329,15 +330,15 @@ void TestNewStream(bool names)
     XSFLIB_CHECK(std::ranges::equal(tables.File(tables.streams[0]->file_id & sdat::kFileIdBits), bytes));
     if (names)
     {
-        XSFLIB_CHECK(song::DsStreamName(*after, 1) == "STRM_TWO");
-        XSFLIB_CHECK(song::DsStreamName(*after, 0) == "STRM_ONE");
-        XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::AddDsStream(file, "STRM_ONE", other, settings); }) ==
-                     "The archive already has an item named STRM_ONE.");
+        SEQLIB_CHECK_EQ(song::DsStreamName(*after, 1), "STRM_TWO");
+        SEQLIB_CHECK_EQ(song::DsStreamName(*after, 0), "STRM_ONE");
+        SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::AddDsStream(file, "STRM_ONE", other, settings); }),
+                        "The archive already has an item named STRM_ONE.");
     }
     edit::DsStreamSettings no_player = settings;
     no_player.player = 3;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::AddDsStream(file, "STRM_TWO", other, no_player); }) ==
-                 "The archive has no stream player 3. A stream requires one.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::AddDsStream(file, "STRM_TWO", other, no_player); }),
+                    "The archive has no stream player 3. A stream requires one.");
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
                      [&] { edit::AddDsStream(file, "STRM_TWO", std::vector<uint8_t>(32, 0), settings); })
                      .starts_with("Can't read the file as an STRM stream"));

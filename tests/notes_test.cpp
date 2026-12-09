@@ -714,8 +714,8 @@ void TestMoveRandomSetting()
                  items[*moved.items[1] - 1].value.value == 12 * ntdlib::commands::kOne);
     SEQLIB_REQUIRE(limits.size() == 2);
     XSFLIB_CHECK(limits[0].shift == (ShiftRange{0, 48}) && !limits[1].shift);
-    XSFLIB_CHECK(MoveRefusal(file, 0, after) ==
-                 "An earlier command changes note wait during playback. Can't move this command.");
+    SEQLIB_CHECK_EQ(MoveRefusal(file, 0, after),
+                    "An earlier command changes note wait during playback. Can't move this command.");
 }
 
 // Only a setting moves in time: not a note wait, the timebase or a track's allocation. A setting that runs only if the

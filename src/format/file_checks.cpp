@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 
 #include "format/engines.h"
 #include "format/file_parts.h"
@@ -127,7 +128,7 @@ std::optional<std::string> EffectProblem(const Effect& effect)
     const std::size_t count = ParameterNamesOf(effect.kind).size();
     if (const std::size_t given = effect.parameters.size(); given != count)
     {
-        return "has " + std::to_string(given) + (given == 1 ? " parameter" : " parameters") + ", and its kind has " +
+        return "has " + xsflib::Counted(given, "parameter", "parameters") + ", and its kind has " +
                std::to_string(count);
     }
 
@@ -250,7 +251,7 @@ std::optional<std::string> GameSizesProblem(const NativeArchive& native)
 
     const auto counted = [](std::size_t count)
     {
-        return std::to_string(count) + (count == 1 ? " group" : " groups");
+        return xsflib::Counted(count, "group", "groups");
     };
     const std::string covered = "cover " + counted(native.game_sizes->groups.size());
     if (!native.tables)
@@ -312,7 +313,7 @@ std::optional<std::string> MixingRefused(Engine engine, Mixing mixing)
 {
     if (FactsOf(engine).strict_only && mixing == Mixing::kEnhanced)
     {
-        return "The Wii plays in strict mixing only.";
+        return kStrictMixingOnly;
     }
 
     return std::nullopt;

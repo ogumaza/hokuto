@@ -22,6 +22,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 
+#include "song/messages.h"
 #include "song/midi_export.h"
 #include "song/sequence.h"
 
@@ -500,7 +501,7 @@ std::shared_ptr<const DsArchive> DsAuditionArchive(const DsArchive& archive, uin
     const ntdlib::sdat::Archive& source = archive.archive;
     if (bank >= source.banks.size() || !source.banks[bank])
     {
-        throw std::runtime_error("The archive has no " + DsBankName(archive, bank) + ".");
+        throw std::runtime_error(NoItemRefusal(DsBankName(archive, bank)));
     }
 
     // The files: the sequence, the bank, then the wave archive of each slot that names one that the archive contains.
@@ -568,7 +569,7 @@ std::span<const uint8_t> WaveArchiveFile(const DsArchive& archive, uint32_t wave
 {
     if (wave_archive >= archive.archive.wave_archives.size() || !archive.archive.wave_archives[wave_archive])
     {
-        throw std::runtime_error("The archive has no " + DsWaveArchiveName(archive, wave_archive) + ".");
+        throw std::runtime_error(NoItemRefusal(DsWaveArchiveName(archive, wave_archive)));
     }
 
     return archive.archive.File(archive.archive.wave_archives[wave_archive]->file_id & ntdlib::sdat::kFileIdBits);
@@ -591,7 +592,7 @@ std::span<const uint8_t> StreamFile(const DsArchive& archive, uint32_t stream)
 {
     if (stream >= archive.archive.streams.size() || !archive.archive.streams[stream])
     {
-        throw std::runtime_error("The archive has no " + DsStreamName(archive, stream) + ".");
+        throw std::runtime_error(NoItemRefusal(DsStreamName(archive, stream)));
     }
 
     return archive.archive.File(archive.archive.streams[stream]->file_id & ntdlib::sdat::kFileIdBits);
@@ -797,7 +798,7 @@ std::vector<uint8_t> DsItemBytes(const DsArchive& archive, const Item& item)
         case ItemKind::kBank:
             if (item.index >= archive.archive.banks.size() || !archive.archive.banks[item.index])
             {
-                throw std::runtime_error("The archive has no " + name + ".");
+                throw std::runtime_error(NoItemRefusal(name));
             }
 
             file = archive.archive.File(archive.archive.banks[item.index]->file_id);
@@ -836,7 +837,7 @@ ntdlib::sequence_export::BankConversion ConvertDsBank(const DsArchive& archive, 
 {
     if (bank >= archive.archive.banks.size() || !archive.archive.banks[bank])
     {
-        throw std::runtime_error("The archive has no " + DsBankName(archive, bank) + ".");
+        throw std::runtime_error(NoItemRefusal(DsBankName(archive, bank)));
     }
     if (programs.empty())
     {

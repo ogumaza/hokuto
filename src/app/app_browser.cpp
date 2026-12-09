@@ -467,7 +467,7 @@ void App::BuildArchive(const std::shared_ptr<const format::File>& version)
     }
     catch (const std::exception& error)
     {
-        ShowMessage(std::string("Can't build the archive for this version. ") + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("build the archive for this version", error.what()));
     }
 }
 

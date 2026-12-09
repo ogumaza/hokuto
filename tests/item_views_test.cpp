@@ -338,8 +338,8 @@ void TestAddedInstrument()
     SEQLIB_REQUIRE(added.bank.instruments.size() == 4 && added.bank.instruments[3].has_value());
     XSFLIB_CHECK(added.program == 3 && added.bank.instruments[3]->key_regions.empty() &&
                  added.bank.waves == bank.waves);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::app::WithAddedInstrument(full, 0, false); }) ==
-                 "The bank has no free program after the selected one.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::app::WithAddedInstrument(full, 0, false); }),
+                    "The bank has no free program after the selected one.");
 }
 
 // Waves dropped on the list of programs, on a map without an instrument, on a region and on free keys.
@@ -360,7 +360,7 @@ void TestDroppedWaves()
     const DroppedWaves keys = hokuto::app::WithDroppedWaves(bank, {.program = 2, .key = 40}, {kFirst, kSecond});
 
     // On the list, each wave makes an instrument at the next free program, over every key and velocity.
-    XSFLIB_CHECK(listed.name == "Add Instruments");
+    SEQLIB_CHECK_EQ(listed.name, "Add Instruments");
     SEQLIB_REQUIRE(listed.bank.instruments.size() == 4 && listed.bank.instruments[1] && listed.bank.instruments[3]);
     XSFLIB_CHECK(listed.programs == std::vector<uint32_t>({1, 3}) && listed.region == std::pair(0, 0));
     XSFLIB_CHECK(hokuto::edit::RegionsOf(*listed.bank.instruments[1]).size() == 1 &&
@@ -397,11 +397,11 @@ void TestDroppedWaves()
     XSFLIB_CHECK(keys.programs == std::vector<uint32_t>({2}) && keys.region == std::pair(40, 0));
 
     // The Undo History names the programs that a drop changes.
-    XSFLIB_CHECK(hokuto::app::ProgramsText({9}) == "program 9");
-    XSFLIB_CHECK(hokuto::app::ProgramsText({1, 3}) == "programs 1 and 3");
-    XSFLIB_CHECK(hokuto::app::ProgramsText({14, 15}) == "programs 14 and 15");
-    XSFLIB_CHECK(hokuto::app::ProgramsText({14, 15, 16}) == "programs 14 to 16");
-    XSFLIB_CHECK(hokuto::app::ProgramsText({1, 3, 5}) == "programs 1, 3 and 5");
+    SEQLIB_CHECK_EQ(hokuto::app::ProgramsText({9}), "program 9");
+    SEQLIB_CHECK_EQ(hokuto::app::ProgramsText({1, 3}), "programs 1 and 3");
+    SEQLIB_CHECK_EQ(hokuto::app::ProgramsText({14, 15}), "programs 14 and 15");
+    SEQLIB_CHECK_EQ(hokuto::app::ProgramsText({14, 15, 16}), "programs 14 to 16");
+    SEQLIB_CHECK_EQ(hokuto::app::ProgramsText({1, 3, 5}), "programs 1, 3 and 5");
 
     // Keys that a region covers, keys past 127, and programs past the highest refuse the drop.
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
@@ -409,11 +409,11 @@ void TestDroppedWaves()
                  "Key " + hokuto::app::KeyName(60) +
                      " already has a region. To change the wave of a region, drop a single wave on it. Otherwise, "
                      "drop the waves on free keys.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::app::WithDroppedWaves(low, {.program = 4, .key = 127}, {kFirst, kSecond}); }) ==
-                 "The waves run past key 127. Drop them on a lower key.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::app::WithDroppedWaves(full, {}, {kFirst}); }) ==
-                 "The bank has no free program for another instrument.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { hokuto::app::WithDroppedWaves(low, {.program = 4, .key = 127}, {kFirst, kSecond}); }),
+                    "The waves run past key 127. Drop them on a lower key.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::app::WithDroppedWaves(full, {}, {kFirst}); }),
+                    "The bank has no free program for another instrument.");
 }
 
 // The least and the most sample of each run of a channel.
@@ -617,8 +617,8 @@ void TestWaveView(sar::Flavor flavor)
     XSFLIB_CHECK(ramp.samples[0][99] == 9900);
 
     // What else plays each wave, and the sizes.
-    XSFLIB_CHECK(sine.reach == "Edits affect 1 bank (BANK_TEST).");
-    XSFLIB_CHECK(ramp.reach == "Edits affect 1 bank (BANK_TEST) and 1 wave sound (WSD_TEST).");
+    SEQLIB_CHECK_EQ(sine.reach, "Edits affect 1 bank (BANK_TEST).");
+    SEQLIB_CHECK_EQ(ramp.reach, "Edits affect 1 bank (BANK_TEST) and 1 wave sound (WSD_TEST).");
     const std::string archive_size = Grouped(archive->FileData(kWavesFile).size());
     XSFLIB_CHECK(sine.sizes.size() == 2 && sine.sizes[0].starts_with("Wave: ") &&
                  sine.sizes[1] == "Wave archive file: " + archive_size + " bytes");
@@ -649,11 +649,12 @@ void TestStreamView(sar::Flavor flavor)
     XSFLIB_CHECK(mono.tracks == std::vector<std::string>({"Track 1: channel 1, volume 100, pan 64 left",
                                                           "Track 2: channel 2, volume 100, pan 63 right (off at "
                                                           "start)"}));
-    XSFLIB_CHECK(stereo.reach == "Edits also affect 1 other stream sound: STRM_SONG_MONO.");
+    SEQLIB_CHECK_EQ(stereo.reach, "Edits also affect 1 other stream sound: STRM_SONG_MONO.");
     XSFLIB_CHECK(stereo.sizes == std::vector<std::string>({"Stream file: " + Grouped(stream.size()) + " bytes"}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::app::MakeStreamView(file, *archive, kMissingSound); }) ==
-                 "The stream for STRM_GONE is missing: STRM_GONE.bfstm wasn't next to the archive at import. Put the "
-                 "file next to the archive and import the archive again.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::app::MakeStreamView(file, *archive, kMissingSound); }),
+        "The stream for STRM_GONE is missing: STRM_GONE.bfstm wasn't next to the archive at import. Put the "
+        "file next to the archive and import the archive again.");
 }
 
 // The views of the Wii's bank, waves and wave sounds. The Wii reads no interpolation. A build before March 2008 reads
@@ -718,8 +719,8 @@ void TestWiiViews()
     XSFLIB_CHECK(sine.held == kSineLength && sine.encodings.size() == 3);
     XSFLIB_CHECK(ramp.values == WaveValues({sar::WaveEncoding::kPcm16, 32000, true, 10, kRampLength}));
     XSFLIB_CHECK(ramp.samples == std::vector<std::vector<int16_t>>({RampSamples()}));
-    XSFLIB_CHECK(sine.reach == "Edits affect 1 bank (BANK_TEST).");
-    XSFLIB_CHECK(sound_sine.reach == "Edits affect 1 wave sound (WSD_SINE).");
+    SEQLIB_CHECK_EQ(sine.reach, "Edits affect 1 bank (BANK_TEST).");
+    SEQLIB_CHECK_EQ(sound_sine.reach, "Edits affect 1 wave sound (WSD_SINE).");
     SEQLIB_REQUIRE(bank.sizes.size() > 1);
     XSFLIB_CHECK(ramp.sizes.size() == 3 && ramp.sizes[0] == "Wave samples: 200 bytes" &&
                  ramp.sizes[1] == bank.sizes[0] && ramp.sizes[2] == bank.sizes[1]);
@@ -790,9 +791,10 @@ void TestWiiAddedInstrument()
 
     XSFLIB_CHECK(empty_view.engine == hokuto::format::Engine::kWii && empty_view.model.instruments.empty() &&
                  empty_view.model.waves.empty());
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::app::WithAddedInstrument(empty_view.model, 0, true); }) ==
-                 "This bank has no waves, and a Wii bank can't keep an instrument without one. Drag WAV files or waves "
-                 "from the browser onto the list.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::app::WithAddedInstrument(empty_view.model, 0, true); }),
+        "This bank has no waves, and a Wii bank can't keep an instrument without one. Drag WAV files or waves "
+        "from the browser onto the list.");
 }
 
 // The properties of a Wii stream: its values, its samples, the tracks that each sound plays and the other stream sounds
@@ -828,9 +830,9 @@ void TestWiiStreamView()
     XSFLIB_CHECK(hokuto::app::MakeStreamView(file, *archive, 1).tracks ==
                  std::vector<std::string>({"Track 1: channels 1 and 2, volume 100, pan centre",
                                            "Track 2: channel 2, volume 90, pan 64 left"}));
-    XSFLIB_CHECK(hokuto::app::MakeStreamView(file, *archive, 2).tracks.back() ==
-                 "No track plays. The sound entry refers to a track or channel that the stream doesn't have.");
-    XSFLIB_CHECK(song.reach == "Edits also affect 2 other stream sounds: STRM_BOTH and STRM_THIRD.");
+    SEQLIB_CHECK_EQ(hokuto::app::MakeStreamView(file, *archive, 2).tracks.back(),
+                    "No track plays. The sound entry refers to a track or channel that the stream doesn't have.");
+    SEQLIB_CHECK_EQ(song.reach, "Edits also affect 2 other stream sounds: STRM_BOTH and STRM_THIRD.");
     XSFLIB_CHECK(song.sizes == std::vector<std::string>({"Stream file: " + Grouped(bytes.size()) + " bytes"}));
     XSFLIB_CHECK(hokuto::app::MakeStreamView(old_build, *archive, 0).tracks ==
                  std::vector<std::string>({"This build of NW4R SND plays only channels 1 and 2, at full volume and "

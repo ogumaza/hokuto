@@ -20,6 +20,7 @@
 #include "ntdlib/sar/layout.h"
 
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 #include "edit/mp2k.h"
 #include "edit/timelines.h"
 #include "song/driver.h"
@@ -33,6 +34,11 @@ using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::Label;
 using ntdlib::commands::Sequence;
+
+// The texts that more than one place of this file writes.
+constexpr char kNoReturn[] = "The subroutine runs to the end of the sequence with no return.";
+constexpr char kWholeLoops[] =
+    "A subroutine must contain both the start and the end of each loop, and neither can depend on a comparison.";
 
 // The commands of sequence `sequence` of `file` for an edit of its labels or subroutines. Throws with a message for the
 // user for a timeline.
@@ -78,7 +84,7 @@ uint32_t ItemOrEnd(const Sequence& commands, const song::Console& console, uint3
     const std::optional<uint32_t> item = ItemAtOffset(offsets, offset);
     if (!item)
     {
-        throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+        throw std::invalid_argument(kCommandNotInList);
     }
 
     return *item;
@@ -290,7 +296,7 @@ uint32_t StraightReturn(const Sequence& commands, uint32_t first)
         }
     }
 
-    throw std::invalid_argument("The subroutine runs to the end of the sequence with no return.");
+    throw std::invalid_argument(kNoReturn);
 }
 
 // The last item of the subroutine at item `first` of `commands`: the subroutine reaches each item from `first` to it,
@@ -306,7 +312,7 @@ uint32_t LastOfSubroutine(const Sequence& commands, uint32_t first)
         next.pop_back();
         if (item >= commands.items.size())
         {
-            throw std::invalid_argument("The subroutine runs to the end of the sequence with no return.");
+            throw std::invalid_argument(kNoReturn);
         }
         if (reached[item])
         {
@@ -352,12 +358,11 @@ std::optional<std::string> SubroutinesRefused(const song::Console& console)
 {
     if (console.driver != nullptr)
     {
-        return "Hokuto doesn't support editing calls or subroutines in songs of " +
-               std::string(console.driver->Title()) + ".";
+        return kNoSubroutineEdits + std::string(console.driver->Title()) + ".";
     }
     if (console.engine == format::Engine::kDse)
     {
-        return "DSE tracks have no calls or subroutines.";
+        return kDseNoSubroutines;
     }
 
     return std::nullopt;
@@ -529,9 +534,7 @@ void CheckSelection(const format::File& file, uint32_t sequence, const Sequence&
         case Kind::kLoopEnd:
             if (command.conditional || (command.kind == Kind::kLoopEnd && loops == 0))
             {
-                throw std::invalid_argument(
-                    "A subroutine must contain both the start and the end of each loop, and "
-                    "neither can depend on a comparison.");
+                throw std::invalid_argument(kWholeLoops);
             }
 
             loops += command.kind == Kind::kLoopStart ? 1 : -1;
@@ -552,9 +555,7 @@ void CheckSelection(const format::File& file, uint32_t sequence, const Sequence&
     }
     if (loops != 0)
     {
-        throw std::invalid_argument(
-            "A subroutine must contain both the start and the end of each loop, and neither "
-            "can depend on a comparison.");
+        throw std::invalid_argument(kWholeLoops);
     }
     if (last > first && EnteredBetween(file, sequence, first + 1, last))
     {
@@ -604,7 +605,7 @@ Edited ToSubroutine(const format::File& file, uint32_t sequence, std::span<const
         const std::optional<uint32_t> item = ItemAtOffset(offsets, offset);
         if (!item)
         {
-            throw std::invalid_argument("The command isn't at the position that the List Editor shows.");
+            throw std::invalid_argument(kCommandNotInList);
         }
 
         chosen.push_back(*item);

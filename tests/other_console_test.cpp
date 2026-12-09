@@ -1047,8 +1047,8 @@ void TestItemFiles()
     XSFLIB_CHECK(cramped.warnings[0].starts_with("The waves use ") &&
                  cramped.warnings[0].ends_with(" of waves and can't play them."));
     XSFLIB_CHECK(!hokuto::edit::WiiWaveRoomWarning(bank.waves.size(), bank.waves.size()));
-    XSFLIB_CHECK(*hokuto::edit::WiiWaveRoomWarning(67'619'296) ==
-                 "The waves use 64.5 MB. Hokuto's Wii model has room for 64.0 MB of waves and can't play them.");
+    SEQLIB_CHECK_EQ(*hokuto::edit::WiiWaveRoomWarning(67'619'296),
+                    "The waves use 64.5 MB. Hokuto's Wii model has room for 64.0 MB of waves and can't play them.");
     const ntdlib::rsar::WaveArchiveFile rwar = ntdlib::rsar::WaveArchiveFile::Read(bank.waves);
     const ntdlib::rsar::WaveArchiveFile whole =
         ntdlib::rsar::WaveArchiveFile::Read(song::WiiWaveFileOf(*archive, {song::ItemKind::kWaveArchive, 0, 0}));
@@ -1072,7 +1072,7 @@ void TestRefusals(sar::Flavor flavor)
     {
         return ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForOtherConsole(file, sound, to); });
     };
-    XSFLIB_CHECK(refusal(2, song::OtherConsole(flavor)) == "Only a sequence sound can be sent to another console.");
+    SEQLIB_CHECK_EQ(refusal(2, song::OtherConsole(flavor)), "Only a sequence sound can be sent to another console.");
     XSFLIB_CHECK(refusal(kSong, flavor) == "The sound already plays on the " + song::ConsoleName(flavor) + ".");
 }
 
@@ -1095,7 +1095,7 @@ void TestEngines(sar::Flavor flavor)
     {
         return ErrorOf<std::invalid_argument>([&] { hokuto::edit::ForEngine(file, kSong, engine); });
     };
-    XSFLIB_CHECK(refusal(file.engine) == "The sound already uses this engine.");
+    SEQLIB_CHECK_EQ(refusal(file.engine), "The sound already uses this engine.");
 }
 
 // Each kind of effect has a name that no other kind has: the name of its library and its class. The mixer and the

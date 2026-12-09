@@ -139,6 +139,17 @@ SoundChange ChangeOf(SoundValue value, uint32_t to)
     return change;
 }
 
+// The message of the error that a move of song 0 of `rom` to music player `player` throws.
+std::string PlayerChangeError(const File& file, const hokuto::song::GbaRom& rom, uint32_t player)
+{
+    return ErrorOf<std::invalid_argument>(
+        [&]
+        {
+            ChangeGbaSong(file, rom, 0,
+                          ChangeOf(SoundValue::kPlayer, ntdlib::sar::ItemId(ntdlib::sar::kPlayerItem, player)));
+        });
+}
+
 // The table values of a GBA song: its name, player and priority, the player of a later song, a refusal for a song past
 // the table, the players' names and the values that the GBA keeps fixed.
 void TestValues()
@@ -203,18 +214,13 @@ void TestEdits()
     const File level = ChangeGbaSong(file, *rom, 0, ChangeOf(SoundValue::kReverb, 100));
     XSFLIB_CHECK(Played(hokuto::format::ExportArchive(level), 0) == Played(cart.bytes, 0));
 
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { ChangeGbaSong(file, *rom, 0, ChangeOf(SoundValue::kReverb, 256)); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { ChangeGbaSong(file, *rom, 0, ChangeOf(SoundValue::kReverb, 256)); }),
         "The reverb of a GBA song must be from 0 to 255.");
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { ChangeGbaSong(file, *rom, 0, ChangeOf(SoundValue::kVolume, 100)); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { ChangeGbaSong(file, *rom, 0, ChangeOf(SoundValue::kVolume, 100)); }),
         "GBA songs have no volume setting.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         ChangeGbaSong(file, *rom, 0,
-                                       ChangeOf(SoundValue::kPlayer, ntdlib::sar::ItemId(ntdlib::sar::kPlayerItem, 2)));
-                     }) == "The driver has no such music player.");
+    SEQLIB_CHECK_EQ(PlayerChangeError(file, *rom, 2), "The driver has no such music player.");
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { ChangeGbaSong(file, *rom, 3, ChangeOf(SoundValue::kReverb, 1)); })
                      .find("song 3") != std::string::npos);
 }
@@ -229,13 +235,8 @@ void TestPlayerWithoutTracks()
     const File file = hokuto::format::ImportGbaRom(cart.bytes);
     const std::shared_ptr<const hokuto::song::GbaRom> rom = hokuto::song::LoadGbaRom(cart.bytes);
     SEQLIB_REQUIRE(rom->info.players.size() == 4 && rom->info.players[2].track_count == 0);
-    XSFLIB_CHECK(hokuto::edit::GbaPlayerNames(*rom)[2] == "2 (0 tracks)");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         ChangeGbaSong(file, *rom, 0,
-                                       ChangeOf(SoundValue::kPlayer, ntdlib::sar::ItemId(ntdlib::sar::kPlayerItem, 2)));
-                     }) == "Music player 2 has no tracks.");
+    SEQLIB_CHECK_EQ(hokuto::edit::GbaPlayerNames(*rom)[2], "2 (0 tracks)");
+    SEQLIB_CHECK_EQ(PlayerChangeError(file, *rom, 2), "Music player 2 has no tracks.");
 }
 
 // A song that outgrows its place moves its header with it, with the new values.

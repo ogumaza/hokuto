@@ -218,10 +218,9 @@ void CheckLongerCopy(const std::filesystem::path& path, const GroupFilesBeside& 
         replaced = sar::ReplaceFile(flavor, beside.cut.sequences, beside.cut.pieces, beside.cut.fields,
                                     beside.cut.group_files, member.file, longer);
     }
-    catch (const std::invalid_argument& error)
+    catch (const sar::RefusedFile& error)
     {
-        if (!beside.sequence_files.contains(member.file) ||
-            !std::string_view(error.what()).ends_with("isn't a piece of its own"))
+        if (!beside.sequence_files.contains(member.file) || error.Kind() != sar::FileRefusal::kNotAPiece)
         {
             throw;
         }

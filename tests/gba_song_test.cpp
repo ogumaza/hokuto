@@ -161,11 +161,11 @@ void TestGbaExport()
     std::sort(keys.begin(), keys.end());
     SEQLIB_CHECK((keys == std::vector<int>{48, 60, 64, 67}));
     const std::vector<uint8_t> titled = WithMidiTags(conversion.midi, {"Theme", ""});
-    SEQLIB_CHECK(seqlib::midi::TrackNames(seqlib::midi::Read(titled))[0] == "Theme");
+    SEQLIB_CHECK_EQ(seqlib::midi::TrackNames(seqlib::midi::Read(titled))[0], "Theme");
     SEQLIB_CHECK(seqlib::midi::Problems(titled).empty());
 
     const std::string refusal = ErrorOf<std::runtime_error>([&] { ConvertToMidi(*rom, 1, "Hokuto"); });
-    SEQLIB_CHECK(refusal == "Can't convert Song 01. Its header can't be read.");
+    SEQLIB_CHECK_EQ(refusal, "Can't convert Song 01. Its header can't be read.");
 }
 
 // The refusals of the songs of QuietGbaCart. Song 0 is silent on the GBA, and enhanced mixing plays it very quietly.
@@ -206,7 +206,7 @@ void TestGbaQuietSongRefusal()
     const std::pair<std::string, std::string> silent = refusal(1, Mixing::kEnhanced);
 
     SEQLIB_CHECK(quiet.first == QuietRefusal("Song 00"));
-    SEQLIB_CHECK(quiet.second == "silent on the GBA, very quiet in enhanced mixing");
+    SEQLIB_CHECK_EQ(quiet.second, "silent on the GBA, very quiet in enhanced mixing");
     SEQLIB_CHECK(strict.first == SilentRefusal("Song 00") && strict.second == "silent");
     SEQLIB_CHECK(silent.first == SilentRefusal("Song 01") && silent.second == "silent");
 }
@@ -298,7 +298,7 @@ void TestGbaVoiceGroups()
     SEQLIB_REQUIRE(refused && made.group_a < made.group_b);
     SEQLIB_CHECK((hokuto::song::GbaVoiceGroups(*made.rom) ==
                   std::vector<GbaVoiceGroup>{{made.group_a, {0, 1, 3}, {0, 2, 4}}, {made.group_b, {1, 4}, {1, 3}}}));
-    SEQLIB_CHECK(hokuto::song::GbaVoiceGroupName(0x081A2B3C) == "Voice group 0x081A2B3C");
+    SEQLIB_CHECK_EQ(hokuto::song::GbaVoiceGroupName(0x081A2B3C), "Voice group 0x081A2B3C");
     SEQLIB_CHECK(ReadSequence(*made.rom, 0).tracks.at(0).bank == hokuto::song::GbaVoiceGroupName(made.group_a));
 }
 
@@ -665,7 +665,7 @@ void TestGbaPlays()
     SEQLIB_REQUIRE(sequence->tracks.size() == 2 && sequence->tracks[0].notes.size() == 3);
     SEQLIB_CHECK(sequence->tracks[0].notes[2].start == 48 && sequence->tracks[0].notes[2].key == 67);
     SEQLIB_CHECK(sequence->tracks[1].notes.size() == 1 && sequence->tracks[1].notes[0].length == 96);
-    SEQLIB_CHECK(sequence->name == "Song 00");
+    SEQLIB_CHECK_EQ(sequence->name, "Song 00");
     SEQLIB_CHECK_EQ(model->SampleRate(), hokuto::song::GbaRate(*rom));
     SEQLIB_CHECK_EQ(model->FrameSamples(), static_cast<std::size_t>(model->SampleRate() / 64));
     SEQLIB_REQUIRE(played.size() > 90 * frame && played.size() < expected.size());

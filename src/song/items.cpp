@@ -29,6 +29,7 @@
 
 #include "song/archive.h"
 #include "song/items_parts.h"
+#include "song/messages.h"
 #include "song/streams.h"
 
 namespace hokuto::song
@@ -84,7 +85,7 @@ WaveSoundSet SetOf(const sar::SoundArchive& archive, const Item& item)
         }
     }
 
-    throw std::logic_error("WaveSoundSets lists the file of every wave sound");
+    throw std::logic_error(kWaveSoundSetsComplete);
 }
 
 // The waves of wave archive `wave_archive`. Throws std::runtime_error when the archive lacks the wave archive or its
@@ -271,7 +272,7 @@ std::span<const uint8_t> ItemFile(const sar::SoundArchive& archive, const Item& 
     case ItemKind::kBank:
         if (item.index >= archive.Banks().size())
         {
-            throw std::runtime_error("The archive has no bank " + std::to_string(item.index) + ".");
+            throw std::runtime_error(NoArchiveBank(item.index));
         }
 
         file_id = archive.Banks()[item.index].file_id;
@@ -292,7 +293,7 @@ std::span<const uint8_t> ItemFile(const sar::SoundArchive& archive, const Item& 
         return WaveFileOf(archive, item.index, item.wave);
 
     case ItemKind::kStream:
-        throw std::runtime_error("The stream of " + SoundOf(archive, item).name + " is stored outside the archive.");
+        throw std::runtime_error(StreamOutside(SoundOf(archive, item).name));
     }
 
     // A file in a group that the game keeps outside the archive is there only once the group file has been added.
@@ -303,7 +304,7 @@ std::span<const uint8_t> ItemFile(const sar::SoundArchive& archive, const Item& 
         const auto found = missing.find(file_id);
         throw std::runtime_error(found != missing.end()         ? MissingGroupNote(name, found->second)
                                  : archive.FileMissing(file_id) ? CutShortNote(name)
-                                                                : "The archive has no file for " + name + ".");
+                                                                : NoFileFor(name));
     }
 
     return file;
@@ -503,7 +504,7 @@ std::string MissingBanksNote(const sar::SoundArchive& archive, uint32_t sound)
 
 std::string WriteFailure(const std::string& name)
 {
-    return "Can't write " + name + ". The disk may be full, or the file or folder may be read-only.";
+    return "Can't write " + name + kDiskFullOrReadOnly;
 }
 
 std::string FolderFailure(const std::string& name, const std::error_code& error)
@@ -631,8 +632,7 @@ std::size_t WaveChannels(const sar::SoundArchive& archive, uint32_t wave_archive
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read wave " + std::to_string(wave) + " of " +
-                                 archive.WaveArchives()[wave_archive].name + ". " + error.what());
+        throw std::runtime_error(UnreadableWave(wave, archive.WaveArchives()[wave_archive].name, error.what()));
     }
 }
 
@@ -648,13 +648,12 @@ WaveSoundNote WaveSoundNoteOf(const sar::SoundArchive& archive, uint32_t sound)
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error("Can't read the wave sound file of " + info.name + ". " + error.what());
+        throw std::runtime_error(UnreadableWaveSoundFile(info.name, error.what()));
     }
 
     if (info.wave_sound_index >= parsed.sounds.size())
     {
-        throw std::runtime_error("The wave sound file of " + info.name + " has no wave sound " +
-                                 std::to_string(info.wave_sound_index) + ".");
+        throw std::runtime_error(NoWaveSound(info.name, info.wave_sound_index));
     }
 
     // The consoles play note 0 of the sound, and read none of the note events of its tracks (ntdlib's WaveSoundPlayer).
@@ -676,7 +675,7 @@ WaveSoundNote WaveSoundNoteOf(const sar::SoundArchive& archive, uint32_t sound)
     const sar::VelocityRegion& region = wave_sound.notes.front();
     if (region.wave_id_index >= parsed.waves.size())
     {
-        throw std::runtime_error("The wave sound file of " + info.name + " is missing the wave that the sound uses.");
+        throw std::runtime_error(MissingSoundWave(info.name));
     }
 
     const sar::WaveId& wave = parsed.waves[region.wave_id_index];

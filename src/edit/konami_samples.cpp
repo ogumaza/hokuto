@@ -27,6 +27,7 @@
 
 #include "edit/files.h"
 #include "edit/gba_voices.h"
+#include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
 #include "format/file.h"
@@ -125,13 +126,13 @@ uint64_t OffsetOf(uint32_t address)
 
 // `file` with `bytes` in the free space at the ROM's end (format::NativeDriver::free_start), on a multiple of 4 bytes,
 // and the free space after them, with the bytes' address. The last run grows, in the driver's padding, up to them.
-// Throws std::invalid_argument with a message for the user for a ROM without room in its 32 MiB.
+// Throws NoRoomForBytes with a message for the user for a ROM without room in its 32 MiB.
 PlacedGbaBytes WithNewBytes(const format::File& file, std::span<const uint8_t> bytes)
 {
     const std::vector<ntdlib::sar::Piece>& pieces = *file.native->pieces;
     if (pieces.empty() || !std::holds_alternative<std::vector<uint8_t>>(pieces.back()))
     {
-        throw std::invalid_argument("The ROM ends inside a song. There's no room for new bytes.");
+        throw NoRoomForBytes(kRomEndsInSong);
     }
 
     const format::NativeDriver& driver = *file.native->driver;
@@ -139,8 +140,8 @@ PlacedGbaBytes WithNewBytes(const format::File& file, std::span<const uint8_t> b
     const uint64_t end = start + bytes.size();
     if (end > konami::kLargestRom)
     {
-        throw std::invalid_argument("No room for " + std::to_string(bytes.size()) +
-                                    " more bytes. The ROM can't exceed 32 MiB.");
+        throw NoRoomForBytes("No room for " + std::to_string(bytes.size()) +
+                             " more bytes. The ROM can't exceed 32 MiB.");
     }
 
     const std::vector<uint64_t> starts = format::NativePieceStarts(file);
@@ -324,7 +325,7 @@ format::File WithKonamiSample(const format::File& file, const song::KonamiRom& r
 
     if (incoming.loop_start && *incoming.loop_start >= length)
     {
-        throw std::invalid_argument("The loop must start before the end of the sample.");
+        throw std::invalid_argument(kLoopBeforeSampleEnd);
     }
     if (length > 0x1000000)
     {

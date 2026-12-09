@@ -46,8 +46,11 @@ inline constexpr int kDefaultRate = 48'000;
 // The name of a new file before its first save.
 inline constexpr char kUntitled[] = "Untitled";
 
-// The tracks' colours in Preferences and in the settings' file, in the order of TrackColours (app_work.h).
+// The names of the tracks' colours in Preferences, in the order of TrackColours (app_work.h).
 inline constexpr std::array<const char*, 3> kTrackColourNames = {"Rainbow", "Standard", "Custom"};
+
+// The values of the tracks' colours in the settings' file, in the same order. They stay when the names change.
+inline constexpr std::array<const char*, 3> kTrackColourKeys = {"Rainbow", "Standard", "Custom"};
 
 // The browser's groups, in order. Sounds holds the archive's stream sounds and wave sounds. Sequences holds its
 // sequence sounds. Waves holds its wave archives. Wave Sound Files holds its wave sound files, each with its wave

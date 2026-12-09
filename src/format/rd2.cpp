@@ -19,6 +19,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -38,7 +39,6 @@ public:
         static const DriverFacts facts{
             .engine = Engine::kRd2,
             .title = FactsOf(Engine::kRd2).title,
-            .engine_name = "Nintendo R&D2's",
             .most_revision = static_cast<uint8_t>(agblib::rd2::Revision::kSuperMarioAdvance3),
             .two_byte_fields = false,
             .key_holds_byte = false,
@@ -62,9 +62,7 @@ public:
         std::string error;
         if (!agblib::rd2::DetectDriver(read, {}, info, error))
         {
-            throw xsflib::FormatError(error.empty()
-                                          ? "the ROM shows no sign of Nintendo R&D2's driver"
-                                          : "Hokuto can't read the tables of Nintendo R&D2's driver: " + error);
+            throw xsflib::FormatError(DetectionFailure(Engine::kRd2, error));
         }
 
         agblib::rd2::Layout layout = agblib::rd2::Cut(read, info);

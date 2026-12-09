@@ -76,7 +76,7 @@
 // (CheckCopies). The tool removes the copies and reads the sound again: every track has to start the same notes. It
 // prints the counts in the summary, with the copies' notes that the DS finds no channel for. A copy's note may take the
 // channel of another track's release. The tool renders the sound with the copies muted and without them, and no window
-// of 50 ms may lie more than 1 dB lower with the copies muted.
+// of 50 ms may lie more than 1 dB from the render without them, either way.
 //
 // A GBA ROM can hold MusicPlayer2000 beside another driver, such as A Link to the Past & Four Swords (AZLE) beside
 // Nintendo R&D2's driver. The tool then checks the other driver's songs. `--driver <engine>` picks the driver by its
@@ -88,93 +88,109 @@
 
 #include "check_other_console.h"
 
+#include "edit/conversion_warnings.h"
+#include "edit/midi_events.h"
+#include "format/file.h"
+#include "song/biquads.h"
+
 namespace hokuto::tools::other_console
 {
 
 namespace
 {
 
-// The kinds of warning that the tool counts, by the start of their text.
+// The kinds of warning that the tool counts: a warning of a kind starts with `start` and contains `within`. Both come
+// from the words that the program's warnings contain (edit/conversion_warnings.h).
 struct WarningKind
 {
     const char* name;
-    const char* start;
-    const char* within;
+    std::string start;
+    std::string within;
 };
 
-constexpr std::array<WarningKind, 57> kWarningKinds = {{
-    {"times of settings left behind on the DS", "The DS applies settings at once", ""},
-    {"values past what the DS's commands hold", "", "out of range for the DS"},
-    {"timebases that change", "The sequence changes its ticks per quarter note", ""},
-    {"tempos from variables at another timebase", "", "The DS uses 48 ticks per quarter note, but the song uses"},
-    {"track variables that moved", "The DS has no track variables.", ""},
-    {"calls and loops too deep for the DS", "The calls and counted loops of the sequence nest", ""},
-    {"banks with their waves as one channel", "DS waves are mono.", ""},
-    {"regions of velocities left out", "DS regions have no velocity ranges.", ""},
-    {"regions with holds", "", "DS regions have no hold"},
-    {"regions in key groups", "", "DS regions have no key groups"},
-    {"waves that lose their loops", "", "65,535-word limit of a DS wave"},
-    {"regions at a rate past a DS wave's", "", "above the DS maximum"},
-    {"waves that go in at the DS's mix rate", "The DS mixes at ", ""},
-    {"waves at lower rates", "The waves don't fit in Hokuto's DS model", ""},
-    {"more notes at once than the DS plays", "The sound has up to ", "The DS has 16 channels"},
-    {"tracks on two DS channels", "", " on two channels, through a copy track"},
-    {"loud tracks left on one DS channel", "", " has no track left for "},
-    {"banks left behind", "Bank ", " is left out"},
-    {"banks with only the instruments that the sound selects", "The banks keep only", ""},
-    {"banks of an older version", "Bank ", "is written as version"},
-    {"wave archives of an older version", "Wave archive ", "is written as version"},
-    {"waves without their loops' original starts", "The waves of ", ""},
-    {"8-bit waves in 16-bit PCM", "", "converted to 16-bit PCM"},
-    {"sequence files of an older version", "The sequence file is written as version", ""},
-    {"sequence files with other sounds' commands", "The sequence file also contains the commands", ""},
-    {"sequence files whose commands keep their places", "The commands in the sequence file must stay", ""},
-    {"commands left out", "The new file leaves out ", ""},
-    {"commands in their places that the 3DS skips", "", "The 3DS skip"},
-    {"settings that stay behind", "The sound's 3D settings", ""},
-    {"values that stay behind", "The sound's ", " is left out. "},
-    {"strict mixing in place of the enhanced mode", "The Wii plays in strict mixing only", ""},
-    {"more notes at once than the 3DS plays", "The 3DS plays ", " notes and "},
-    {"stereo waves in as mono", "", " converted to mono. "},
-    {"volumes above 127 in as 127", "The sound's volume is lowered", ""},
-    {"regions above volume 127 on builds before September 2009", "Some bank regions have a volume above 127", ""},
-    {"pans of the build of October 2006", "The sound is set to the dual pan mode", ""},
-    {"remote filters and user parameters that stay behind", "The sound's remote filter", ""},
-    {"effects of the Wii that stay behind", "The ", "Hokuto plays Wii effects only on the Wii"},
-    {"global variables given a starting value at the start", "The sound reads global variable", ""},
-    {"waves that the Wii doesn't play", "", "an encoding that the Wii can't play"},
-    {"banks in other slots that the notes may play", "The bank", "Hokuto can't follow the bank selects"},
-    {"banks in slots that only a variable or a random number selects", "The bank", "Only a variable or a random"},
-    {"banks in other slots that stay behind", "The bank", " other slot"},
-    {"banks of several slots in one bank", "A ", " sound can use only one bank because"},
-    {"notes that may play another instrument on the Wii or the DS", "", " note command"},
-    {"banks of the Wii or the DS with only the instruments that the sound selects", "The bank keeps only", ""},
-    {"empty first bank slots", "The sound's first bank slot is empty", ""},
-    {"settings that lose their times", "NW4R SND applies volume2", ""},
-    {"settings of the 3DS that lose their times", "The 3DS applies volume2", " dropped."},
-    {"settings of the 3DS that keep their times", "The 3DS applies volume2", "stay at their offsets"},
-    {"effects that stay behind for the Wii's AXFX", "The ", "The Wii uses AXFX effects instead"},
-    {"biquad filters at the other console's rate", "The Switch runs biquad filter types", ""},
-    {"tempos that move between whole tempos", "", " tempos must be whole BPM values"},
-    {"stops of the MIDI file left out (control change 120)", "", " left out: control change 120."},
-    {"events of the MIDI file left out", "", " left out: "},
-    {"parts of the SoundFont left out", "Ignored at ", ""},
-    {"reverbs that send to bus A without an effect", "The song sends reverb to bus A", ""},
-}};
+constexpr std::size_t kKindCount = 58;
 
-// The kind of `warning` among kWarningKinds, or kWarningKinds.size() for another warning, such as an effect's.
+// The kinds, in the order in which KindOf tries them.
+const std::array<WarningKind, kKindCount>& WarningKinds()
+{
+    static const std::array<WarningKind, kKindCount> kinds = {{
+        {"times of settings left behind on the DS", edit::kDsNoRamp, ""},
+        {"values past what the DS's commands hold", "", edit::kDsOutOfRange},
+        {"timebases that change", edit::kTicksChange, ""},
+        {"tempos from variables at another timebase", "", edit::kDsTimebaseTempos},
+        {"track variables that moved", edit::kDsNoTrackVariables, ""},
+        {"calls and loops too deep for the DS", edit::kDsDeepNests, ""},
+        {"banks with their waves as one channel", edit::kDsMonoWaves, ""},
+        {"regions of velocities left out", edit::kDsNoVelocityRanges, ""},
+        {"regions with holds", "", edit::kDsNoHold},
+        {"regions in key groups", "", edit::kDsNoKeyGroups},
+        {"waves that lose their loops", "", edit::kDsLoopLimit},
+        {"regions at a rate past a DS wave's", "", edit::kDsAboveMaximum},
+        {"waves that go in at the DS's mix rate", edit::kDsMixRateWarning, ""},
+        {"waves at lower rates", edit::kDsLoweredRates, ""},
+        {"more notes at once than the DS plays", "", edit::kDsDropsNotes},
+        {"tracks on two DS channels", "", edit::kDsCopyTracks},
+        {"loud tracks left on one DS channel", "", edit::kNoTrackForCopy},
+        {"banks left behind", edit::kBankStart, edit::kLeftOut},
+        {"banks with only the instruments that the sound selects", edit::kBanksTrimmed, ""},
+        {"banks of an older version", edit::kBankStart, edit::kWrittenAsVersion},
+        {"wave archives of an older version", edit::kWaveArchiveStart, edit::kWrittenAsVersion},
+        {"waves without their loops' original starts", "", edit::kNoOriginalLoopStart},
+        {"8-bit waves in 16-bit PCM", "", edit::kNo8BitPcm},
+        {"sequence files of an older version", edit::kSequenceVersion, ""},
+        {"sequence files with other sounds' commands", edit::kSharedSequenceFile, ""},
+        {"sequence files whose commands keep their places", edit::kFixedOffsets, ""},
+        {"commands left out", edit::kLeavesOut, ""},
+        {"commands in their places that the 3DS skips", "", edit::kCtrSkips},
+        {"commands in their places that the 3DS skipped and the other console runs", "", edit::kCtrSkipped},
+        {"settings that stay behind", edit::kSoundSettingsStart, ""},
+        {"values that stay behind", edit::kSoundStart, edit::kLeftOut},
+        {"strict mixing in place of the enhanced mode", format::kStrictMixingOnly, ""},
+        {"more notes at once than the 3DS plays", edit::kCtrPlaysAtMost, ""},
+        {"stereo waves in as mono", "", edit::kToMono},
+        {"volumes above 127 in as 127", edit::kVolumeLowered, ""},
+        {"regions above volume 127 on builds before September 2009", edit::kLoudRegions, ""},
+        {"pans of the build of October 2006", edit::kDualPan, ""},
+        {"remote filters and user parameters that stay behind", edit::kRemoteFilterLeft, ""},
+        {"effects of the Wii that stay behind", "", edit::kWiiEffectsOnWii},
+        {"global variables given a starting value at the start", edit::kGlobalsRead, ""},
+        {"waves that the Wii doesn't play", "", edit::kWiiCantPlay},
+        {"banks in other slots that the notes may play", "", edit::kCantFollowSelects},
+        {"banks in slots that only a variable or a random number selects", "", edit::kOnlyVariableSelects},
+        {"banks in other slots that stay behind", "", edit::kNoNotesUse},
+        {"banks of several slots in one bank", "", edit::kOneBankOnly},
+        {"notes that may play another instrument on the Wii or the DS", "", edit::kNoteCommand},
+        {"banks of the Wii or the DS with only the instruments that the sound selects", edit::kTrimmedBankWarning, ""},
+        {"empty first bank slots", edit::kEmptyFirstSlot, ""},
+        {"settings that lose their times", edit::kWiiNoRamp, ""},
+        {"settings of the 3DS that keep their times", edit::kCtrNoRamp, edit::kRampsKept},
+        {"settings of the 3DS that lose their times", edit::kCtrNoRamp, ""},
+        {"effects that stay behind for the Wii's AXFX", "", edit::kWiiUsesAxfx},
+        {"biquad filters at the other console's rate", song::kBiquadRates, ""},
+        {"tempos that move between whole tempos", "", edit::kWholeTempos},
+        {"stops of the MIDI file left out (control change 120)", "",
+         edit::kLeftOutList + edit::LeftOut(0xB0, 120) + "."},
+        {"events of the MIDI file left out", "", edit::kLeftOutList},
+        {"parts of the SoundFont left out", edit::kIgnoredAt, ""},
+        {"reverbs that send to bus A without an effect", edit::kReverbWithoutEffect, ""},
+    }};
+
+    return kinds;
+}
+
+// The kind of `warning` among WarningKinds, or kKindCount for another warning, such as an effect's.
 std::size_t KindOf(const std::string& warning)
 {
-    for (std::size_t k = 0; k < kWarningKinds.size(); k++)
+    const std::array<WarningKind, kKindCount>& kinds = WarningKinds();
+    for (std::size_t k = 0; k < kKindCount; k++)
     {
-        const WarningKind& kind = kWarningKinds[k];
-        if (warning.starts_with(kind.start) && warning.find(kind.within) != std::string::npos)
+        if (warning.starts_with(kinds[k].start) && warning.find(kinds[k].within) != std::string::npos)
         {
             return k;
         }
     }
 
-    return kWarningKinds.size();
+    return kKindCount;
 }
 
 // The worst kind of finding of a comparison.
@@ -350,7 +366,7 @@ struct OpenedArchive
     std::shared_ptr<const ntdlib::rsar::SoundArchive> wii;
     std::shared_ptr<const song::GbaRom> gba;
     std::shared_ptr<const song::DriverRom> driver; // a ROM with another of the GBA's drivers, such as Konami's
-    std::string_view driver_name;
+    std::string driver_name;
     std::shared_ptr<const song::DsArchive> ds;
     std::shared_ptr<const song::DseSet> dse;
     ntdlib::SndBuild build;
@@ -382,7 +398,7 @@ OpenedArchive OpenArchive(const Options& o, const std::string& name)
     if (found)
     {
         a.file = found->Import(bytes);
-        a.driver_name = found->Facts().engine_name;
+        a.driver_name = format::EngineWords(found->Facts().engine);
         a.driver = song::LoadDriverRom(found->Facts().engine, std::move(bytes));
         a.to = o.named.value_or(sar::Flavor::kCafe);
     }
@@ -436,7 +452,7 @@ OpenedArchive OpenArchive(const Options& o, const std::string& name)
     }
     if (a.driver && o.biquads)
     {
-        throw std::runtime_error(std::string(a.driver_name) + " driver sets no biquad filters.");
+        throw std::runtime_error(a.driver_name + " driver sets no biquad filters.");
     }
     if (a.ds && o.biquads)
     {
@@ -503,10 +519,9 @@ Played PlaySource(const OpenedArchive& a, uint32_t sound, double seconds)
 }
 
 // Counts each kind of warning among `warnings` once in `warned`.
-void CountWarningKinds(const std::vector<std::string>& warnings,
-                       std::array<std::size_t, kWarningKinds.size() + 1>& warned)
+void CountWarningKinds(const std::vector<std::string>& warnings, std::array<std::size_t, kKindCount + 1>& warned)
 {
-    std::array<bool, kWarningKinds.size() + 1> kinds{};
+    std::array<bool, kKindCount + 1> kinds{};
     for (const std::string& warning : warnings)
     {
         kinds[KindOf(warning)] = true;
@@ -581,7 +596,7 @@ struct Tallies
     std::map<Worst, std::size_t> worst_midi;
     std::size_t worse_than_midi = 0;
     std::size_t lost = 0;
-    std::array<std::size_t, kWarningKinds.size() + 1> warned{};
+    std::array<std::size_t, kKindCount + 1> warned{};
     double slowest = 0.0;
 
     // On the DS, the sounds whose tracks copies play on a second channel, the copies, the notes of those sounds'
@@ -597,11 +612,11 @@ struct Tallies
     std::size_t dropped_copy_notes = 0;
     std::size_t sounds_dropping_copies = 0;
 
-    // The windows of 50 ms that lie more than 0.1 dB lower with the copies muted than without the copies, the sounds
-    // with such a window, and the lowest window (CheckCopies).
-    std::size_t windows_of_tails = 0;
-    std::size_t sounds_cutting_tails = 0;
-    double most_taken = 0.0;
+    // The windows of 50 ms in which the render with the copies muted lies more than 0.1 dB from the render without
+    // them, the sounds with such a window, and the farthest window in dB (CheckCopies).
+    std::size_t windows_apart = 0;
+    std::size_t sounds_apart = 0;
+    double farthest = 0.0;
 };
 
 // The sounds of `a`, `name`, that the check selects by `o`, or nothing after a line about names that name no sequence
@@ -755,10 +770,12 @@ song::DryRender MutedRender(const song::Played& played, const std::shared_ptr<co
     const auto model =
         std::make_shared<song::SequenceModel>(played, sequence, song::ModelOptions{.mixing = mixing, .dry = true});
     std::size_t limit = 0;
-    const song::MixdownProgress progress = [&limit](std::size_t frames) { return frames < limit; };
+    const song::MixdownProgress progress = [&limit](std::size_t frames)
+    {
+        return frames < limit;
+    };
     limit = static_cast<std::size_t>(seconds * model->SampleRate());
-    song::Mixdown mixdown =
-        song::RenderMixdown(model, song::SongRange(*sequence, 1, 0.0), {.mutes = mutes}, progress);
+    song::Mixdown mixdown = song::RenderMixdown(model, song::SongRange(*sequence, 1, 0.0), {.mutes = mutes}, progress);
     mixdown.samples.resize(std::min(mixdown.samples.size(), 2 * limit));
 
     return {mixdown.sample_rate, std::move(mixdown.samples)};
@@ -770,9 +787,9 @@ song::DryRender MutedRender(const song::Played& played, const std::shared_ptr<co
 // counts the notes of the copies that the DS never starts, from ntdlib's performer run directly: the reader folds the
 // copies away. When the channels run out, a copy's note can take the channel of another track's note in its release.
 // The sound then renders with the copies muted and without the copies, in windows of 50 ms, with neither a gain nor a
-// lag (song::CountedDifferences). No window may lie more than 1 dB lower with the copies muted. The bar is one-sided:
-// ntdlib's model leaks about 5 ms of a muted track's note where another track takes its channel. Counts in `tallies`,
-// with a line for each sound that loses notes or level.
+// lag (song::CountedDifferences). No window may lie more than 1 dB from the render without the copies, either way: a
+// lower window loses another track's release, and a higher one sounds a muted copy. Counts in `tallies`, with a line
+// for each sound that loses notes or lies apart.
 void CheckCopies(const Options& o, const Sent& sent, const std::shared_ptr<const song::Sequence>& after,
                  const std::string& name, const std::string& sound_name, Tallies& tallies)
 {
@@ -842,26 +859,26 @@ void CheckCopies(const Options& o, const Sent& sent, const std::shared_ptr<const
         tallies.result = 1;
     }
 
-    // The level that the copies take from the other tracks' releases.
-    const song::DryRender muted =
-        MutedRender(song::Played(sent.built_ds), after, copies, o.seconds, o.ds_mixing);
+    // The level that the copies take from the other tracks' releases, and the level of a muted copy that sounds.
+    const song::DryRender muted = MutedRender(song::Played(sent.built_ds), after, copies, o.seconds, o.ds_mixing);
     const song::DryRender plain = MutedRender(song::Played(built_alone), alone_read, 0, o.seconds, o.ds_mixing);
-    std::size_t taken = 0;
-    std::optional<song::WindowDifference> lowest;
+    std::size_t apart = 0;
+    std::optional<song::WindowDifference> farthest;
     for (const song::WindowDifference& window : song::CountedDifferences(plain.samples, muted.samples, plain.rate))
     {
-        taken += window.db < -0.1 ? 1 : 0;
-        lowest = !lowest || window.db < lowest->db ? window : lowest;
+        apart += std::abs(window.db) > 0.1 ? 1 : 0;
+        farthest = !farthest || std::abs(window.db) > std::abs(farthest->db) ? window : farthest;
     }
 
-    tallies.windows_of_tails += taken;
-    tallies.sounds_cutting_tails += taken > 0 ? 1 : 0;
-    tallies.most_taken = lowest ? std::min(tallies.most_taken, lowest->db) : tallies.most_taken;
-    if (lowest && lowest->db < -song::kSpanFindingDb)
+    tallies.windows_apart += apart;
+    tallies.sounds_apart += apart > 0 ? 1 : 0;
+    tallies.farthest =
+        farthest && std::abs(farthest->db) > std::abs(tallies.farthest) ? farthest->db : tallies.farthest;
+    if (farthest && std::abs(farthest->db) > song::kSpanFindingDb)
     {
         std::fprintf(kOut,
-                     "%s: %s's other tracks play %.2f dB lower at %.2f s with the copies muted than without them.\n",
-                     name.c_str(), sound_name.c_str(), lowest->db, lowest->start);
+                     "%s: %s's other tracks play %+.2f dB apart at %.2f s with the copies muted and without them.\n",
+                     name.c_str(), sound_name.c_str(), farthest->db, farthest->start);
         tallies.result = 1;
     }
 }
@@ -1052,9 +1069,9 @@ void PrintSummary(const Options& o, const OpenedArchive& a, const std::string& n
             "notes.\n",
             name.c_str(), tallies.sounds_dropping_copies, tallies.dropped_copy_notes, tallies.notes_of_copied_tracks);
         std::fprintf(kOut,
-                     "%s: With the copies muted, %zu windows of 50 ms in %zu sounds play more than 0.1 dB lower than "
-                     "without the copies. The lowest plays %+.2f dB.\n",
-                     name.c_str(), tallies.windows_of_tails, tallies.sounds_cutting_tails, tallies.most_taken);
+                     "%s: With the copies muted, %zu windows of 50 ms in %zu sounds play more than 0.1 dB from the "
+                     "render without the copies. The farthest plays %+.2f dB.\n",
+                     name.c_str(), tallies.windows_apart, tallies.sounds_apart, tallies.farthest);
     }
     if (o.midi)
     {
@@ -1082,7 +1099,7 @@ void PrintSummary(const Options& o, const OpenedArchive& a, const std::string& n
         if (tallies.warned[k] > 0)
         {
             std::fprintf(kOut, "%s: %zu sounds with %s.\n", name.c_str(), tallies.warned[k],
-                         k < kWarningKinds.size() ? kWarningKinds[k].name : "other warnings");
+                         k < kKindCount ? WarningKinds()[k].name : "other warnings");
         }
     }
     for (const auto& [reason, count] : tallies.refusals)

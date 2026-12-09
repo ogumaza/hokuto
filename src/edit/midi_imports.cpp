@@ -108,8 +108,7 @@ DsMidiFile DsFileOfMidi(std::span<const uint8_t> midi, const std::string& file_n
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the song commands for the DS. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the song commands for the DS", error.what()));
     }
 
     result.warnings = song.warnings;

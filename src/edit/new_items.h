@@ -208,6 +208,10 @@ NewStream MakeNewStream(const ntdlib::sar::SoundArchive& archive, uint32_t model
 // can't add the sound to, such as a 3DS archive of a version whose stream sounds ntdlib doesn't lay out.
 format::File AddStreamSound(const format::File& file, uint32_t model, const std::string& name, const NewStream& stream);
 
+// The start of the refusal of MakeNewStream for a 3DS archive whose version lays out stream sounds in a way that
+// Hokuto doesn't know.
+inline constexpr char kUnknownStreamLayout[] = "Hokuto can't add a stream sound to a 3DS archive of version ";
+
 // The Wii's new items. A sound archive of the Wii (RSAR) keeps every file in its groups (song/items.h). A new item goes
 // in through the model of the archive's items (ntdlib::rsar::ReadArchiveModel): its entries at the ends of their
 // tables, and its file at the end of the file table. ntdlib lays the archive out again from the model as NintendoWare

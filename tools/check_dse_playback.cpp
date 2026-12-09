@@ -135,7 +135,8 @@ Reference RunReference(const song::DseSet& set, uint32_t sound, const ntdlib::ds
     ntdlib::dse::Player player({.build = set.build,
                                 .tick_microseconds = song::DseSoundTick(set, sound),
                                 .enhanced = enhanced,
-                                .held_voices = set.held_voices});
+                                .held_voices = set.held_voices,
+                                .voices = set.voices});
     Reference reference;
     int64_t ticks = 0;
     std::vector<ntdlib::ntr::SoundOutput> strict;

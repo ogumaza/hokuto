@@ -2,33 +2,38 @@
 
 #include "app/engine_names.h"
 
-#include <array>
-#include <cstddef>
+#include <string>
 
 #include "app/engine_rows.h"
 #include "format/engines.h"
 
 namespace hokuto::app
 {
-namespace
-{
-
-// The consoles' names, in the order of format::Platform.
-constexpr std::array<const char*, 6> kConsoleNames = {"Switch", "Wii U", "3DS", "Wii", "GBA", "DS"};
-
-static_assert(static_cast<std::size_t>(format::Platform::kDs) + 1 == kConsoleNames.size(),
-              "kConsoleNames needs a name for each console, in the order of format::Platform");
-
-} // namespace
 
 const char* ConsoleName(format::Engine engine)
 {
-    return kConsoleNames[static_cast<std::size_t>(format::FactsOf(engine).platform)];
+    // The first engine of each console in format::kEngineFacts has the console's title.
+    const format::Platform platform = format::FactsOf(engine).platform;
+    for (const format::EngineFacts& facts : format::kEngineFacts)
+    {
+        if (facts.platform == platform)
+        {
+            return facts.title.data();
+        }
+    }
+
+    return format::FactsOf(engine).title.data();
 }
 
 const char* DriverName(format::Engine engine)
 {
-    return RowOf(engine).driver;
+    return format::DriverTitle(engine).data();
+}
+
+std::string LibraryName(format::Engine engine)
+{
+    const EngineRow& row = RowOf(engine);
+    return std::string(row.library != nullptr ? row.library : DriverName(engine)) + " on " + row.hardware;
 }
 
 bool IsConsoleEngine(format::Engine engine)

@@ -21,15 +21,18 @@
 #include "ntdlib/rvl/snd/rsar_options.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_file_views.h"
 #include "app/replace_file_views_parts.h"
 #include "app/replace_view.h"
 #include "edit/banks.h"
 #include "edit/files.h"
+#include "edit/messages.h"
 #include "edit/new_items.h"
 #include "edit/other_console.h"
 #include "format/file.h"
@@ -51,6 +54,7 @@ using replace_common::NewItemsWord;
 using replace_common::NoNameRefusal;
 using replace_common::NumberList;
 using replace_common::Placed;
+using replace_common::ProposedSourceGroups;
 using replace_common::Refused;
 using replace_common::SizeGroups;
 using replace_common::WavesText;
@@ -59,13 +63,16 @@ using replace_common::WiiTakenNames;
 using replace_common::WiiVersionText;
 using replace_common::WiiWaveDataMenu;
 using replace_file_parts::AddWaves;
-using replace_file_parts::CountVerb;
 using replace_file_parts::ItemImportTitle;
 using replace_file_parts::NewSoundsNumberWarning;
 using replace_file_parts::WarnFileSizes;
 using replace_file_parts::WarnPastEnd;
 using replace_file_parts::WarnSharing;
 using replace_file_parts::WaveArchiveRows;
+
+// The texts that more than one place of this file writes.
+constexpr char kChooseWaveData[] = "Choose wave data for each wave archive the ";
+constexpr char kNewWaveData[] = ") with new wave data for the waves it uses.";
 
 // The line of a bank file, a wave archive file or a wave sound file that goes into an archive of the Wii: the name of
 // the file that was read, what it is, and its console, its version and its size.
@@ -117,9 +124,10 @@ void AddLackedWiiWaves(const ReplaceSource& source, const edit::IncomingFile& in
         if (!lacked.empty())
         {
             warnings.push_back(wave_data[target].name + " has only " + WavesText(*counts[target]) + ". " + player +
-                               " also uses " + (lacked.size() == 1 ? "wave " : "waves ") + NumberList(lacked) +
+                               " also uses " + xsflib::Plural(lacked.size(), "wave ", "waves ") + NumberList(lacked) +
                                " from wave archive " + std::to_string(ntdlib::sar::ItemNumber(named[k].id)) + ". " +
-                               (lacked.size() == 1 ? "Notes using it" : "Notes using them") + " will be silent.");
+                               xsflib::Plural(lacked.size(), "Notes using it", "Notes using them") +
+                               " will be silent.");
         }
     }
 }
@@ -138,7 +146,7 @@ std::size_t CountWiiWaveSounds(const ReplaceSource& source, const edit::Incoming
     }
     catch (const std::exception& error)
     {
-        unread = std::string("Can't read the wave sound file. ") + format::AsSentence(error.what());
+        unread = format::CantText("read the wave sound file", error.what());
     }
 
     return sounds;
@@ -153,20 +161,15 @@ void FillWiiItemGroups(ReplaceView& view, const ReplaceSource& source, const std
     {
         const bool one_sound = sounds == 1;
         FillWiiGroups(view, source, WiiFilesOfSound(archive, source.sound), new_files,
-                      "Proposed: groups that load " + archive.Sounds()[source.sound].name +
-                          (one_sound ? ". The new sound uses its settings." : ". The new sounds use its settings."),
-                      std::string(one_sound ? "No named group loads the new sound. If the game loads sound files "
-                                              "through named groups, it won't load this sound. "
+                      ProposedSourceGroups(archive.Sounds()[source.sound].name, one_sound),
+                      std::string(one_sound ? kNoNamedGroupForSound
                                             : "No named group loads the new sounds. If the game loads sound files "
                                               "through named groups, it won't load them. ") +
                           kWiiLastGroup);
     }
     else
     {
-        FillWiiGroups(view, source, {}, new_files, "",
-                      std::string("No named group loads the new bank. None is proposed because no sound uses it "
-                                  "yet. ") +
-                          kWiiLastGroup);
+        FillWiiGroups(view, source, {}, new_files, "", std::string(kNoNamedGroupForBank) + kWiiLastGroup);
     }
 }
 
@@ -223,8 +226,7 @@ std::string WiiItemImportError(const ReplaceView& view, const ReplaceSource& sou
     }
     if (unchosen)
     {
-        return source.later ? "Choose wave data for each wave archive the " + file_kind + " uses."
-                            : "Choose wave data for the " + file_kind + ".";
+        return source.later ? kChooseWaveData + file_kind + " uses." : "Choose wave data for the " + file_kind + ".";
     }
     if (!failure.empty())
     {
@@ -270,7 +272,7 @@ void AddWiiWaveDataWarnings(ReplaceView& view, const ReplaceSource& source, cons
     {
         view.warnings.push_back("This is a " + song::ConsoleName(*source.later) + " file. It's converted to a Wii " +
                                 edit::NameOf(incoming.kind) + (wave_sounds ? "" : " file") + " (version " +
-                                WiiVersionText(imported.version) + ") with new wave data for the waves it uses.");
+                                WiiVersionText(imported.version) + kNewWaveData);
     }
     else if (imported.converted && imported.converted->wii)
     {
@@ -320,10 +322,11 @@ void WarnWiiLackedWaves(ReplaceView& view, const edit::FileChanges& changes, con
         }
         else
         {
-            view.warnings.push_back("The new " + kind + " uses " + CountVerb(lacked.waves, "wave ", "waves ") +
-                                    NumberList(lacked.waves) + ", but the current wave data has only " +
-                                    Grouped(lacked.count) + (lacked.count == 1 ? " wave" : " waves") +
-                                    ". Notes using " + CountVerb(lacked.waves, "it", "them") + " will be silent.");
+            view.warnings.push_back("The new " + kind + " uses " +
+                                    xsflib::Plural(lacked.waves.size(), "wave ", "waves ") + NumberList(lacked.waves) +
+                                    ", but the current wave data has only " + Grouped(lacked.count) + " " +
+                                    xsflib::Plural(lacked.count, "wave", "waves") + ". Notes using " +
+                                    xsflib::Plural(lacked.waves.size(), "it", "them") + " will be silent.");
         }
     }
 }
@@ -336,8 +339,7 @@ void WarnWiiConversion(ReplaceView& view, const ReplaceSource& source, const edi
     if (source.later && incoming.converted)
     {
         view.warnings.push_back("This is a " + song::ConsoleName(*source.later) + " file. It's converted to a Wii " +
-                                file + " (version " + WiiVersionText(incoming.version) +
-                                ") with new wave data for the waves it uses.");
+                                file + " (version " + WiiVersionText(incoming.version) + kNewWaveData);
         AddLackedWiiWaves(source, incoming, named, targets, counts, view.warnings);
         view.warnings.push_back(
             "The new wave data replaces the current wave data. Each region or note plays the wave at the same index "
@@ -371,8 +373,7 @@ edit::IncomingFile WiiImportedFile(const ReplaceSource& source, const edit::Inco
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument(std::string("Can't read the waves in the wave archive file. ") +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(std::string(edit::kUnreadableArchiveWaves) + format::AsSentence(error.what()));
         }
         ntdlib::rsar::BankFile::Files files = edit::EmptyBank(archive, std::move(waves));
         return {edit::FileKind::kBank, edit::NewWiiFileVersion(archive, edit::FileKind::kBank), std::move(files.file),
@@ -388,7 +389,7 @@ edit::IncomingFile WiiImportedFile(const ReplaceSource& source, const edit::Inco
             const int target = k < targets.size() ? targets[k] : -1;
             if (target < 0 || static_cast<std::size_t>(target) >= wave_data.size())
             {
-                throw std::invalid_argument("Choose wave data for each wave archive the " + kind + " uses.");
+                throw std::invalid_argument(kChooseWaveData + kind + " uses.");
             }
             map[named[k].id] = wave_data[static_cast<std::size_t>(target)].file_id;
         }
@@ -477,9 +478,7 @@ ReplaceView WiiItemImportHead(const ReplaceSource& source, const edit::IncomingF
     {
         AddWaves(view, [&incoming] { return ntdlib::rsar::WaveArchiveFile::Read(incoming.bytes).waves; });
     }
-    view.source = source.new_bank ? "An empty bank. It opens in the Bank Editor. Drag WAV files onto the program list "
-                                    "to add instruments."
-                                  : WiiIncomingSource(source, incoming);
+    view.source = source.new_bank ? kEmptyBankInfo : WiiIncomingSource(source, incoming);
     FillImportModels(view, source, archive, name);
 
     return view;
@@ -498,7 +497,7 @@ void AddWiiItemNumberWarnings(ReplaceView& view, const ReplaceSource& source, co
             archive.Sounds()[source.sound].type == ntdlib::rsar::SoundType::kSequence)
         {
             view.warnings.push_back(archive.Sounds()[source.sound].name + " is a sequence sound. " +
-                                    (sounds == 1 ? "The new sound uses" : "The new sounds use") +
+                                    xsflib::Plural(sounds, "The new sound uses", "The new sounds use") +
                                     " its player, volume, priorities and 3D settings.");
         }
     }
@@ -664,7 +663,7 @@ ReplaceView MakeWiiFileReplaceView(const ReplaceSource& source, const edit::Inco
         view.wave_archive_rows = WaveArchiveRows(named, targets);
         if (std::ranges::any_of(view.wave_archive_rows, [](const WaveArchiveRow& row) { return row.target < 0; }))
         {
-            view.error = "Choose wave data for each wave archive the " + file + " uses.";
+            view.error = kChooseWaveData + file + " uses.";
             view.result.reset();
         }
     }
@@ -690,9 +689,10 @@ ReplaceView MakeWiiFileReplaceView(const ReplaceSource& source, const edit::Inco
     // A bank's programs that the new bank lacks.
     if (!changes.programs.empty())
     {
-        view.warnings.push_back("Missing from the new bank: " + CountVerb(changes.programs, "program ", "programs ") +
-                                NumberList(changes.programs) + ". Notes using " +
-                                CountVerb(changes.programs, "it", "them") + " will be silent.");
+        view.warnings.push_back(
+            "Missing from the new bank: " + xsflib::Plural(changes.programs.size(), "program ", "programs ") +
+            NumberList(changes.programs) + ". Notes using " + xsflib::Plural(changes.programs.size(), "it", "them") +
+            " will be silent.");
     }
 
     // What plays waves or wave sounds past the new file's end.

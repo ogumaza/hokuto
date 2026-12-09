@@ -123,7 +123,7 @@ void App::OpenDsImport(std::vector<uint8_t> bytes, const std::string& name, edit
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
 
@@ -146,7 +146,7 @@ std::optional<Replacement> App::DsStreamImport(std::vector<uint8_t> bytes, const
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return std::nullopt;
     }
 
@@ -180,7 +180,7 @@ std::optional<Replacement> App::DsWaveImport(std::vector<uint8_t> bytes, const s
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return std::nullopt;
     }
 
@@ -269,7 +269,7 @@ void App::OpenSequenceImport(const std::string& path)
         }
         catch (const std::invalid_argument& error)
         {
-            ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("import " + name, error.what()));
         }
         return;
     }
@@ -289,7 +289,7 @@ void App::OpenSequenceImport(const std::string& path)
     }
     catch (const std::invalid_argument& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return;
     }
 

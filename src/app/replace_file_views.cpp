@@ -22,9 +22,11 @@
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_file_views_parts.h"
 #include "app/replace_view.h"
@@ -52,15 +54,16 @@ using replace_common::kWiiLastGroupFiles;
 using replace_common::NameInUse;
 using replace_common::NameTaken;
 using replace_common::NewItemsWord;
+using replace_common::NewSoundNumberWarning;
 using replace_common::NoNameRefusal;
 using replace_common::NumberList;
 using replace_common::Placed;
+using replace_common::ProposedSourceGroups;
 using replace_common::TakenNames;
 using replace_common::WaveArchiveMenu;
 using replace_common::WavesText;
 using replace_common::WiiTakenNames;
 using replace_file_parts::AddWaves;
-using replace_file_parts::CountVerb;
 using replace_file_parts::ItemImportTitle;
 using replace_file_parts::NewSoundsNumberWarning;
 using replace_file_parts::WarnFileSizes;
@@ -68,6 +71,13 @@ using replace_file_parts::WarnPastEnd;
 using replace_file_parts::WarnSharing;
 using replace_file_parts::WaveArchiveRows;
 using replace_file_parts::WithReplacedSound;
+
+// The texts that more than one place of this file writes.
+constexpr char kPlaysOnceSlotUses[] =
+    ". It plays once a bank slot of a sound uses it. File > Import > Sequence… sets the banks for a new sound.";
+constexpr char kNoWaveArchives[] =
+    "The archive has no wave archives. Import one first with File > Import > Wave Archive…";
+constexpr char kChooseWaveArchives[] = "Choose a wave archive for each wave archive the ";
 
 // Whether a wave sound of `archive` plays `file`, the bytes of a wave sound file.
 bool PlaysWaveSoundFile(const ntdlib::sar::SoundArchive& archive, std::span<const uint8_t> file)
@@ -125,13 +135,13 @@ std::optional<std::string> ConversionWarning(const edit::IncomingFile& incoming,
 // "it" for one program, "them" for more.
 std::string ProgramsPronoun(const std::vector<uint32_t>& programs)
 {
-    return std::string(programs.size() == 1 ? "it" : "them");
+    return xsflib::Plural(programs.size(), "it", "them");
 }
 
 // "program 3", or "programs 3, 5".
 std::string MissingProgramsText(const std::vector<uint32_t>& programs)
 {
-    return std::string(programs.size() == 1 ? "program " : "programs ") + NumberList(programs);
+    return xsflib::Plural(programs.size(), "program ", "programs ") + NumberList(programs);
 }
 
 // The bank in `bytes`, a file of `archive`. Nothing for bytes that ntdlib can't read.
@@ -304,16 +314,10 @@ std::string ItemImportTitle(const ReplaceSource& source, bool bank, bool wave_so
 std::string NewSoundsNumberWarning(const std::vector<std::string>& names, std::size_t first, std::size_t sounds)
 {
     return sounds == 1
-               ? "The new sound is number " + std::to_string(first) + Placed(first, "sounds") +
-                     ". The game plays it only if the game code requests that number or name."
+               ? NewSoundNumberWarning(first)
                : "The new sounds " + names.front() + " to " + names.back() + " are numbers " + std::to_string(first) +
                      " to " + std::to_string(first + sounds - 1) + Placed(first, "sounds") +
                      ". The game plays them only if the game code requests those numbers or names.";
-}
-
-std::string CountVerb(const std::vector<uint32_t>& items, const char* one, const char* more)
-{
-    return std::string(items.size() == 1 ? one : more);
 }
 
 void WarnFileSizes(ReplaceView& view, const edit::FileChanges& changes, const edit::IncomingFile& incoming)
@@ -354,16 +358,14 @@ void FillSoundFontSource(ReplaceView& view, const ReplaceSource& source, const e
     const std::size_t banks = import.midi_banks.size();
     if (sfz)
     {
-        view.source = source.file_name + ": " + std::to_string(import.presets) +
-                      (import.presets == 1 ? " instrument" : " instruments") + ", imported as " +
-                      (banks == 1 ? std::string("one bank") : std::to_string(banks) + " banks") + " with samples (" +
-                      SizeText(import.bytes) + ").";
+        view.source = source.file_name + ": " + xsflib::Counted(import.presets, "instrument", "instruments") +
+                      ", imported as " + (banks == 1 ? std::string("one bank") : std::to_string(banks) + " banks") +
+                      " with samples (" + SizeText(import.bytes) + ").";
     }
     else
     {
         view.source =
-            source.file_name + ": " + std::to_string(import.presets) + (import.presets == 1 ? " preset" : " presets") +
-            " in " +
+            source.file_name + ": " + xsflib::Counted(import.presets, "preset", "presets") + " in " +
             (banks == 1 ? std::string("one MIDI bank, imported as one bank")
                         : std::to_string(banks) + " MIDI banks, imported as " + std::to_string(banks) + " banks") +
             " with samples (" + SizeText(import.bytes) + ").";
@@ -406,8 +408,7 @@ SoundFontNames FillSoundFontGroups(ReplaceView& view, const ReplaceSource& sourc
         {
             new_files.push_back(source.played.Wii()->FileCount() + static_cast<uint32_t>(i));
         }
-        const std::string wii_none = std::string(banks == 1 ? "No named group loads the new bank. None is proposed "
-                                                              "because no sound uses it yet. "
+        const std::string wii_none = std::string(banks == 1 ? kNoNamedGroupForBank
                                                             : "No named group loads the new banks. None is proposed "
                                                               "because no sound uses them yet. ") +
                                      (banks == 1 ? kWiiLastGroup : kWiiLastGroupFiles);
@@ -462,9 +463,7 @@ void AddSoundFontWarnings(ReplaceView& view, const ReplaceSource& source, const 
     }
     view.warnings.push_back(
         banks == 1
-            ? "The new bank is number " + std::to_string(first_bank) + Placed(first_bank, "banks") +
-                  ". It plays once a bank slot of a sound uses it. File > Import > Sequence… sets the banks for a new "
-                  "sound."
+            ? "The new bank is number " + std::to_string(first_bank) + Placed(first_bank, "banks") + kPlaysOnceSlotUses
             : "The new banks " + (view.names ? names.front() + " to " + names.back() + " " : std::string()) +
                   "are numbers " + std::to_string(first_bank) + " to " + last_bank + Placed(first_bank, "banks") +
                   ". A bank plays once a bank slot of a sound uses it. File > Import > Sequence… sets the banks for a "
@@ -509,7 +508,7 @@ ReplaceView MakeSoundFontImportView(const ReplaceSource& source, const edit::Sou
     }
     else if (view.names && name.empty())
     {
-        view.error = NoNameRefusal(banks == 1 ? "bank" : "banks");
+        view.error = NoNameRefusal(xsflib::Plural(banks, "bank", "banks"));
     }
     else if (taken != wanted.end())
     {
@@ -568,11 +567,8 @@ void FillItemImportGroups(ReplaceView& view, const ReplaceSource& source, const 
     {
         const bool one_sound = sounds == 1;
         FillGroups(view, source, edit::FilesOfItem(archive, ntdlib::sar::ItemId(ntdlib::sar::kSoundItem, source.sound)),
-                   new_files,
-                   "Proposed: groups that load " + archive.Sounds()[source.sound].name +
-                       (one_sound ? ". The new sound uses its settings." : ". The new sounds use its settings."),
-                   one_sound ? "No group loads the new sound. If the game loads sound files through groups, it won't "
-                               "load this sound."
+                   new_files, ProposedSourceGroups(archive.Sounds()[source.sound].name, one_sound),
+                   one_sound ? kNoGroupForSound
                              : "No group loads the new sounds. If the game loads sound files through groups, it won't "
                                "load them.",
                    new_sizes);
@@ -625,11 +621,11 @@ std::string ItemImportError(const ReplaceView& view, const ReplaceSource& source
     }
     if (std::ranges::any_of(view.wave_archive_rows, unchosen) && archive.WaveArchives().empty())
     {
-        return "The archive has no wave archives. Import one first with File > Import > Wave Archive…";
+        return kNoWaveArchives;
     }
     if (std::ranges::any_of(view.wave_archive_rows, unchosen))
     {
-        return "Choose a wave archive for each wave archive the " + file_kind + " uses.";
+        return kChooseWaveArchives + file_kind + " uses.";
     }
 
     return "";
@@ -661,10 +657,10 @@ void WarnLackedWaves(ReplaceView& view, const ntdlib::sar::SoundArchive& archive
         }
         if (!lacked.empty())
         {
-            view.warnings.push_back(target_name + " has only " + WavesText(*counts[target]) + ". " + player +
-                                    " also uses " + (lacked.size() == 1 ? "wave " : "waves ") + NumberList(lacked) +
-                                    " from it. " + (lacked.size() == 1 ? "Notes using it" : "Notes using them") +
-                                    " will be silent.");
+            view.warnings.push_back(
+                target_name + " has only " + WavesText(*counts[target]) + ". " + player + " also uses " +
+                xsflib::Plural(lacked.size(), "wave ", "waves ") + NumberList(lacked) + " from it. " +
+                xsflib::Plural(lacked.size(), "Notes using it", "Notes using them") + " will be silent.");
         }
     }
 }
@@ -678,9 +674,7 @@ void AddItemNumberWarnings(ReplaceView& view, const ReplaceSource& source, const
     if (bank)
     {
         view.warnings.push_back("The new bank is number " + std::to_string(archive.Banks().size()) +
-                                Placed(archive.Banks().size(), "banks") +
-                                ". It plays once a bank slot of a sound uses it. File > Import > Sequence… sets the "
-                                "banks for a new sound.");
+                                Placed(archive.Banks().size(), "banks") + kPlaysOnceSlotUses);
     }
     else if (wave_sounds)
     {
@@ -689,7 +683,7 @@ void AddItemNumberWarnings(ReplaceView& view, const ReplaceSource& source, const
             archive.Sounds()[source.sound].type == ntdlib::sar::SoundType::kSequence)
         {
             view.warnings.push_back(archive.Sounds()[source.sound].name + " is a sequence sound. " +
-                                    (sounds == 1 ? "The new sound uses" : "The new sounds use") +
+                                    xsflib::Plural(sounds, "The new sound uses", "The new sounds use") +
                                     " its player, volume, pan, priorities and 3D settings.");
         }
     }
@@ -726,7 +720,7 @@ ReplaceView ItemImportHead(const ReplaceSource& source, const edit::IncomingFile
     view.heading = bank ? "Bank file" : wave_sounds ? "Wave sound file" : "Wave archive file";
     view.source =
         source.new_bank
-            ? "An empty bank. It opens in the Bank Editor. Drag WAV files onto the program list to add instruments."
+            ? kEmptyBankInfo
             : IncomingSource(source.file_name, wave_sounds ? "wave sound file" : edit::NameOf(incoming.kind) + " file",
                              incoming, flavor);
     FillImportModels(view, source, archive, name);
@@ -980,10 +974,10 @@ void WarnFileLackedWaves(ReplaceView& view, const ntdlib::sar::SoundArchive& arc
         }
         else
         {
-            text += CountVerb(lacked.waves, "wave ", "waves ") + NumberList(lacked.waves) + " from " + wave_archive +
-                    ". " + wave_archive + " has only " + Grouped(lacked.count) +
-                    (lacked.count == 1 ? " wave." : " waves.") + " Notes using " +
-                    CountVerb(lacked.waves, "it", "them") + " will be silent.";
+            text += xsflib::Plural(lacked.waves.size(), "wave ", "waves ") + NumberList(lacked.waves) + " from " +
+                    wave_archive + ". " + wave_archive + " has only " + Grouped(lacked.count) + " " +
+                    xsflib::Plural(lacked.count, "wave.", "waves.") + " Notes using " +
+                    xsflib::Plural(lacked.waves.size(), "it", "them") + " will be silent.";
         }
         view.warnings.push_back(text);
     }
@@ -1042,11 +1036,8 @@ ReplaceView MakeFileReplaceView(const ReplaceSource& source, const edit::Incomin
         if (std::ranges::any_of(view.wave_archive_rows, unchosen))
         {
             view.result.reset();
-            view.error = archive.WaveArchives().empty()
-                             ? std::string(
-                                   "The archive has no wave archives. Import one first with File > Import > "
-                                   "Wave Archive…")
-                             : "Choose a wave archive for each wave archive the " + kind + " uses.";
+            view.error =
+                archive.WaveArchives().empty() ? std::string(kNoWaveArchives) : kChooseWaveArchives + kind + " uses.";
             return view;
         }
     }

@@ -58,13 +58,25 @@ double RulerPosition(const KeyEditorState& state, int ticks_per_quarter, double 
 // `state.selected` allows.
 std::optional<edit::ShiftRange> SharedRange(const KeyEditorState& state, const std::set<uint32_t>& commands);
 
+// How far the selected notes can move together, and where the move stops in each direction. On Konami's driver, the
+// notes of a group that takes its key from one note command move as one where the selection contains the whole group
+// (edit::NoteLimits::group). They then take the group's room. Every other note takes the room of its limits. Nothing
+// when one of them can't move.
+struct NotesRange
+{
+    edit::ShiftRange range;
+    edit::ShiftStops stops;
+};
+std::optional<NotesRange> SelectedRange(const KeyEditorState& state);
+
 // Why the selected notes can't move in time, with `move`, or change their length: the reason that edit::LimitsOf
 // returns for one of them (edit::NoteLimits::fixed), or else the timing that the track's note lengths set.
 std::string FixedText(const KeyEditorState& state, bool move);
 
 // Why a move stops at tick `bound`: `subject`, such as "The first selected note", can start no earlier there, with
-// `early`, or no later. `quarter` is the ticks of a quarter note.
-std::string ShiftLimitText(std::string_view subject, int64_t bound, bool early, double quarter);
+// `early`, or no later. `quarter` is the ticks of a quarter note. `stop` says what stops it (edit::ShiftStop).
+std::string ShiftLimitText(std::string_view subject, int64_t bound, bool early, double quarter,
+                           edit::ShiftStop stop = edit::ShiftStop::kTiming);
 
 // Why a move of a point of a lane or of the tempo row stops at tick `bound`: the point can start no earlier there, with
 // `early`, or no later. `quarter` is the ticks of a quarter note.
@@ -83,7 +95,8 @@ std::optional<std::map<uint32_t, uint32_t>> BaseLengths(const KeyTrack& track, c
 std::map<uint32_t, int> Velocities(const KeyTrack& track, const KeyEditorState& state);
 
 // Why the selected notes can't take a new key: the reason that edit::LimitsOf returns for one of them
-// (edit::NoteLimits::fixed_key). Empty when every one can.
+// (edit::NoteLimits::fixed_key). Empty when every one can. A note of a group that the selection contains whole takes
+// the group's key (SelectedRange).
 std::string FixedKeyText(const KeyEditorState& state);
 
 // How far the selected notes can move up and down together. Every key has to stay from 0 to 127. No move when one of

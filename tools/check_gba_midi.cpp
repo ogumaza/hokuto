@@ -81,6 +81,7 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/layout.h"
 #include "agblib/mp2k/driver.h"
 #include "xsflib/console.h"
 #include "xsflib/files.h"
@@ -285,10 +286,10 @@ std::shared_ptr<const hokuto::song::GbaRom> ExportImports(
         {
             exported = hokuto::format::ExportArchive(current);
         }
-        catch (const std::invalid_argument& error)
+        catch (const agblib::agb::NoRoom& error)
         {
             const std::vector<uint32_t> moved = hokuto::format::MovedSongs(current);
-            if (moved.empty() || std::string(error.what()).find("32 MiB") == std::string::npos)
+            if (moved.empty() || error.Kind() != agblib::agb::RoomKind::kRom)
             {
                 throw;
             }

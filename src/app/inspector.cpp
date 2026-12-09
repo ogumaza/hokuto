@@ -392,11 +392,11 @@ void DrawInspector(SongView* song, MasterBus& master, ArrangementState& state, S
         return;
     }
 
-    if (BeginZone(kInspector, open))
+    if (BeginZone(kInspector.name, kInspector.id, open))
     {
         // The header names the selected track as the mixer and the Key Editor name it.
         TrackView* track = SelectedTrack(song, state);
-        ZoneHeader("Inspector", track != nullptr ? track->name : std::string());
+        ZoneHeader(kInspector.name, track != nullptr ? track->name : std::string());
 
         // The sections scroll when they're taller than the zone.
         ImGui::BeginChild("##sections", ImVec2(0.0f, 0.0f));

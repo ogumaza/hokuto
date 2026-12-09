@@ -19,6 +19,7 @@
 
 #include "app/theme.h"
 #include "app/widgets.h"
+#include "format/messages.h"
 
 namespace hokuto::app
 {
@@ -377,11 +378,11 @@ MixdownChoice DrawLocation(MixdownView& view)
     }
 
     SettingLabel("Path");
-    const float button = ImGui::CalcTextSize("Choose…").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    ImGui::SetNextItemWidth(-(button + ImGui::GetStyle().ItemSpacing.x));
+    constexpr const char* kChoose = "Choose…";
+    ImGui::SetNextItemWidth(-(ButtonsWidth({kChoose}) + ImGui::GetStyle().ItemSpacing.x));
     StringInput("##folder", &setup.folder);
     ImGui::SameLine();
-    if (ImGui::Button("Choose…"))
+    if (ImGui::Button(kChoose))
     {
         choice = MixdownChoice::kChooseFolder;
     }
@@ -532,9 +533,8 @@ MixdownChoice DrawQueue(MixdownView& view, int console_rate)
 
     // The buttons at the bottom right: Close, then the main action.
     const char* start = actions.waiting ? "Start Queue Export" : "Export Audio";
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float width = ImGui::CalcTextSize(start).x + ImGui::CalcTextSize("Close").x + style.FramePadding.x * 4.0f +
-                        style.ItemSpacing.x;
+    constexpr const char* kClose = "Close";
+    const float width = ButtonsWidth({kClose, start});
     ImGui::SameLine();
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - width));
     if (running)
@@ -544,7 +544,7 @@ MixdownChoice DrawQueue(MixdownView& view, int console_rate)
             choice = MixdownChoice::kStop;
         }
     }
-    else if (ImGui::Button("Close"))
+    else if (ImGui::Button(kClose))
     {
         choice = MixdownChoice::kClose;
     }
@@ -623,7 +623,7 @@ std::string MixdownPreview(const MixdownView& view)
     std::string example = !wave || view.setup.mix || !view.setup.stems ? file() : "";
     if (wave && view.setup.stems)
     {
-        parts.track = "Track 0";
+        parts.track = format::TrackName(0);
         example += (example.empty() ? "" : ", ") + file();
     }
 

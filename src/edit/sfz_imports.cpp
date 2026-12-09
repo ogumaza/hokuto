@@ -336,14 +336,13 @@ public:
 
         for (const auto& [what, count] : left_out_)
         {
-            made.warnings.push_back("Ignored in " + std::to_string(count) + (count == 1 ? " region: " : " regions: ") +
-                                    what + ".");
+            made.warnings.push_back("Ignored in " + xsflib::Counted(count, "region: ", "regions: ") + what + ".");
         }
 
         for (const auto& [section, count] : sections_)
         {
             made.warnings.push_back("Ignored: " + std::to_string(count) + " " + section +
-                                    (count == 1 ? " section." : " sections."));
+                                    xsflib::Plural(count, " section.", " sections."));
         }
 
         try

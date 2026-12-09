@@ -25,6 +25,7 @@
 #include "xsflib/binary.h"
 
 #include "edit/ds_files.h"
+#include "edit/messages.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "format/shared.h"
@@ -38,6 +39,9 @@ namespace
 namespace sdat = ntdlib::sdat;
 
 using sdat::kNoWaveArchive;
+
+// The texts that more than one place of this file writes.
+constexpr char kRebuildChangesSequences[] = "Can't add the item. Rebuilding the archive would change its sequences.";
 
 // The lists of the SYMB block, by the kinds of item.
 constexpr std::size_t kSequenceNames = 0;
@@ -82,7 +86,7 @@ void CheckName(const sdat::ArchiveModel& model, const std::string& name)
     }
     if (name.empty())
     {
-        throw std::invalid_argument("Enter a name for the new item.");
+        throw std::invalid_argument(NoNameRefusal("item"));
     }
     if (name.size() > kMostNameBytes)
     {
@@ -93,7 +97,7 @@ void CheckName(const sdat::ArchiveModel& model, const std::string& name)
     {
         if (std::ranges::find(names, std::optional(name)) != names.end())
         {
-            throw std::invalid_argument("The archive already has an item named " + name + ".");
+            throw std::invalid_argument(NameTakenRefusal(name));
         }
     }
 
@@ -101,7 +105,7 @@ void CheckName(const sdat::ArchiveModel& model, const std::string& name)
     {
         if (names && std::ranges::find(*names, std::optional(name)) != names->end())
         {
-            throw std::invalid_argument("The archive already has an item named " + name + ".");
+            throw std::invalid_argument(NameTakenRefusal(name));
         }
     }
 }
@@ -138,7 +142,7 @@ format::File CutAgain(const format::File& file)
         if (found == new_at.end() || ntdlib::ntr::snd::EncodeSequence(*cut.sequences[found->second]).bytes !=
                                          ntdlib::ntr::snd::EncodeSequence(*file.sequences[sequence]).bytes)
         {
-            throw std::invalid_argument("Can't add the item. Rebuilding the archive would change its sequences.");
+            throw std::invalid_argument(kRebuildChangesSequences);
         }
 
         cut.sequences[found->second] = file.sequences[sequence];
@@ -168,7 +172,7 @@ format::File Rebuilt(const format::File& original, const sdat::ArchiveModel& mod
         imported.sequences.size() > original.sequences.size() + added ? CutAgain(original) : original;
     if (imported.sequences.size() != file.sequences.size() + added)
     {
-        throw std::invalid_argument("Can't add the item. Rebuilding the archive would change its sequences.");
+        throw std::invalid_argument(kRebuildChangesSequences);
     }
 
     for (std::size_t i = 0; i < file.sequences.size(); i++)
@@ -176,7 +180,7 @@ format::File Rebuilt(const format::File& original, const sdat::ArchiveModel& mod
         if (ntdlib::ntr::snd::EncodeSequence(*imported.sequences[i]).bytes !=
             ntdlib::ntr::snd::EncodeSequence(*file.sequences[i]).bytes)
         {
-            throw std::invalid_argument("Can't add the item. Rebuilding the archive would change its sequences.");
+            throw std::invalid_argument(kRebuildChangesSequences);
         }
 
         imported.sequences[i] = file.sequences[i];

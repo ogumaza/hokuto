@@ -19,6 +19,7 @@
 #include "edit/ds_files.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -208,7 +209,7 @@ format::File ChangeDsSound(const format::File& file, const song::DsArchive& arch
             const uint32_t bank = NumberOf(change, sar::kBankItem, "a bank");
             if (bank >= archive.archive.banks.size())
             {
-                throw std::invalid_argument("The archive has no bank " + std::to_string(bank) + ".");
+                throw std::invalid_argument(song::NoArchiveBank(bank));
             }
 
             values.bank = static_cast<uint16_t>(bank);

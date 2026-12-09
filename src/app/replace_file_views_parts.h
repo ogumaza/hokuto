@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/export_warnings.h"
 #include "app/item_views.h"
 #include "app/replace_common.h"
@@ -28,9 +30,6 @@ std::string ItemImportTitle(const ReplaceSource& source, bool bank, bool wave_so
 
 // The warning of the numbers of the new sounds `names`, `sounds` of them from number `first`.
 std::string NewSoundsNumberWarning(const std::vector<std::string>& names, std::size_t first, std::size_t sounds);
-
-// `one` for one of `items`, and `more` for more of them.
-std::string CountVerb(const std::vector<uint32_t>& items, const char* one, const char* more);
 
 // The warning of the sizes of the current file and the new one.
 void WarnFileSizes(ReplaceView& view, const edit::FileChanges& changes, const edit::IncomingFile& incoming);
@@ -87,8 +86,8 @@ void WarnSharing(ReplaceView& view, const Archive& archive, const ReplaceSource&
     {
         view.warnings.push_back(
             ItemNames(archive, incoming.kind, sharing) +
-            CountVerb(sharing, " uses the same file. It also gets", " use the same file. They also get") + " the new " +
-            kind + ".");
+            xsflib::Plural(sharing.size(), " uses the same file. It also gets", " use the same file. They also get") +
+            " the new " + kind + ".");
     }
 }
 
@@ -108,17 +107,17 @@ void WarnPastEnd(ReplaceView& view, const Archive& archive, const edit::Incoming
         {
             list.push_back(ItemName(archive, edit::FileKind::kWaveSoundFile, sound));
         }
-        view.warnings.push_back("The new wave archive has only " + Grouped(changes.count) +
-                                (changes.count == 1 ? " wave. " : " waves. ") + NameList(list) +
-                                (list.size() == 1 ? " uses" : " use") +
+        view.warnings.push_back("The new wave archive has only " + Grouped(changes.count) + " " +
+                                xsflib::Plural(changes.count, "wave. ", "waves. ") + NameList(list) +
+                                xsflib::Plural(list.size(), " uses", " use") +
                                 " waves past the end. Notes using them will be silent.");
     }
     else if (!changes.past_sounds.empty())
     {
-        view.warnings.push_back("The new wave sound file has only " + Grouped(changes.count) +
-                                (changes.count == 1 ? " wave sound. " : " wave sounds. ") +
+        view.warnings.push_back("The new wave sound file has only " + Grouped(changes.count) + " " +
+                                xsflib::Plural(changes.count, "wave sound. ", "wave sounds. ") +
                                 ItemNames(archive, edit::FileKind::kWaveSoundFile, changes.past_sounds) +
-                                CountVerb(changes.past_sounds, " uses a wave sound", " use wave sounds") +
+                                xsflib::Plural(changes.past_sounds.size(), " uses a wave sound", " use wave sounds") +
                                 " past the end and will be silent.");
     }
 }

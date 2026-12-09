@@ -723,12 +723,13 @@ void TestRefusals(Flavor flavor)
     const std::vector<uint32_t> kOnlyWaveSound = {kWaveSound};
 
     XSFLIB_CHECK(JoinGroups(file, kNone, kOnlySeqA, {}) == file && JoinGroups(file, kOnlyGroupA, kNone, {}) == file);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { JoinGroups(file, kPast, kOnlySeqA, {}); }) ==
-                 "The archive has no group 9.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { JoinGroups(TestFile(flavor, false), kBeside, kOnlySeqA, {}); }) ==
-                 "The game stores group GROUP_BESIDE in a separate file. The .hok file doesn't contain it.");
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { JoinGroups(file, kOnlyGroupA, kOnlyWaveSound, {}); }) ==
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { JoinGroups(file, kPast, kOnlySeqA, {}); }),
+                    "The archive has no group 9.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { JoinGroups(TestFile(flavor, false), kBeside, kOnlySeqA, {}); }),
+        "The game stores group GROUP_BESIDE in a separate file. The .hok file doesn't contain it.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { JoinGroups(file, kOnlyGroupA, kOnlyWaveSound, {}); }),
         "Group GROUP_A contains links to archive files. A file that it would require exists only inside groups. "
         "Hokuto can't link to it.");
 }
@@ -795,10 +796,10 @@ void TestNewGroups(Flavor flavor)
     };
 
     XSFLIB_CHECK(hokuto::edit::AddGroups(file, {}) == file);
-    XSFLIB_CHECK(refusal({""}) == "Enter a name for the new group.");
-    XSFLIB_CHECK(refusal({"GROUP_A"}) == "The archive already has an item named GROUP_A.");
-    XSFLIB_CHECK(refusal({"SEQ_B"}) == "The archive already has an item named SEQ_B.");
-    XSFLIB_CHECK(refusal({"GROUP_NEW", "GROUP_NEW"}) == "Two of the new groups have the same name: GROUP_NEW.");
+    SEQLIB_CHECK_EQ(refusal({""}), "Enter a name for the new group.");
+    SEQLIB_CHECK_EQ(refusal({"GROUP_A"}), "The archive already has an item named GROUP_A.");
+    SEQLIB_CHECK_EQ(refusal({"SEQ_B"}), "The archive already has an item named SEQ_B.");
+    SEQLIB_CHECK_EQ(refusal({"GROUP_NEW", "GROUP_NEW"}), "Two of the new groups have the same name: GROUP_NEW.");
 }
 
 // The model form keeps the groups. The model gives the archive and the group file beside it back. The group file counts

@@ -327,8 +327,8 @@ void TestMoves()
     XSFLIB_CHECK(held->moved_controls.empty() && held->refused ==
                                                      "The notes of this track set its timing here. Hokuto "
                                                      "doesn't support moving this command in time yet.");
-    XSFLIB_CHECK(conditional->refused == "Can't move a command that runs only if the last comparison was true.");
-    XSFLIB_CHECK(WhyPointsStay(track, state, 6) == "Can't move a command that reads or changes a variable.");
+    SEQLIB_CHECK_EQ(conditional->refused, "Can't move a command that runs only if the last comparison was true.");
+    SEQLIB_CHECK_EQ(WhyPointsStay(track, state, 6), "Can't move a command that reads or changes a variable.");
 }
 
 // A drawn point puts a command of its setting in at its tick, and Delete removes the commands of the points. A point
@@ -358,7 +358,7 @@ void TestDrawAndDelete()
     XSFLIB_CHECK(!same);
     SEQLIB_REQUIRE(variable);
     XSFLIB_CHECK(variable->added_controls.empty() && variable->changed_controls.empty());
-    XSFLIB_CHECK(variable->refused == "The value here comes from a variable. Edit it in the List Editor.");
+    SEQLIB_CHECK_EQ(variable->refused, "The value here comes from a variable. Edit it in the List Editor.");
     XSFLIB_CHECK(removed.name == "Delete" && removed.removed_controls == (std::set<uint32_t>{4, 8}));
 }
 

@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/sound_section.h"
 #include "app/theme.h"
 #include "app/views.h"
@@ -235,8 +237,7 @@ bool DrawArchiveRow(ImDrawList* draw, const BrowserArchive& archive, float width
     {
         expanded = !expanded;
     }
-    ItemTooltip(archive.name + (archive.sounds == 1 ? ": 1 sequence sound"
-                                                    : ": " + std::to_string(archive.sounds) + " sequence sounds"));
+    ItemTooltip(archive.name + ": " + xsflib::Counted(archive.sounds, "sequence sound", "sequence sounds"));
 
     return expanded;
 }
@@ -536,9 +537,9 @@ void DrawBrowser(const std::vector<BrowserGroup>& groups, const std::vector<Brow
         return;
     }
 
-    if (BeginZone(kBrowser, open))
+    if (BeginZone(kBrowser.name, kBrowser.id, open))
     {
-        ZoneHeader("Browser", file);
+        ZoneHeader(kBrowser.name, file);
         DrawSearchField(state);
 
         // The tree scrolls under the search field. The Sound section sits under the tree. While the section is closed,

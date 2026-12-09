@@ -26,6 +26,7 @@
 #include "ntdlib/sar/layout.h"
 #include "ntdlib/sdat/formats.h"
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 
 #include "edit/dse_banks.h"
 #include "edit/dse_files.h"
@@ -483,8 +484,8 @@ std::vector<std::string> DseWaveUses(const song::DseSet& set, uint32_t bank, uin
     {
         if (splits > 0)
         {
-            uses.push_back(song::DseBankName(*set.banks[place].bank) + ": " + std::to_string(splits) +
-                           (splits == 1 ? " split" : " splits"));
+            uses.push_back(song::DseBankName(*set.banks[place].bank) + ": " +
+                           xsflib::Counted(splits, "split", "splits"));
         }
     }
 

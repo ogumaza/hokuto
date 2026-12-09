@@ -20,10 +20,12 @@
 #include "ntdlib/sdat/formats.h"
 
 #include "edit/dse_files_parts.h"
+#include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "song/dse.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -46,7 +48,7 @@ const dse::WaveInfo& WaveAt(const song::DseSet& set, uint32_t bank, uint32_t wav
 {
     if (bank >= set.banks.size())
     {
-        throw std::runtime_error("The image has no bank " + std::to_string(bank) + ".");
+        throw std::runtime_error(song::NoImageBank(bank));
     }
 
     const dse::WaveBank& held = *set.banks[bank].bank;
@@ -460,12 +462,11 @@ format::File WithDseWave(const format::File& file, const song::DseSet& set, uint
         const uint32_t step = ntdlib::sdat::SamplesPerWord(encoding);
         if (values.loop_start % step != 0)
         {
-            throw std::invalid_argument("The loop start of this wave must be a multiple of " + std::to_string(step) +
-                                        " samples.");
+            throw std::invalid_argument(kLoopStartMultiple + std::to_string(step) + " samples.");
         }
         if (values.loop_start >= ntdlib::sdat::SamplesInWords(encoding, end))
         {
-            throw std::invalid_argument("The loop must start before the end of the wave.");
+            throw std::invalid_argument(kLoopBeforeWaveEnd);
         }
     }
 

@@ -66,7 +66,7 @@ std::optional<std::vector<std::array<uint8_t, 0x10>>> ProgramLfos(const song::Ds
 {
     for (const std::shared_ptr<const ntdlib::dse::WaveBank>& held : set.sounds.at(sound).banks)
     {
-        if (song::DseBankId(*held) != bank || !held->instruments)
+        if (held->Id() != bank || !held->instruments)
         {
             continue;
         }

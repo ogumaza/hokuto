@@ -242,7 +242,7 @@ ConvertedTrackPlace NewTrackPlace(const Sequence& timeline, uint8_t number)
 {
     const Song song = ReadSong(timeline);
     const std::string prefix = std::string(kLabelPrefix) + song.name + "_";
-    ConvertedTrackPlace place{prefix + "Track_" + std::to_string(number), 0, {}};
+    ConvertedTrackPlace place{prefix + kTrackLabel + std::to_string(number), 0, {}};
     std::map<std::string, uint32_t> items;
     for (const Label& label : timeline.labels)
     {

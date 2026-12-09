@@ -35,7 +35,9 @@
 #include "xsflib/binary.h"
 
 #include "format/krawall.h"
+#include "format/messages.h"
 #include "song/driver_player.h"
+#include "song/messages.h"
 #include "song/midi_export.h"
 #include "song/sequence.h"
 
@@ -445,7 +447,7 @@ const DriverRules& KrawallRules(uint8_t revision)
     static const std::array<KrawallDriverRules, 2> rules = {KrawallDriverRules(0), KrawallDriverRules(1)};
     if (revision >= rules.size())
     {
-        throw std::invalid_argument("Krawall has no revision " + std::to_string(revision));
+        throw std::invalid_argument(format::NoRevision(format::Engine::kKrawall, revision));
     }
 
     return rules[revision];
@@ -596,7 +598,7 @@ ntdlib::sequence_export::Conversion KrawallRom::Converted(uint32_t sound,
 {
     if (sound >= SoundCount())
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     agblib::sequence_export::krawall::SongFiles converted =
@@ -764,7 +766,7 @@ std::shared_ptr<const KrawallRom> LoadKrawallRom(std::vector<uint8_t> bytes)
     std::string error;
     if (!krawall::DetectDriver(rom->rom, {}, rom->info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Krawall"
+        throw xsflib::FormatError(error.empty() ? format::MissingDriver(format::Engine::kKrawall)
                                                 : "Can't read Krawall's tables: " + error);
     }
     if (rom->Sounds().empty())

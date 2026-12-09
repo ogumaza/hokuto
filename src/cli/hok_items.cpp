@@ -385,12 +385,11 @@ std::filesystem::path SfzFolder(const ArchiveInput& input, uint32_t index, const
                                 const std::filesystem::path& folder,
                                 std::map<uint16_t, std::shared_ptr<const ntdlib::dse::WaveBank>>& bank_ids)
 {
-    namespace song = hokuto::song;
     std::filesystem::path place = folder;
     if (input.played.Dse())
     {
         const std::shared_ptr<const ntdlib::dse::WaveBank>& found = input.played.Dse()->banks[index].bank;
-        const auto [first, fresh] = bank_ids.try_emplace(song::DseBankId(*found), found);
+        const auto [first, fresh] = bank_ids.try_emplace(found->Id(), found);
         if (!fresh && first->second->Write() != found->Write())
         {
             place /= xsflib::PathFromUtf8(name);

@@ -4,6 +4,7 @@
 // pieces and fields.
 
 #include "format/file_parts.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -299,7 +300,7 @@ std::vector<Sequence> ReadSequences(std::span<const uint8_t> chunk)
         {
             if (ntdlib::commands::HasTarget(item.kind) && !item.target_outside && item.target > items)
             {
-                Damaged("a command of sequence " + std::to_string(s) + " goes past its end");
+                Damaged(CommandPastEnd(s));
             }
         }
     }
@@ -430,15 +431,15 @@ std::vector<uint8_t> NativeChunk(const File& file)
     const NativeArchive& native = *file.native;
     if (native.gba_filler && native.engine != Engine::kGba && !native.driver)
     {
-        throw std::invalid_argument("only a GBA ROM's songs can go into filler runs");
+        throw std::invalid_argument(kFillerOnGbaOnly);
     }
     if (native.gba_note_arguments < 2 || native.gba_note_arguments > 3)
     {
-        throw std::invalid_argument("a note of MusicPlayer2000 reads 2 or 3 argument bytes");
+        throw std::invalid_argument(kMp2kArgumentBytes);
     }
     if (native.gba_note_arguments == 2 && native.engine != Engine::kGba)
     {
-        throw std::invalid_argument("only a GBA ROM with MusicPlayer2000 holds notes of 2 argument bytes");
+        throw std::invalid_argument(kTwoByteNotesOnGba);
     }
 
     const Driver* driver = WrittenDriverOf(native);
@@ -643,7 +644,7 @@ void ReadNativeDriver(In& in, NativeArchive& native, const Driver& driver)
 
     if (!driver.Facts().filler_runs && (native.gba_filler || runs != 0))
     {
-        Damaged(std::string(driver.Facts().title) + " can't put songs into filler runs");
+        Damaged(NoFillerRuns(driver.Facts().title));
     }
 
     if (driver.Facts().rooms)

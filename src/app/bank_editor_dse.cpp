@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/bank_editor.h"
 #include "app/bank_editor_parts.h"
 #include "app/item_views.h"
@@ -115,18 +117,20 @@ void DseSliderRow(const char* label, const char* name, const char* tooltip, cons
                   BankEditorState& state, bool* released)
 {
     FieldLabel(label, tooltip);
-    const bool holding = state.dse_held && state.held_name == name;
+    ImGui::PushID(label);
+    const ImGuiID slider = ImGui::GetID("##value");
+    const bool holding = state.dse_held && state.held_slider == slider;
     edit::DseSplit changed = holding ? *state.dse_held : split;
     float shown = get(changed);
-    ImGui::PushID(label);
     if (ValueSlider("##value", &shown, range, reset, format.c_str(),
                     ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), &typed))
     {
         set(changed, std::clamp(shown, typed.low, typed.high));
         state.dse_held = changed;
+        state.held_slider = slider;
         state.held_name = name;
     }
-    *released = *released || (SliderReleased() && state.dse_held && state.held_name == name);
+    *released = *released || (SliderReleased() && state.dse_held && state.held_slider == slider);
     ImGui::PopID();
 }
 
@@ -182,8 +186,8 @@ const DseSplitRow* SelectedDseRow(const DseProgramView& program, BankEditorState
 void DrawDsePrograms(const DseBankView& view, BankEditorState& state, ImVec2 pos, ImVec2 size)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    DrawCaps(draw, pos, theme::kTextMuted, "PROGRAMS");
-    const float caps = CapsSize("PROGRAMS").y + Px(6.0f);
+    DrawCaps(draw, pos, theme::kTextMuted, kProgramsTitle);
+    const float caps = CapsSize(kProgramsTitle).y + Px(6.0f);
     const ImVec2 list_min(pos.x, pos.y + caps);
     const ImVec2 list_size(size.x, std::max(size.y - caps, Px(kRowHeight)));
     ImGui::SetCursorScreenPos(list_min);
@@ -229,8 +233,7 @@ void DrawDsePrograms(const DseBankView& view, BankEditorState& state, ImVec2 pos
             }
             std::array<char, 8> number{};
             std::snprintf(number.data(), number.size(), "%03u", program.program);
-            const std::string kind =
-                std::to_string(program.rows.size()) + (program.rows.size() == 1 ? " split" : " splits");
+            const std::string kind = xsflib::Counted(program.rows.size(), "split", "splits");
             const float top = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f -
                               TextSize(text, theme::kTextSize, kind).y * 0.5f;
             DrawText(draw_list, figures, theme::kTextSize, ImVec2(left, top), theme::kTextMuted, number.data());
@@ -404,9 +407,7 @@ void DrawDseFacts(const DseBankView& view, ImVec2 pos, ImVec2 size, bool top)
     }
     else
     {
-        FactLine(
-            "Edits affect " + std::to_string(view.sounds.size()) + (view.sounds.size() == 1 ? " sound: " : " sounds: "),
-            view.sounds);
+        FactLine("Edits affect " + xsflib::Counted(view.sounds.size(), "sound: ", "sounds: "), view.sounds);
     }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
@@ -420,7 +421,7 @@ BankEdit DrawDseBankEditor(const DseBankView& view, BankEditorState& state, cons
     // The window of a bank, with the same parts as the window of a DS bank: the list of programs on the left, then a
     // program's splits, the keys and velocities of the selected one, the keyboard and its fields. The facts go across
     // the bottom.
-    const std::string title = "Bank Editor - " + view.name + "###BankEditor";
+    const std::string title = BankEditorTitle(view.name);
     BankEdit edit;
     ForgetDropTargets(state);
     if (!BeginBankEditorWindow(title, state, open))

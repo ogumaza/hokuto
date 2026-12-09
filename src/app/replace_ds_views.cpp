@@ -21,9 +21,11 @@
 #include "ntdlib/sdat/cut.h"
 #include "ntdlib/sdat/formats.h"
 #include "xsflib/files.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_view.h"
 #include "edit/converter.h"
@@ -54,6 +56,7 @@ using replace_common::LengthText;
 using replace_common::LoopText;
 using replace_common::MidiSource;
 using replace_common::NameRefusal;
+using replace_common::NewStreamText;
 using replace_common::OfferDsRates;
 using replace_common::OfferPresentLoop;
 using replace_common::PairedDrumNotes;
@@ -108,8 +111,9 @@ ReplaceView MakeDsFileReplaceView(const ReplaceSource& source, edit::FileKind ki
     view.sequence = false;
     view.title = "Replace " + (bank ? song::DsBankName(archive, item) : song::DsWaveArchiveName(archive, item));
     view.heading = bank ? "Bank file" : "Wave archive file";
-    view.source = source.file_name + (bank ? ": DS bank file, " : ": DS wave archive file, ") + Grouped(count) +
-                  (bank ? (count == 1 ? " instrument" : " instruments") : (count == 1 ? " wave" : " waves"));
+    view.source =
+        source.file_name + (bank ? ": DS bank file, " : ": DS wave archive file, ") + Grouped(count) +
+        (bank ? xsflib::Plural(count, " instrument", " instruments") : xsflib::Plural(count, " wave", " waves"));
     view.warnings =
         bank ? edit::DsBankWarnings(archive, item, bytes) : edit::DsWaveArchiveWarnings(archive, item, bytes);
     OfferDsSounds(view, archive,
@@ -347,8 +351,8 @@ std::string FillDsBankImport(ReplaceView& view, const ReplaceSource& source, std
     const std::size_t instruments = edit::DsBankInstruments(bytes);
     view.source = source.new_bank ? "An empty bank to fill in the Bank Editor. Use Wave Archives… there to choose "
                                     "the wave archives it uses."
-                                  : source.file_name + ": DS bank file, " + Grouped(instruments) +
-                                        (instruments == 1 ? " instrument, " : " instruments, ") + size;
+                                  : source.file_name + ": DS bank file, " + Grouped(instruments) + " " +
+                                        xsflib::Plural(instruments, "instrument, ", "instruments, ") + size;
     number = "BANK_" + std::to_string(tables.banks.size());
 
     const std::vector<uint32_t> wave_archives = song::DsWaveArchives(archive);
@@ -360,7 +364,7 @@ std::string FillDsBankImport(ReplaceView& view, const ReplaceSource& source, std
     {
         const int target = row < rows.size() ? rows[row] : -1;
         view.wave_archive_rows.push_back({"Slot " + std::to_string(slots[row].slot) + " (" + Grouped(slots[row].waves) +
-                                              (slots[row].waves == 1 ? " wave)" : " waves)"),
+                                              xsflib::Plural(slots[row].waves, " wave)", " waves)"),
                                           target});
     }
 
@@ -448,8 +452,8 @@ ReplaceView MakeDsImportView(const ReplaceSource& source, edit::DsNewItem kind, 
     else
     {
         const std::size_t waves = edit::DsWaveArchiveWaves(bytes);
-        view.source = source.file_name + ": DS wave archive file, " + Grouped(waves) +
-                      (waves == 1 ? " wave, " : " waves, ") + size;
+        view.source = source.file_name + ": DS wave archive file, " + Grouped(waves) + " " +
+                      xsflib::Plural(waves, "wave, ", "waves, ") + size;
         number = "WAVEARC_" + std::to_string(tables.wave_archives.size());
     }
 
@@ -517,7 +521,7 @@ ReplaceView MakeDsNewWaveView(const ReplaceSource& source, const edit::IncomingW
         WavWarnings(incoming, view.warnings, false, true);
         if (incoming.channels == 2)
         {
-            view.warnings.push_back("The WAV file is stereo, but DS waves are mono. The two channels are mixed down.");
+            view.warnings.push_back(kDsMixedToMono);
         }
     }
 
@@ -571,7 +575,7 @@ ReplaceView MakeDsWaveReplaceView(const ReplaceSource& source, uint32_t wave, co
         WavWarnings(incoming, view.warnings, false, true);
         if (incoming.channels == 2)
         {
-            view.warnings.push_back("The WAV file is stereo, but DS waves are mono. The two channels are mixed down.");
+            view.warnings.push_back(kDsMixedToMono);
         }
     }
     if (!edit::SameDsTimer(changes.rate, incoming.rate))
@@ -606,9 +610,7 @@ ReplaceView MakeDsStreamReplaceView(const ReplaceSource& source, const edit::Inc
 
     if (changes.loop && !incoming.loop)
     {
-        view.warnings.push_back(
-            "The current stream loops, but the new one doesn't. The sound stops at the end of the "
-            "stream.");
+        view.warnings.push_back(kNewStreamEnds);
     }
     else if (!changes.loop && incoming.loop)
     {
@@ -622,9 +624,8 @@ ReplaceView MakeDsStreamReplaceView(const ReplaceSource& source, const edit::Inc
     }
     if (changes.channels != incoming.channels)
     {
-        view.warnings.push_back("The current stream has " + std::to_string(changes.channels) +
-                                (changes.channels == 1 ? " channel" : " channels") + ". The new one has " +
-                                std::to_string(incoming.channels) + ".");
+        view.warnings.push_back("The current stream has " + xsflib::Counted(changes.channels, "channel", "channels") +
+                                ". The new one has " + std::to_string(incoming.channels) + ".");
     }
     if (changes.rate != incoming.rate)
     {
@@ -691,8 +692,7 @@ ReplaceView MakeDsStreamImportView(const ReplaceSource& source, const edit::Inco
     {
         WavWarnings(incoming, view.warnings, true);
     }
-    view.warnings.push_back("The new stream is " + std::string(EncodingText(incoming.encoding)) + " (" +
-                            SizeText(incoming.bytes.size()) + ").");
+    view.warnings.push_back(NewStreamText(incoming.encoding, incoming.bytes.size()) + ".");
     view.warnings.push_back(
         "Games play streams by number. The new stream plays only if the game code is changed to play it.");
 

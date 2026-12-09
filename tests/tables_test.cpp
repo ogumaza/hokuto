@@ -310,7 +310,7 @@ void TestNewPlaces(Flavor flavor)
     unread.native.Edit(set_priority);
     const std::string message =
         xsflib::testing::ErrorOf<std::invalid_argument>([&] { hokuto::format::ExportArchive(unread); });
-    XSFLIB_CHECK(message == "The archive tables have no field for the channel priority of sound WSD_SOUND.");
+    SEQLIB_CHECK_EQ(message, "The archive tables have no field for the channel priority of sound WSD_SOUND.");
 }
 
 // After an export's tables grow, the files after them move. The sequences of the archive's files and the fields of the
@@ -371,36 +371,36 @@ void TestRefusals()
         "A sound has four bank slots. Each slot can contain a bank of the archive, or none.";
     const std::string kTracksMessage = "A sound must allocate at least one of tracks 0–15.";
 
-    XSFLIB_CHECK(Refusal(file, kPlain, {SoundValue::kPanMode, 0, 1}) ==
-                 "Can't add a field for the pan of sound SEQ_PLAIN to the archive tables.");
-    XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kActorPlayer, 0, 1}) ==
-                 "Can't add a field for the priorities of sound WSD_SOUND to the archive tables.");
-    XSFLIB_CHECK(Refusal(file, kPlain, {SoundValue::kReleasePriorityFix, 0, 1}) ==
-                 "Can't add a field for the channel priority of sound SEQ_PLAIN to the archive tables.");
-    XSFLIB_CHECK(Refusal(file, kPlain, {SoundValue::kReverb, 0, 1}) == "Only GBA songs have a reverb setting.");
+    SEQLIB_CHECK_EQ(Refusal(file, kPlain, {SoundValue::kPanMode, 0, 1}),
+                    "Can't add a field for the pan of sound SEQ_PLAIN to the archive tables.");
+    SEQLIB_CHECK_EQ(Refusal(file, kWaveSound, {SoundValue::kActorPlayer, 0, 1}),
+                    "Can't add a field for the priorities of sound WSD_SOUND to the archive tables.");
+    SEQLIB_CHECK_EQ(Refusal(file, kPlain, {SoundValue::kReleasePriorityFix, 0, 1}),
+                    "Can't add a field for the channel priority of sound SEQ_PLAIN to the archive tables.");
+    SEQLIB_CHECK_EQ(Refusal(file, kPlain, {SoundValue::kReverb, 0, 1}), "Only GBA songs have a reverb setting.");
     XSFLIB_CHECK(Refusal(file, kPlain, {SoundValue::kPanCurve, 0, 0}).empty());
     XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kPlayerPriority, 0, 64}).empty());
     XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kBank, 0, kBankA}) == kNotSequence);
     XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kChannelPriority, 0, 3}) == kNotSequence);
     XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kTracks, 0, 1}) == kNotSequence);
     XSFLIB_CHECK(Refusal(file, kWaveSound, {SoundValue::kReleasePriorityFix, 0, 1}) == kNotSequence);
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kPanMode, 0, 2}) == "The pan mode must be from 0 to 1.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kPanCurve, 0, 9}) == "The pan curve must be from 0 to 8.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kActorPlayer, 0, 4}) == "The actor player must be from 0 to 3.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kVolume, 0, 256}) == "The volume must be from 0 to 255.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kChannelPriority, 0, 128}) ==
-                 "The channel priority must be from 0 to 127.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kPlayer, 0, sar::ItemId(sar::kPlayerItem, 2)}) ==
-                 "The archive has no such player.");
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kPlayer, 0, kBankA}) == "The archive has no such player.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kPanMode, 0, 2}), "The pan mode must be from 0 to 1.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kPanCurve, 0, 9}), "The pan curve must be from 0 to 8.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kActorPlayer, 0, 4}), "The actor player must be from 0 to 3.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kVolume, 0, 256}), "The volume must be from 0 to 255.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kChannelPriority, 0, 128}),
+                    "The channel priority must be from 0 to 127.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kPlayer, 0, sar::ItemId(sar::kPlayerItem, 2)}),
+                    "The archive has no such player.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kPlayer, 0, kBankA}), "The archive has no such player.");
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kBank, 0, sar::ItemId(sar::kBankItem, 2)}) == kSlotsMessage);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kBank, 4, kBankA}) == kSlotsMessage);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kBank, -1, kBankA}) == kSlotsMessage);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kTracks, 0, 0}) == kTracksMessage);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kTracks, 0, 0x10000}) == kTracksMessage);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kTracks, 0, 0xFFFF}).empty());
-    XSFLIB_CHECK(Refusal(file, 3, {SoundValue::kVolume, 0, 1}) == "The archive has no such sound.");
-    XSFLIB_CHECK(Refusal(File{}, 0, {SoundValue::kVolume, 0, 1}) == "This file contains no sound archive tables.");
+    SEQLIB_CHECK_EQ(Refusal(file, 3, {SoundValue::kVolume, 0, 1}), "The archive has no such sound.");
+    SEQLIB_CHECK_EQ(Refusal(File{}, 0, {SoundValue::kVolume, 0, 1}), "This file contains no sound archive tables.");
 }
 
 // A 3DS sound takes a new player, volume, tracks, player priority and actor player, and its old values give the archive
@@ -501,8 +501,8 @@ void TestWii()
     const std::string kSlot = "A Wii sound uses only one bank, in slot 0.";
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kBank, 1, kEmpty}) == kSlot);
     XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kBank, -1, kEmpty}) == kSlot);
-    XSFLIB_CHECK(Refusal(file, kSong, {SoundValue::kActorPlayer, 0, 1}) ==
-                 "Hokuto doesn't read actor players in Wii archives.");
+    SEQLIB_CHECK_EQ(Refusal(file, kSong, {SoundValue::kActorPlayer, 0, 1}),
+                    "Hokuto doesn't read actor players in Wii archives.");
 
     // The versions before 1.2 and 1.3.
     const File old_file = hokuto::format::ImportWiiArchive(WiiArchive(0x0101));
@@ -511,10 +511,10 @@ void TestWii()
         "Wii archives store the pan mode and pan curve from version 1.2 on. This archive is version 1.1.";
     XSFLIB_CHECK(Refusal(old_file, kSong, {SoundValue::kPanMode, 0, 0}) == kPan);
     XSFLIB_CHECK(Refusal(old_file, kSong, {SoundValue::kPanCurve, 0, 1}) == kPan);
-    XSFLIB_CHECK(Refusal(old_file, kSong, {SoundValue::kReleasePriorityFix, 0, 1}) ==
-                 "Wii archives store the release priority fix from version 1.3 on. This archive is version 1.1.");
-    XSFLIB_CHECK(Refusal(middle, kSong, {SoundValue::kReleasePriorityFix, 0, 1}) ==
-                 "Wii archives store the release priority fix from version 1.3 on. This archive is version 1.2.");
+    SEQLIB_CHECK_EQ(Refusal(old_file, kSong, {SoundValue::kReleasePriorityFix, 0, 1}),
+                    "Wii archives store the release priority fix from version 1.3 on. This archive is version 1.1.");
+    SEQLIB_CHECK_EQ(Refusal(middle, kSong, {SoundValue::kReleasePriorityFix, 0, 1}),
+                    "Wii archives store the release priority fix from version 1.3 on. This archive is version 1.2.");
     XSFLIB_CHECK(Refusal(middle, kSong, {SoundValue::kPanCurve, 0, 4}).empty());
     XSFLIB_CHECK(Refusal(old_file, kSong, {SoundValue::kVolume, 0, 10}).empty());
 

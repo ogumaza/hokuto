@@ -125,9 +125,9 @@ void App::ReadSetting(std::string_view line)
     }
     else if (key == "TrackColours")
     {
-        for (std::size_t i = 0; i < kTrackColourNames.size(); i++)
+        for (std::size_t i = 0; i < kTrackColourKeys.size(); i++)
         {
-            if (value == kTrackColourNames[i])
+            if (value == kTrackColourKeys[i])
             {
                 settings_.track_colours = static_cast<TrackColours>(i);
             }
@@ -155,7 +155,7 @@ void App::WriteSettings(ImGuiTextBuffer& out) const
         out.appendf("RecentProject=%s\n", path.c_str());
     }
     out.appendf("DsiDigestKey=%s\n", settings_.dsi_key.c_str());
-    out.appendf("TrackColours=%s\n\n", kTrackColourNames[static_cast<std::size_t>(settings_.track_colours)]);
+    out.appendf("TrackColours=%s\n\n", kTrackColourKeys[static_cast<std::size_t>(settings_.track_colours)]);
 }
 
 } // namespace hokuto::app

@@ -180,8 +180,8 @@ void TestDsNoteOverTheEnd()
     const DsSong tied_song = DsSongOf(tied);
     NoteEdit held = EditOf(tied_song.played, 0);
     held.length = 60;
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { EditNotes(tied, tied_song.sequence, std::vector<NoteEdit>{held}); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { EditNotes(tied, tied_song.sequence, std::vector<NoteEdit>{held}); }),
         "The track ends before this note does. Moving the end could change other notes too. To move it "
         "anyway, lengthen the wait before the End in the List Editor.");
 }

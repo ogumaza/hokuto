@@ -422,7 +422,7 @@ void TestGroupSequences()
     const File copied = AddSequenceSound(file, 1, "SEQ_COPY", NewSequence(Flavor::kNx), kMain, {});
     const SoundArchive read = Load(hokuto::format::ExportArchive(copied), Flavor::kNx);
     SEQLIB_REQUIRE(read.Sounds().size() == 3);
-    XSFLIB_CHECK(read.Sounds()[2].name == "SEQ_COPY");
+    SEQLIB_CHECK_EQ(read.Sounds()[2].name, "SEQ_COPY");
     XSFLIB_CHECK(FileOf(read, 2).version == 0x00010000);
 }
 
@@ -692,7 +692,7 @@ void TestWaveSoundNames()
     XSFLIB_CHECK((WaveSoundNames("SE", 3) == std::vector<std::string>{"SE_0", "SE_1", "SE_2"}));
     const std::vector<std::string> twelve = WaveSoundNames("SE", 12);
     XSFLIB_CHECK(twelve.size() == 12 && twelve.front() == "SE_00" && twelve[9] == "SE_09" && twelve.back() == "SE_11");
-    XSFLIB_CHECK(WaveSoundNames("SE", 10).back() == "SE_09");
+    SEQLIB_CHECK_EQ(WaveSoundNames("SE", 10).back(), "SE_09");
 }
 
 // The new wave sounds of a file of three: each copies the sequence sound's settings, plays its wave sound of the new
@@ -924,18 +924,19 @@ void TestWiiSequenceSettings()
         WiiModelOf(hokuto::edit::AddWiiSequenceSound(file, std::nullopt, "SEQ_NEW", incoming, 0, {}));
     SEQLIB_REQUIRE(plain.sounds.size() == 4);
     XSFLIB_CHECK(plain.sounds[3].volume == 127 && plain.sounds[3].bank == 0 && plain.sounds[3].player_id == 0);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::AddWiiSequenceSound(file, 0, "SEQ_TWO", incoming, 0, {}); }) ==
-                 "The archive already has an item named SEQ_TWO.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::AddWiiSequenceSound(file, 1, "SEQ_NEW", incoming, 0, {}); }) ==
-                 "The sound to copy isn't a sequence sound.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     {
-                         hokuto::edit::AddWiiSequenceSound(file, 0, "SEQ_NEW", incoming, 0, {},
-                                                           std::vector<uint32_t>{sar::kNoItem});
-                     }) == "A Wii sequence sound requires a bank. Choose one for its slot.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiSequenceSound(file, 0, "SEQ_TWO", incoming, 0, {}); }),
+        "The archive already has an item named SEQ_TWO.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::AddWiiSequenceSound(file, 1, "SEQ_NEW", incoming, 0, {}); }),
+        "The sound to copy isn't a sequence sound.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&]
+                        {
+                            hokuto::edit::AddWiiSequenceSound(file, 0, "SEQ_NEW", incoming, 0, {},
+                                                              std::vector<uint32_t>{sar::kNoItem});
+                        }),
+                    "A Wii sequence sound requires a bank. Choose one for its slot.");
     XSFLIB_CHECK(Refused(
         [&]
         {
@@ -1015,9 +1016,9 @@ void TestWiiModelForm()
     XSFLIB_CHECK(modelled_bank.form == hokuto::format::ArchiveForm::kModel &&
                  WiiModelOf(modelled_bank).banks.size() == 2);
     const File later = hokuto::format::ImportArchive(BankArchive(Flavor::kNx), Flavor::kNx);
-    XSFLIB_CHECK(
+    SEQLIB_CHECK_EQ(
         ErrorOf<std::invalid_argument>(
-            [&] { hokuto::edit::AddWiiBank(later, "BANK_NEW", rsar_files::MakeNewBank(), rsar_files::MakeRwar()); }) ==
+            [&] { hokuto::edit::AddWiiBank(later, "BANK_NEW", rsar_files::MakeNewBank(), rsar_files::MakeRwar()); }),
         "The file contains no Wii archive.");
 }
 
@@ -1034,8 +1035,8 @@ void TestCutShortWiiArchive()
     const std::optional<std::string> refused = hokuto::edit::WiiAdditionsRefused(cut);
 
     XSFLIB_CHECK(refused == "Can't add items to this archive. It's cut short: its tables refer to data past its end.");
-    XSFLIB_CHECK(xsflib::testing::ErrorOf<xsflib::FormatError>([&] { hokuto::format::InModelForm(cut); }) ==
-                 "the archive is cut short, and a file in the model form requires the whole archive");
+    SEQLIB_CHECK_EQ(xsflib::testing::ErrorOf<xsflib::FormatError>([&] { hokuto::format::InModelForm(cut); }),
+                    "the archive is cut short, and a file in the model form requires the whole archive");
 }
 
 // The Import window reads the groups and the refusal of the Wii's archive from the archive that an export writes, with

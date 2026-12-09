@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "xsflib/ascii.h"
+#include "xsflib/text.h"
 
+#include "edit/conversion_warnings.h"
 #include "format/kinds.h"
 
 namespace hokuto::edit
@@ -28,7 +30,7 @@ seqlib::midi::File ReadMidiToImport(std::span<const uint8_t> midi)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't read the MIDI file. " + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the MIDI file", error.what()));
     }
 
     if ((file.division & 0x8000) != 0 || file.division == 0)
@@ -77,8 +79,7 @@ void AddLeftOutWarnings(const std::map<std::string, std::size_t>& left_out, std:
 {
     for (const auto& [what, count] : left_out)
     {
-        warnings.push_back(std::to_string(count) + (count == 1 ? " event left out: " : " events left out: ") + what +
-                           ".");
+        warnings.push_back(xsflib::Counted(count, "event", "events") + kLeftOutList + what + ".");
     }
 }
 

@@ -19,6 +19,7 @@
 
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/sequence_export/performance.h"
+#include "xsflib/text.h"
 
 #include "app/list_edits.h"
 #include "app/list_edits_parts.h"
@@ -27,6 +28,7 @@
 #include "edit/quintet.h"
 #include "edit/timelines.h"
 #include "format/file.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/driver.h"
 #include "song/sequence.h"
@@ -46,7 +48,7 @@ ListTrack TrackOf(const song::Sequence& song, int number)
 {
     ListTrack track;
     track.number = number;
-    track.name = "Track " + std::to_string(number);
+    track.name = format::TrackName(number);
     track.ticks_per_quarter = song.timebase;
     for (const song::Track& played : song.tracks)
     {
@@ -194,7 +196,7 @@ std::string EntriesText(const ListTrack& track, uint32_t item)
     {
         if (count > 0)
         {
-            text += (text.empty() ? "" : ", ") + std::to_string(count) + " " + std::string(count == 1 ? one : many);
+            text += (text.empty() ? "" : ", ") + xsflib::Counted(count, one, many);
         }
     };
     add(found->second.calls, "call", "calls");

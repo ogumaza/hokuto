@@ -40,6 +40,12 @@ namespace
 
 using theme::Px;
 
+// The texts that more than one place of this file writes.
+constexpr char kSoundFontChoice[] = "SoundFont 2 (one file for all instruments)";
+constexpr char kSfzChoice[] = "SFZ (one file per instrument, in a folder)";
+constexpr char kWavFolderChoice[] = "WAV (16-bit, one file per wave, with loops, in a folder)";
+constexpr char kBrwarBeside[] = " (original file, waves in a BRWAR file next to it)";
+
 // The ID of the Export window. Its title names the target.
 constexpr char kExportWindow[] = "###Export";
 
@@ -215,13 +221,12 @@ ExportView ItemExportView(const ntdlib::sar::SoundArchive& archive, const song::
 
     case song::ItemKind::kBank:
         first = format + " (original file)";
-        others = {{ExportTarget::kSoundFont, "SoundFont 2 (one file for all instruments)"},
-                  {ExportTarget::kSfz, "SFZ (one file per instrument, in a folder)"}};
+        others = {{ExportTarget::kSoundFont, kSoundFontChoice}, {ExportTarget::kSfz, kSfzChoice}};
         break;
 
     case song::ItemKind::kWaveArchive:
         first = format + " (original file)";
-        others = {{ExportTarget::kWav, "WAV (16-bit, one file per wave, with loops, in a folder)"}};
+        others = {{ExportTarget::kWav, kWavFolderChoice}};
         break;
 
     case song::ItemKind::kWave:
@@ -314,7 +319,7 @@ ExportView ItemExportView(const ntdlib::rsar::SoundArchive& archive, const song:
     // A bank file or a wave sound file of the Wii takes its waves along, in an RWAR beside it. File > Import reads them
     // there.
     case song::ItemKind::kWaveSound:
-        view.lines = {format + " (original file, waves in a BRWAR file next to it)", "WAV (at the wave sound's pitch)"};
+        view.lines = {format + kBrwarBeside, "WAV (at the wave sound's pitch)"};
         view.targets.push_back(ExportTarget::kWav);
         break;
 
@@ -323,10 +328,9 @@ ExportView ItemExportView(const ntdlib::rsar::SoundArchive& archive, const song:
         break;
 
     case song::ItemKind::kBank:
-        view.lines = {format + " (original file, waves in a BRWAR file next to it)"};
+        view.lines = {format + kBrwarBeside};
         AddLaterConsoles(view, item.kind, "", " for ", " (waves in a wave archive file next to it)");
-        view.lines.insert(view.lines.end(),
-                          {"SoundFont 2 (one file for all instruments)", "SFZ (one file per instrument, in a folder)"});
+        view.lines.insert(view.lines.end(), {kSoundFontChoice, kSfzChoice});
         view.targets.push_back(ExportTarget::kSoundFont);
         view.targets.push_back(ExportTarget::kSfz);
         break;
@@ -339,8 +343,7 @@ ExportView ItemExportView(const ntdlib::rsar::SoundArchive& archive, const song:
             view.lines.push_back(format + " file");
             AddLaterConsoles(view, item.kind, "", " for ");
             view.targets.push_back(ExportTarget::kWav);
-            view.lines.push_back(wave ? "WAV (16-bit, with loop)"
-                                      : "WAV (16-bit, one file per wave, with loops, in a folder)");
+            view.lines.push_back(wave ? "WAV (16-bit, with loop)" : kWavFolderChoice);
             break;
         }
 
@@ -494,14 +497,13 @@ ExportView DsItemExportView(song::ItemKind kind, const std::string& source)
     switch (kind)
     {
     case song::ItemKind::kBank:
-        view.lines = {"SBNK (original file)", "SoundFont 2 (one file for all instruments)",
-                      "SFZ (one file per instrument, in a folder)"};
+        view.lines = {"SBNK (original file)", kSoundFontChoice, kSfzChoice};
         view.targets.push_back(ExportTarget::kSoundFont);
         view.targets.push_back(ExportTarget::kSfz);
         break;
 
     case song::ItemKind::kWaveArchive:
-        view.lines = {"SWAR (original file)", "WAV (16-bit, one file per wave, with loops, in a folder)"};
+        view.lines = {"SWAR (original file)", kWavFolderChoice};
         view.targets.push_back(ExportTarget::kWav);
         break;
 
@@ -529,13 +531,12 @@ ExportView DseItemExportView(song::ItemKind kind, const std::string& source)
     {
     case song::ItemKind::kBank:
         view.targets = {ExportTarget::kItemFile, ExportTarget::kSoundFont, ExportTarget::kSfz};
-        view.lines = {"swdl (original file)", "SoundFont 2 (one file for all instruments)",
-                      "SFZ (one file per instrument, in a folder)"};
+        view.lines = {"swdl (original file)", kSoundFontChoice, kSfzChoice};
         break;
 
     case song::ItemKind::kWaveArchive:
         view.targets = {ExportTarget::kItemFile, ExportTarget::kWav};
-        view.lines = {"swdl (original file)", "WAV (16-bit, one file per wave, with loops, in a folder)"};
+        view.lines = {"swdl (original file)", kWavFolderChoice};
         break;
 
     default:
@@ -719,18 +720,17 @@ void DrawExportButtons(const std::vector<std::string>* warnings, bool refused, E
 {
     ImGui::Spacing();
     ImGui::Spacing();
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float buttons = ImGui::CalcTextSize("Cancel").x + ImGui::CalcTextSize("Export…").x +
-                          style.FramePadding.x * 4.0f + style.ItemSpacing.x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttons);
-    if (ImGui::Button("Cancel"))
+    constexpr const char* kCancel = "Cancel";
+    constexpr const char* kExport = "Export…";
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ButtonsWidth({kCancel, kExport}));
+    if (ImGui::Button(kCancel))
     {
         ImGui::CloseCurrentPopup();
         choice = ExportChoice::kCancel;
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(warnings == nullptr || refused || choice == ExportChoice::kTarget);
-    if (PrimaryButton("Export…"))
+    if (PrimaryButton(kExport))
     {
         choice = ExportChoice::kExport;
     }

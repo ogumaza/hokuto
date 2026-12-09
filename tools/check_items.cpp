@@ -483,7 +483,7 @@ void CheckBankExports(ItemsRun& run)
             // The converter's warnings: the attenuation of a bank above volume 127, and what it can't read.
             for (const std::string& warning : ours.warnings)
             {
-                if (warning.starts_with("region volume exceeds 127"))
+                if (warning.starts_with(ntdlib::sequence_export::kLoudRegionWarning))
                 {
                     run.totals.louder_banks++;
                     continue;

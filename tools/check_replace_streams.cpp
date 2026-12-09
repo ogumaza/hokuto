@@ -264,7 +264,7 @@ std::string NewSoundsProblem(const format::File& file, const sar::SoundArchive& 
         catch (const std::invalid_argument& error)
         {
             const std::string text = error.what();
-            if (text == "The archive has no item names. Can't name a new sound in it.")
+            if (text == edit::NoNamesReason("sound"))
             {
                 totals.st_nameless++;
                 return {};
@@ -721,12 +721,12 @@ std::string DonorStreamProblem(const format::File& file, const sar::SoundArchive
         catch (const std::invalid_argument& error)
         {
             const std::string text = error.what();
-            if (unknown && text.starts_with("Hokuto can't add a stream sound to a 3DS archive of version"))
+            if (unknown && text.starts_with(edit::kUnknownStreamLayout))
             {
                 totals.st_unknown++;
                 return {};
             }
-            if (!unknown && text == "The archive has no item names. Can't name a new sound in it.")
+            if (!unknown && text == edit::NoNamesReason("sound"))
             {
                 totals.st_nameless++;
                 return {};

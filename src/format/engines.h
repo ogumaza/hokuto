@@ -53,32 +53,40 @@ struct EngineFacts
     bool creatable;                            // NewFile makes a new file of the engine
     bool strict_only;                          // the engine plays in strict mixing only
     bool hosts_other_consoles;                 // sounds of other consoles may play on the engine
+    std::string_view library; // the sound library or driver, where it isn't the title: empty for DSE and a GBA driver
 };
+
+// The sound library of the Wii U and the 3DS.
+inline constexpr std::string_view kNwSnd = "nw::snd";
 
 // The facts of every engine, in the order of the enum.
 inline constexpr std::array<EngineFacts, kEngineCount> kEngineFacts = {{
     {Engine::kSwitch, Family::kNintendoWare, Platform::kSwitch, 1, "switch", ntdlib::sar::Flavor::kNx, "Switch", true,
-     false, true},
+     false, true, "nn::atk"},
     {Engine::kWiiU, Family::kNintendoWare, Platform::kWiiU, 2, "wii_u", ntdlib::sar::Flavor::kCafe, "Wii U", true,
-     false, true},
-    {Engine::k3ds, Family::kNintendoWare, Platform::k3ds, 3, "3ds", ntdlib::sar::Flavor::kCtr, "3DS", true, false,
-     true},
-    {Engine::kWii, Family::kNw4r, Platform::kWii, 4, "wii", std::nullopt, "Wii", true, true, true},
-    {Engine::kGba, Family::kMp2k, Platform::kGba, 5, "gba", std::nullopt, "GBA", false, false, false},
-    {Engine::kDs, Family::kNitroComposer, Platform::kDs, 6, "ds", std::nullopt, "DS", true, false, true},
-    {Engine::kDse, Family::kDse, Platform::kDs, 7, "dse", std::nullopt, "DSE", false, false, false},
+     false, true, kNwSnd},
+    {Engine::k3ds, Family::kNintendoWare, Platform::k3ds, 3, "3ds", ntdlib::sar::Flavor::kCtr, "3DS", true, false, true,
+     kNwSnd},
+    {Engine::kWii, Family::kNw4r, Platform::kWii, 4, "wii", std::nullopt, "Wii", true, true, true, "NW4R SND"},
+    {Engine::kGba, Family::kMp2k, Platform::kGba, 5, "gba", std::nullopt, "GBA", false, false, false,
+     "MusicPlayer2000"},
+    {Engine::kDs, Family::kNitroComposer, Platform::kDs, 6, "ds", std::nullopt, "DS", true, false, true,
+     "NITRO-Composer"},
+    {Engine::kDse, Family::kDse, Platform::kDs, 7, "dse", std::nullopt, "DSE", false, false, false, ""},
     {Engine::kKonami, Family::kGbaDriver, Platform::kGba, 8, "konami", std::nullopt, "Konami's driver", false, false,
-     false},
+     false, ""},
     {Engine::kRd2, Family::kGbaDriver, Platform::kGba, 9, "rd2", std::nullopt, "Nintendo R&D2's driver", false, false,
-     false},
+     false, ""},
     {Engine::kBrownie, Family::kGbaDriver, Platform::kGba, 10, "brownie", std::nullopt, "Brownie Brown's driver", false,
-     false, false},
+     false, false, ""},
     {Engine::kUbiMilan, Family::kGbaDriver, Platform::kGba, 11, "ubimilan", std::nullopt, "Ubisoft Milan's driver",
-     false, false, false},
-    {Engine::kRare, Family::kGbaDriver, Platform::kGba, 12, "rare", std::nullopt, "Rare's driver", false, false, false},
+     false, false, false, ""},
+    {Engine::kRare, Family::kGbaDriver, Platform::kGba, 12, "rare", std::nullopt, "Rare's driver", false, false, false,
+     ""},
     {Engine::kQuintet, Family::kGbaDriver, Platform::kGba, 13, "quintet", std::nullopt, "Quintet's driver", false,
-     false, false},
-    {Engine::kKrawall, Family::kGbaDriver, Platform::kGba, 14, "krawall", std::nullopt, "Krawall", false, false, false},
+     false, false, ""},
+    {Engine::kKrawall, Family::kGbaDriver, Platform::kGba, 14, "krawall", std::nullopt, "Krawall", false, false, false,
+     ""},
 }};
 
 // The facts of `engine`.
@@ -87,10 +95,13 @@ constexpr const EngineFacts& FactsOf(Engine engine)
     return kEngineFacts[static_cast<std::size_t>(engine)];
 }
 
-// The driver of `engine` in a sentence: MusicPlayer2000 for the GBA's engine, or else the engine's title.
+// The sound library or driver of `engine` in a sentence, such as "nn::atk", "MusicPlayer2000" or "Konami's driver".
+// For DSE and a GBA driver, the view is the title. Each view ends with a null character, because every value in
+// kEngineFacts is a string literal.
 constexpr std::string_view DriverTitle(Engine engine)
 {
-    return engine == Engine::kGba ? std::string_view("MusicPlayer2000") : FactsOf(engine).title;
+    const EngineFacts& facts = FactsOf(engine);
+    return facts.library.empty() ? facts.title : facts.library;
 }
 
 // Whether `engine` is the engine of one of the GBA's drivers other than MusicPlayer2000 (format/drivers.h).

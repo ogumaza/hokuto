@@ -26,6 +26,7 @@
 #include "edit/timelines.h"
 #include "format/archive.h"
 #include "format/file.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/driver.h"
 #include "song/items.h"
@@ -107,7 +108,7 @@ std::string ReachText(std::span<const std::string> names, const song::Sequence& 
     {
         const auto found = std::find_if(read.tracks.begin(), read.tracks.end(),
                                         [number](const song::Track& track) { return track.number == number; });
-        tracks.push_back(found != read.tracks.end() ? found->name : "Track " + std::to_string(number));
+        tracks.push_back(found != read.tracks.end() ? found->name : format::TrackName(number));
     }
     std::vector<std::string> sounds;
     for (const uint32_t sound : reach.sounds)

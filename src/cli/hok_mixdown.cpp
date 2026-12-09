@@ -301,7 +301,7 @@ int RunMixdown(std::span<const std::string> arguments, const std::function<Archi
         ChosenSounds(song::BatchSounds(input.played), options.sounds, options.input, input.driver);
     if (sounds.empty())
     {
-        throw std::runtime_error(options.input + " contains no sequence sound.");
+        throw std::runtime_error(NoSequenceSoundIn(options.input));
     }
 
     const std::filesystem::path folder = MadeFolder(options.folder);
@@ -335,7 +335,7 @@ int RunMixdown(std::span<const std::string> arguments, const std::function<Archi
                            });
 
     std::printf("Rendered %s to %s.\n", Counted(sounds.size() - failed, "sequence sound", "sequence sounds").c_str(),
-                Counted(written, "WAV file", "WAV files").c_str());
+                Counted(written.load(), "WAV file", "WAV files").c_str());
 
     return failed > 0 ? 1 : 0;
 }

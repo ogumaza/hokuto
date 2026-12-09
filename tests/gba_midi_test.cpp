@@ -459,8 +459,8 @@ void TestRefusals()
 
     midi::FileBuilder silent(96);
     silent.AddTrack().Control(0, 0, 7, 100);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { GbaSongOfMidi(silent.Encode()); }) ==
-                 "The MIDI file has no notes.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { GbaSongOfMidi(silent.Encode()); }),
+                    "The MIDI file has no notes.");
 
     midi::FileBuilder frames(96);
     midi::TrackBuilder& track = frames.AddTrack();

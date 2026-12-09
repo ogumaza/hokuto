@@ -30,6 +30,7 @@
 #include "seqlib/wav.h"
 #include "xsflib/testing/check.h"
 
+#include "dse_playing.h"
 #include "edit/files.h"
 #include "format/archive.h"
 #include "song/dse.h"
@@ -49,13 +50,14 @@ constexpr uint32_t kSong = 0;
 constexpr uint32_t kOtherSong = 1;
 constexpr uint32_t kEffect = 2;
 
-// The image: the main bank, two songs whose banks are the same bytes, and a bank of one sound effect.
-std::vector<uint8_t> Image()
+// The image: the main bank, two songs whose banks are the same bytes, and a bank of one sound effect. `song` is the
+// file of the first song.
+std::vector<uint8_t> Image(const std::vector<uint8_t>& song = files::SongFile())
 {
     const Bytes effect = Join({{0, 0, 0, 0, 0xA9, 0x7F, 0xAA, 0x00}, Note(0x60, 0, 0, 0x18, 1), {0x92, 0x18, 0x98}});
     nds_files::Image image;
     image.files = {{"SOUND/BGM/bgm.swd", files::MainBankFile()},
-                   {"SOUND/BGM/bgm0001.smd", files::SongFile()},
+                   {"SOUND/BGM/bgm0001.smd", song},
                    {"SOUND/BGM/bgm0001.swd", files::BankFile()},
                    {"SOUND/BGM/bgm0002.smd", files::SongFile()},
                    {"SOUND/BGM/bgm0002.swd", files::BankFile()},
@@ -89,7 +91,7 @@ uint32_t BankNamed(const hokuto::song::DseSet& set, uint16_t id)
 {
     for (uint32_t bank = 0; bank < set.banks.size(); bank++)
     {
-        if (hokuto::song::DseBankId(*set.banks[bank].bank) == id)
+        if (set.banks[bank].bank->Id() == id)
         {
             return bank;
         }
@@ -118,13 +120,14 @@ std::string RefusalOf(const std::function<void()>& edit)
     return xsflib::testing::ErrorOf<std::invalid_argument>([&] { edit(); });
 }
 
-// A song file of 96 ticks a quarter note: a conductor, and a track on channel 3 that selects bank 0x1234, program 1
-// and plays keys 60 and 64.
-std::vector<uint8_t> OtherSong()
+// A song file of 96 ticks a quarter note: a conductor, and a track on channel 3 that selects a bank with the commands
+// `selects`, 0x1234 by default, and program 1, and plays keys 60 and 64.
+std::vector<uint8_t> OtherSong(const Bytes& selects = {0xA8, 0x12, 0x34})
 {
     std::vector<uint8_t> song = files::SongFile({{0, 0, 0, 0, 0xA4, 0x78, 0x98},
                                                  Join({{1, 3, 0, 0},
-                                                       {0xA8, 0x12, 0x34, 0xAC, 0x01, 0xE0, 0x64},
+                                                       selects,
+                                                       {0xAC, 0x01, 0xE0, 0x64},
                                                        Note(0x50, 0, 1, 0x30, 1),
                                                        {0x92, 0x30},
                                                        Note(0x60, 4, 0, 0x30, 1),
@@ -199,6 +202,48 @@ void TestSong()
     XSFLIB_CHECK(remapped.tracks[1].program == 3);
 }
 
+// A track can select a bank by the high byte of its id (0xA9) and by the low byte (0xAA). The driver plays the notes of
+// the song file with a bank that the sound doesn't play, and they're silent. A replaced song selects the sound's bank
+// in the place of every select of the run, and its notes sound.
+void TestSongSelectsInParts()
+{
+    struct Case
+    {
+        Bytes selects;
+        uint16_t bank = 0;
+    };
+
+    const std::vector<Case> kCases = {{{0xA9, 0x12, 0xAA, 0x34}, 0x1234}, {{0xA8, 0x12, 0x34, 0xA9, 0x7F}, 0x7F34}};
+    const File file = hokuto::format::ImportDseImage(Image());
+    const std::shared_ptr<const hokuto::song::DseSet> set = SetOf(file);
+    for (const Case& each : kCases)
+    {
+        const std::vector<uint8_t> song = OtherSong(each.selects);
+        const std::vector<ntdlib::dse::ChannelView> silent =
+            hokuto::testing::DseNoteChannels(*SetOf(hokuto::format::ImportDseImage(Image(song))), kSong, 1);
+        SEQLIB_REQUIRE(silent.size() == 2);
+        XSFLIB_CHECK(silent[0].bank == each.bank && !silent[0].has_program);
+        XSFLIB_CHECK(silent[1].bank == each.bank && !silent[1].has_program);
+
+        const hokuto::edit::DseIncomingSong incoming = hokuto::edit::ReadIncomingDseSong(song);
+        const std::vector<std::string> warnings = hokuto::edit::DseSoundWarnings(*set, kSong, incoming);
+        const std::shared_ptr<const hokuto::song::DseSet> after =
+            SetOf(hokuto::edit::ReplaceDseSound(file, *set, kSong, incoming));
+
+        XSFLIB_CHECK(warnings.size() == 1 &&
+                     warnings[0].find("banks that this sound doesn't play") != std::string::npos);
+        const std::vector<ntdlib::dse::ChannelView> channels = hokuto::testing::DseNoteChannels(*after, kSong, 1);
+        SEQLIB_REQUIRE(channels.size() == 2);
+        XSFLIB_CHECK(channels[0].bank == files::kBankId && channels[0].has_program && channels[0].program == 1);
+        XSFLIB_CHECK(channels[1].bank == files::kBankId && channels[1].has_program && channels[1].program == 1);
+        const hokuto::song::Sequence played = hokuto::song::ReadSequence(*after, kSong);
+        SEQLIB_REQUIRE(played.tracks.size() == 2 && played.tracks[1].notes.size() == 2);
+        const hokuto::song::Track& track = played.tracks[1];
+        XSFLIB_CHECK(track.notes[0].key == 60 && track.notes[0].start == 0 && track.notes[0].length == 0x30);
+        XSFLIB_CHECK(track.notes[1].key == 64 && track.notes[1].start == 0x30 && track.unstarted.empty());
+    }
+}
+
 // A sound effect has at most 4 tracks. A song file of 2 tracks at 96 ticks a quarter note takes an effect's place, and
 // the effect's settings take its ticks and its counts of tracks and channels.
 void TestEffectTracks()
@@ -223,7 +268,7 @@ void TestEffectTracks()
 
     const std::string refusal = RefusalOf([&] { hokuto::edit::ReplaceDseSound(file, *set, kEffect, incoming); });
 
-    XSFLIB_CHECK(refusal == "se_000 is a sound effect, and plays at most 4 tracks. The file has 5.");
+    SEQLIB_CHECK_EQ(refusal, "se_000 is a sound effect, and plays at most 4 tracks. The file has 5.");
     XSFLIB_CHECK(RefusalOf([] { hokuto::edit::ReadIncomingDseSong(files::MainBankFile()); })
                      .starts_with("Can't read the file as a DSE song (smdl)"));
 }
@@ -403,8 +448,8 @@ void TestWave()
     const hokuto::edit::DseIncomingWave new_wave = incoming_of(300);
     XSFLIB_CHECK(hokuto::edit::DseWaveSize(new_wave.wave) == 600 && new_wave.wave.size() == 612);
 
-    XSFLIB_CHECK(RefusalOf([&] { hokuto::edit::ReplaceDseWave(file, *set, main, 3, incoming_of(8)); }) ==
-                 "The image has no B_TEST, wave 3.");
+    SEQLIB_CHECK_EQ(RefusalOf([&] { hokuto::edit::ReplaceDseWave(file, *set, main, 3, incoming_of(8)); }),
+                    "The image has no B_TEST, wave 3.");
 }
 
 } // namespace
@@ -415,6 +460,7 @@ int main()
                                     []
                                     {
                                         TestSong();
+                                        TestSongSelectsInParts();
                                         TestEffectTracks();
                                         TestMidi();
                                         TestMidiTempos();

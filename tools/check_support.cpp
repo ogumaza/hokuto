@@ -13,6 +13,7 @@
 
 #include "ntdlib/sdat/heap.h"
 
+#include "edit/gba_voices.h"
 #include "song/dry_render.h"
 
 namespace hokuto::tools
@@ -43,8 +44,7 @@ bool HeapFull(const std::exception& error)
 
 bool LacksRoom(const std::invalid_argument& error)
 {
-    const std::string_view message = error.what();
-    return message.starts_with("No room for ") || message.ends_with("There's no room for new bytes.");
+    return dynamic_cast<const edit::NoRoomForBytes*>(&error) != nullptr;
 }
 
 std::vector<std::size_t> SpreadIndices(std::size_t count, std::size_t most)

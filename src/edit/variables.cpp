@@ -18,6 +18,7 @@
 #include "ntdlib/commands/units.h"
 
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 #include "song/driver.h"
 
 namespace hokuto::edit
@@ -298,7 +299,7 @@ MappedVariables WithVariables(const Sequence& sequence, uint32_t start, const Va
 {
     if (start >= sequence.items.size())
     {
-        throw std::invalid_argument("The start is past the end of the new sequence.");
+        throw std::invalid_argument(kStartPastEnd);
     }
 
     CheckMoves(variables);

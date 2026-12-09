@@ -34,6 +34,7 @@
 #include "xsflib/cli/tool.h"
 #include "xsflib/console.h"
 #include "xsflib/files.h"
+#include "xsflib/text.h"
 
 #include "cli/hok_archives.h"
 #include "cli/hok_parts.h"
@@ -224,12 +225,6 @@ std::vector<uint8_t> ReadInput(const std::string& path)
 namespace hokuto::cli::hok_parts
 {
 
-// A count and its noun, such as "1 bank" or "40 banks".
-std::string Counted(std::size_t count, std::string_view one, std::string_view many)
-{
-    return std::to_string(count) + " " + std::string(count == 1 ? one : many);
-}
-
 void WriteOutput(const std::string& path, std::span<const uint8_t> bytes)
 {
     // A folder that isn't there stays missing: a mistyped folder then makes no new folder.
@@ -243,6 +238,11 @@ void WriteOutput(const std::string& path, std::span<const uint8_t> bytes)
     {
         throw std::runtime_error(*error);
     }
+}
+
+std::string NoSequenceSoundIn(const std::string& input)
+{
+    return input + " contains no sequence sound.";
 }
 
 } // namespace hokuto::cli::hok_parts
@@ -431,7 +431,7 @@ void WriteStreams(const hokuto::format::File& file, std::span<const uint8_t> arc
         }
     }
 
-    std::printf("Wrote %zu %s next to the archive.\n", files.size(), files.size() == 1 ? "stream" : "streams");
+    std::printf("Wrote %s next to the archive.\n", Counted(files.size(), "stream", "streams").c_str());
 }
 
 // Writes the group files of `file` whose bytes differ from the game's beside `archive`, the archive at `path`. A SARC
@@ -488,19 +488,19 @@ void WriteGroupFiles(const hokuto::format::File& file, std::span<const uint8_t> 
     }
     if (const std::size_t written = outputs.size() - sarcs - in_folder; written > 0)
     {
-        std::printf("Wrote %zu %s next to the archive.\n", written, written == 1 ? "group file" : "group files");
+        std::printf("Wrote %s next to the archive.\n", Counted(written, "group file", "group files").c_str());
     }
 
     if (in_folder > 0)
     {
-        std::printf("Wrote %zu %s to the %s folder next to the archive.\n", in_folder,
-                    in_folder == 1 ? "group file" : "group files", hokuto::song::kUserManagementFolder);
+        std::printf("Wrote %s to the %s folder next to the archive.\n",
+                    Counted(in_folder, "group file", "group files").c_str(), hokuto::song::kUserManagementFolder);
     }
 
     if (sarcs > 0)
     {
-        std::printf("Wrote %zu SARC %s with new group files next to the archive.\n", sarcs,
-                    sarcs == 1 ? "archive" : "archives");
+        std::printf("Wrote %s with new group files next to the archive.\n",
+                    Counted(sarcs, "SARC archive", "SARC archives").c_str());
     }
 }
 
@@ -945,7 +945,7 @@ void RunImport(const std::string& input, const std::string& output, const std::s
     }
     catch (const xsflib::FormatError& error)
     {
-        throw std::runtime_error("Can't import " + input + ". " + hokuto::format::AsSentence(error.what()));
+        throw std::runtime_error(hokuto::format::CantText("import " + input, error.what()));
     }
 
     // A GBA ROM gives an archive for each driver whose songs it holds.
@@ -983,7 +983,7 @@ void RunExport(const std::string& input, const std::string& output, bool filler,
         }
         catch (const std::invalid_argument& error)
         {
-            throw std::runtime_error("Can't export the ROM. " + hokuto::format::AsSentence(error.what()));
+            throw std::runtime_error(hokuto::format::CantText("export the ROM", error.what()));
         }
 
         return;
@@ -1051,7 +1051,7 @@ void RunExport(const std::string& input, const std::string& output, bool filler,
         const std::string songs = Counted(moved, "song no longer fits in its original place",
                                           "songs no longer fit in their original places") +
                                   ". The ROM has no free space after its data.";
-        const std::string them = moved == 1 ? "it" : "them";
+        const std::string them = xsflib::Plural(moved, "it", "them");
         if (!file.native->gba_filler)
         {
             throw std::runtime_error("Can't export the ROM. " + songs + " With --filler, hok moves " + them +
@@ -1089,8 +1089,7 @@ void RunModel(const std::string& input, const std::string& output, Driver driver
     }
     catch (const xsflib::FormatError& error)
     {
-        throw std::runtime_error("Can't convert " + input + " to the model form. " +
-                                 hokuto::format::AsSentence(error.what()));
+        throw std::runtime_error(hokuto::format::CantText("convert " + input + " to the model form", error.what()));
     }
 
     WriteOutput(output, hokuto::format::Write(file));

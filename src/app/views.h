@@ -26,13 +26,20 @@
 namespace hokuto::app
 {
 
-// The zones' names. Dear ImGui identifies each window by its name, and saves the window's place in the layout under it.
-inline constexpr char kInspector[] = "Inspector";
-inline constexpr char kBrowser[] = "Browser";
-inline constexpr char kArrangement[] = "Arrangement";
-inline constexpr char kMixer[] = "Mixer";
-inline constexpr char kVariables[] = "Variables";
-inline constexpr char kUndoHistory[] = "Undo History";
+// A zone: the name that its title, its header and the menus show, and its ID. Dear ImGui identifies a window by the
+// part of its title from ###, and saves the window's place in the layout under it. The ID stays when the name changes.
+struct Zone
+{
+    const char* name;
+    const char* id;
+};
+
+inline constexpr Zone kInspector = {"Inspector", "###Inspector"};
+inline constexpr Zone kBrowser = {"Browser", "###Browser"};
+inline constexpr Zone kArrangement = {"Arrangement", "###Arrangement"};
+inline constexpr Zone kMixer = {"Mixer", "###Mixer"};
+inline constexpr Zone kVariables = {"Variables", "###Variables"};
+inline constexpr Zone kUndoHistory = {"Undo History", "###UndoHistory"};
 
 // The Key Editor and the List Editor dock with the mixer in the lower zone, and one of the three shows at a time. The
 // IDs stay when the titles change.

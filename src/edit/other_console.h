@@ -94,6 +94,9 @@ struct OtherConsoleSong
     std::map<int, uint32_t> slot_programs;
 };
 
+// The start of the warning of an OtherConsoleSong whose bank leaves out the instruments that the sound doesn't use.
+inline constexpr char kTrimmedBankWarning[] = "The bank keeps only the instruments that the sound uses.";
+
 // How the stereo waves of a sound go to the 3DS. The 3DS plays 24 channels of waves at once, and a stereo wave takes
 // two. A stereo wave as mono holds the mean of its two channels (MonoWaveOf in edit/waves.h).
 enum class MonoWaves

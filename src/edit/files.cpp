@@ -28,6 +28,7 @@
 #include "edit/bytecode.h"
 #include "edit/files_internal.h"
 #include "edit/files_parts.h"
+#include "edit/messages.h"
 #include "format/archive.h"
 #include "format/kinds.h"
 #include "song/archive.h"
@@ -160,7 +161,7 @@ void ReadStrictly(std::span<const uint8_t> bytes, FileKind kind, sar::Flavor fla
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the file", error.what()));
     }
 }
 
@@ -380,8 +381,7 @@ IncomingFile ReadIncomingFile(std::span<const uint8_t> bytes, FileKind kind, sar
     const uint32_t size = r.U32(kSizeField);
     if (size < kHeaderSize || size > bytes.size())
     {
-        throw std::invalid_argument("Its header gives a size of " + std::to_string(size) + " bytes, but the file has " +
-                                    std::to_string(bytes.size()) + " bytes.");
+        throw std::invalid_argument(SizeMismatch(size, bytes.size()));
     }
 
     // A file of another console goes in converted, with the versions of the archive's files. With `versions`, so does a
@@ -408,8 +408,8 @@ IncomingFile ReadIncomingFile(std::span<const uint8_t> bytes, FileKind kind, sar
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument("Can't convert it for the " + song::ConsoleName(flavor) + ". " +
-                                        format::AsSentence(error.what()));
+            throw std::invalid_argument(
+                format::CantText("convert it for the " + song::ConsoleName(flavor), error.what()));
         }
 
         incoming.version = chosen.file;
@@ -849,8 +849,7 @@ std::vector<uint8_t> WithProgramFixes(const sar::SoundArchive& archive, uint32_t
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't copy the instruments into the new bank. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("copy the instruments into the new bank", error.what()));
     }
 }
 

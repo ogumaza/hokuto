@@ -572,8 +572,8 @@ void TestDelayedRemovals()
 
     // The note of row 3 comes from its effect.
     const edit::NoteEdit echo{.command = track.notes.at(2).command, .stretch = track.stretches.at(3), .transpose = 1};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, sequence, std::span(&echo, 1)); }) ==
-                 "This note comes from a row effect. Edit the effect in the List Editor.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, sequence, std::span(&echo, 1)); }),
+                    "This note comes from a row effect. Edit the effect in the List Editor.");
 }
 
 // A note with a slide to it starts no note, and a removal drops the note delays after it too. Otherwise the delay would
@@ -768,10 +768,10 @@ void TestSettingMoves()
     XSFLIB_CHECK(!limits.at(1).shift && !limits.at(1).length);
 
     // The note's limits give the Key Editor the edits' reasons, before an edit.
-    XSFLIB_CHECK(limits.at(1).fixed == "A note of Krawall can't move. Its row sets its tick.");
-    XSFLIB_CHECK(limits.at(1).fixed_length ==
-                 "A note of Krawall sounds until the next note or note off of its "
-                 "channel. Change those rows in the List Editor.");
+    SEQLIB_CHECK_EQ(limits.at(1).fixed, "A note of Krawall can't move. Its row sets its tick.");
+    SEQLIB_CHECK_EQ(limits.at(1).fixed_length,
+                    "A note of Krawall sounds until the next note or note off of its "
+                    "channel. Change those rows in the List Editor.");
     const edit::NoteEdit note_moved{.command = places[1].command, .stretch = places[1].stretch, .shift = 3};
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, sequence, std::span(&note_moved, 1)); }) ==
                  limits.at(1).fixed);

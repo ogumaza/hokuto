@@ -350,7 +350,7 @@ void TestWaitingValuesOfAnotherItem()
 
     XSFLIB_CHECK(!held);
     XSFLIB_CHECK(same == "64");
-    XSFLIB_CHECK(shown == "100");
+    SEQLIB_CHECK_EQ(shown, "100");
     XSFLIB_CHECK(!other);
     ImGui::DestroyContext();
 }
@@ -409,7 +409,7 @@ void TestWaitingValuesOfAnotherSound()
     XSFLIB_CHECK(!to_sound_2);
     XSFLIB_CHECK(!to_version);
     XSFLIB_CHECK(!after_gap);
-    XSFLIB_CHECK(shown == "D4");
+    SEQLIB_CHECK_EQ(shown, "D4");
     XSFLIB_CHECK(kept == "D4");
     ImGui::DestroyContext();
 }
@@ -450,10 +450,10 @@ void TestWaitingValuesOfAVersionThatIsGone()
             taken = waiting.Pass(cell, kCell, "C4", std::nullopt, false);
         });
 
-    XSFLIB_CHECK(shown_before == "D4");
+    SEQLIB_CHECK_EQ(shown_before, "D4");
     XSFLIB_CHECK(waits);
     XSFLIB_CHECK(watched.expired());
-    XSFLIB_CHECK(shown_after == "C4");
+    SEQLIB_CHECK_EQ(shown_after, "C4");
     XSFLIB_CHECK(dropped);
     XSFLIB_CHECK(!taken);
     ImGui::DestroyContext();

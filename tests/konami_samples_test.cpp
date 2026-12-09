@@ -46,22 +46,22 @@ void TestSampleValues()
     XSFLIB_CHECK(format::ExportArchive(once) == expected);
     XSFLIB_CHECK(!song::LoadKonamiRom(format::ExportArchive(once))->ShapeOf(1).loop_start);
 
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSampleValues(file, *rom, 1, {.rate = 328}); }) ==
-                 "The rate must be from 329 to 336380 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSampleValues(file, *rom, 1, {.rate = 328}); }),
+                    "The rate must be from 329 to 336380 Hz.");
     XSFLIB_CHECK(
         ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSampleValues(file, *rom, 1, {.rate = 336384}); }) != "");
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
                      [&] { edit::WithKonamiSampleValues(file, *rom, 1, {.rate = 10512, .loop_start = 16}); })
                      .starts_with("The loop must start before the end of the sample"));
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSampleValues(file, *rom, 7, {.rate = 10512}); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSampleValues(file, *rom, 7, {.rate = 10512}); }),
         "The ROM has no Sample 0007.");
 
     // No sample of the Dungeon Dice Monsters revision loops, and the Bank Editor gives the reason.
     KonamiRom dungeon = *rom;
     dungeon.info.revision = konami::Revision::kDungeonDiceMonsters;
     XSFLIB_CHECK(!edit::KonamiSampleLoops(dungeon, 0));
-    XSFLIB_CHECK(edit::KonamiNoLoopReason(dungeon, 0) == "Samples of this driver can't loop.");
+    SEQLIB_CHECK_EQ(edit::KonamiNoLoopReason(dungeon, 0), "Samples of this driver can't loop.");
 
     // The second entry names the first header too. Both samples take the edit.
     std::vector<uint8_t> shared = cart;
@@ -256,10 +256,10 @@ void TestSampleByHand()
 
     edit::IncomingKonamiSample slow = incoming;
     slow.rate = 100;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSample(file, *rom, 0, slow); }) ==
-                 "The rate must be from 329 to 336380 Hz.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSample(file, *rom, 5, incoming); }) ==
-                 "The ROM has no Sample 0005.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSample(file, *rom, 0, slow); }),
+                    "The rate must be from 329 to 336380 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::WithKonamiSample(file, *rom, 5, incoming); }),
+                    "The ROM has no Sample 0005.");
     XSFLIB_CHECK(
         ErrorOf<std::invalid_argument>([&] { edit::ReadIncomingKonamiSample(std::vector<uint8_t>{1, 2, 3}); }) != "");
 }

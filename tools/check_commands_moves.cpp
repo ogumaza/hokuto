@@ -384,6 +384,16 @@ std::size_t CheckMovedRows(const std::string& name, const File& file, const File
     const ntdlib::commands::Sequence& commands = *edited.sequences[sequence];
     const std::vector<uint32_t> offsets = hokuto::edit::Offsets(commands, console);
     const uint32_t end = after.loop ? after.loop->end : std::numeric_limits<uint32_t>::max();
+    // The items that the moves kept. On Konami's driver, a move adds a note command at volume 0 directly before a moved
+    // volume command whose key would change (edit::KeepKonamiVolumeStarts). Such a note runs before the volume.
+    std::set<uint32_t> kept;
+    for (const std::optional<uint32_t>& item : moved.items)
+    {
+        if (item)
+        {
+            kept.insert(*item);
+        }
+    }
     std::size_t problems = 0;
     for (const hokuto::song::Track& track : before.tracks)
     {
@@ -461,7 +471,7 @@ std::size_t CheckMovedRows(const std::string& name, const File& file, const File
             for (auto earlier = rows.begin(); earlier != run; ++earlier)
             {
                 const std::optional<uint32_t> other = hokuto::edit::ItemAtOffset(offsets, earlier->command);
-                if (earlier->stretch == run->stretch && earlier->tick == run->tick && other &&
+                if (earlier->stretch == run->stretch && earlier->tick == run->tick && other && kept.contains(*other) &&
                     commands.items.at(*other).kind == Kind::kNote)
                 {
                     std::printf("%s: sequence %u: the moved command at %u of track %d runs after a note at tick %lld\n",
@@ -502,22 +512,23 @@ void TrySettingMove(const std::string& name, const File& file, const CheckedArch
     {
         // On Konami's driver, the last command of a call decides how long the call plays. The delay after the
         // call makes up for a move, unless other code enters that delay too (edit::KonamiKeepCallLengths).
-        if (archive.Konami() && std::string_view(error.what()).find("how long a call") != std::string_view::npos)
+        if (archive.Konami() &&
+            std::string_view(error.what()).find(edit::kKonamiCallLengthRefusal) != std::string_view::npos)
         {
             ++totals.move_calls;
             return;
         }
-        // A moved volume command of Konami's driver mustn't start the note of another note command
-        // (edit::CheckKonamiVolumeStarts). The limits of a move don't include that check.
+        // A moved volume command of Konami's driver mustn't change the note of another volume command
+        // (edit::KeepKonamiVolumeStarts). The limits of a move stop where no key can be emitted.
         const std::string_view why = error.what();
-        if (archive.Konami() && why.find("start another note again") != std::string_view::npos)
+        if (archive.Konami() && why.find(edit::kKonamiVolumeStartsNote) != std::string_view::npos)
         {
             ++totals.move_starts;
             return;
         }
         // The same check refuses every move that changes the order or the waits of the commands in a song whose loop
         // cuts a track short.
-        if (archive.Konami() && why.find("loops before one of its tracks") != std::string_view::npos)
+        if (archive.Konami() && why.find(edit::kKonamiLoopCutsTrack) != std::string_view::npos)
         {
             ++totals.move_cut_songs;
             return;

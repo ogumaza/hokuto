@@ -17,6 +17,7 @@
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/groups.h"
 #include "ntdlib/sar/info_block.h"
+#include "ntdlib/sar/refused_file.h"
 #include "ntdlib/sar/tables.h"
 #include "xsflib/binary.h"
 
@@ -393,8 +394,8 @@ std::vector<GroupOption> GroupOptions(std::span<const Group> groups, std::span<c
         const auto missing = std::ranges::find_if(taken, [&](uint32_t id) { return Contains(unreadable, id); });
         if (option.unavailable.empty() && missing != taken.end())
         {
-            option.unavailable = "This group would require archive file " + std::to_string(*missing) +
-                                 ", but Hokuto can't read that file.";
+            option.unavailable =
+                "This group would require archive file " + std::to_string(*missing) + kUnreadableGroupFile;
         }
 
         option.proposed = option.unavailable.empty() && !option.holds && loads;
@@ -443,7 +444,7 @@ sar::GroupContents GroupContentsOf(const sar::SoundArchive& archive, uint32_t gr
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument("Can't read the file of group " + name + ". " + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the file of group " + name, error.what()));
     }
 }
 
@@ -471,7 +472,7 @@ std::vector<sar::GroupMember> NewMembers(const sar::SoundArchive& archive, const
             if (data.empty())
             {
                 throw std::invalid_argument("Group " + name + " would require archive file " + std::to_string(id) +
-                                            ", but Hokuto can't read that file.");
+                                            kUnreadableGroupFile);
             }
 
             member.copy = std::vector<uint8_t>(data.begin(), data.end());
@@ -523,17 +524,18 @@ void WriteGroupChanges(uint32_t group, const std::string& name, std::optional<st
             bytes = sar::WithGroupMembers(bytes, flavor, group, members, listed);
         }
     }
-    catch (const std::invalid_argument& error)
+    catch (const sar::RefusedFile& error)
     {
-        const std::string reason = error.what();
-        if (reason.find("a link to file") != std::string::npos)
+        if (error.Kind() == sar::FileRefusal::kLinkOutsideArchive)
         {
-            throw std::invalid_argument("Group " + name +
-                                        " contains links to archive files. A file that it would require exists only "
-                                        "inside groups. Hokuto can't link to it.");
+            throw std::invalid_argument("Group " + name + kGroupLinksRefusal);
         }
 
-        throw std::invalid_argument("Can't add the files to group " + name + ". " + format::AsSentence(reason));
+        throw std::invalid_argument(format::CantText("add the files to group " + name, error.what()));
+    }
+    catch (const std::invalid_argument& error)
+    {
+        throw std::invalid_argument(format::CantText("add the files to group " + name, error.what()));
     }
     catch (const xsflib::FormatError& error)
     {
@@ -635,7 +637,7 @@ format::File JoinGroups(const format::File& file, std::span<const uint32_t> grou
     }
     catch (const xsflib::FormatError& error)
     {
-        throw std::invalid_argument(std::string("Can't read the archive groups. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the archive groups", error.what()));
     }
 
     const auto [parts, needed] = ItemFiles(*archive, items);

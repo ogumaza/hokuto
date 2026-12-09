@@ -23,11 +23,14 @@
 
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/sar/archive_model.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/converter.h"
 #include "edit/effects.h"
 #include "edit/files.h"
+#include "edit/messages.h"
 #include "edit/midi_songs.h"
 #include "edit/new_items.h"
 #include "edit/sound_font_banks.h"
@@ -77,8 +80,8 @@ void CopyEffects(Song& song, const format::File& file, bool to_wii, const std::s
         if (!left.empty())
         {
             const bool one = left.size() == 1;
-            const std::string why = wii      ? "Hokuto plays Wii effects only on the Wii."
-                                    : to_wii ? "The Wii uses AXFX effects instead."
+            const std::string why = wii      ? kWiiEffectsOnWii
+                                    : to_wii ? kWiiUsesAxfx
                                              : "The " + console + " doesn't support " + (one ? "it." : "them.");
             song.result.warnings.push_back("The " + ListOf(left) + " on bus " +
                                            std::string(1, static_cast<char>('A' + bus)) +
@@ -121,7 +124,7 @@ ntdlib::commands::Sequence WithCopyTracks(ntdlib::commands::Sequence sequence, s
     }
 
     // Track 0's first command and what follows move past the new track starts. The song's start stays before them.
-    const uint32_t place = item_of(prefix + "Track_0");
+    const uint32_t place = item_of(prefix + kTrackLabel + "0");
     const auto count = static_cast<uint32_t>(copies.size());
     const bool starts_there = item_of(prefix + "Start") == place;
     MoveTargets(sequence, [place, count](uint32_t item) { return item < place ? item : item + count; });
@@ -141,9 +144,9 @@ ntdlib::commands::Sequence WithCopyTracks(ntdlib::commands::Sequence sequence, s
     sequence.items.insert(sequence.items.begin() + place, starts.begin(), starts.end());
     for (const TrackCopy& copy : copies)
     {
-        const uint32_t first = item_of(prefix + "Track_" + std::to_string(copy.track));
+        const uint32_t first = item_of(prefix + kTrackLabel + std::to_string(copy.track));
         const auto stub = static_cast<uint32_t>(sequence.items.size());
-        sequence.labels.push_back({prefix + "Track_" + std::to_string(copy.copy), stub});
+        sequence.labels.push_back({prefix + kTrackLabel + std::to_string(copy.copy), stub});
         sequence.items.push_back(Command{.kind = Kind::kPriority, .value = {.value = int64_t{copy.priority} * kOne}});
         sequence.items.push_back(Command{.kind = Kind::kJump, .target = first});
     }
@@ -176,8 +179,7 @@ void AddSharingWarning(Song& song, std::size_t sharing)
 {
     if (sharing > 0)
     {
-        song.result.warnings.push_back("The sequence file also contains the commands of " + std::to_string(sharing) +
-                                       (sharing == 1 ? " other sound" : " other sounds") +
+        song.result.warnings.push_back(kSharedSequenceFile + xsflib::Counted(sharing, "other sound", "other sounds") +
                                        ". They are copied but unused.");
     }
 }
@@ -246,7 +248,7 @@ SourceSequence SourceSequenceSound(const format::File& file, uint32_t sound)
     const format::NativeTables& tables = *file.native->tables;
     if (sound >= tables.sounds.size() || tables.sounds[sound].kind != sar::SoundType::kSequence)
     {
-        throw std::invalid_argument("Only a sequence sound can be sent to another console.");
+        throw std::invalid_argument(kOnlySequenceSounds);
     }
 
     // The archive that the file exports, with its group files, and the sound's sequence.
@@ -294,16 +296,14 @@ std::string MergedBankWarning(const std::string& one_bank, const std::string& ba
     std::vector<std::string> changed;
     if (programs.bank_selects > 0)
     {
-        changed.push_back(programs.bank_selects == 1
-                              ? "1 bank select is now a program change"
-                              : std::to_string(programs.bank_selects) + " bank selects are now program changes");
+        changed.push_back(xsflib::Counted(programs.bank_selects, "bank select is now a program change",
+                                          "bank selects are now program changes"));
     }
 
     if (programs.programs > 0)
     {
-        changed.push_back(programs.programs == 1
-                              ? "1 program change is renumbered for its slot"
-                              : std::to_string(programs.programs) + " program changes are renumbered for their slots");
+        changed.push_back(xsflib::Counted(programs.programs, "program change is renumbered for its slot",
+                                          "program changes are renumbered for their slots"));
     }
     if (!changed.empty())
     {
@@ -505,7 +505,7 @@ void CopyValues(Song& song, uint32_t added, const format::NativeSound& values)
         }
         catch (const std::invalid_argument& error)
         {
-            song.result.warnings.push_back("The sound's " + NameOf(value) + " is left out. " +
+            song.result.warnings.push_back(kSoundStart + NameOf(value) + kLeftOut + " " +
                                            format::AsSentence(error.what()));
         }
     }
@@ -527,6 +527,16 @@ std::string DbText(double db)
     std::snprintf(text.data(), text.size(), "%.1f", db);
 
     return text.data();
+}
+
+std::string UnreadableSettingsWarning(const std::string& error)
+{
+    return std::string(kSettingsLeft) + format::CantText("read them from this archive", error);
+}
+
+std::string EmptySlotWarning(const std::string& name, const std::string& error)
+{
+    return kBankStart + name + kLeftOut + " Its slot is empty. " + format::AsSentence(error);
 }
 
 } // namespace hokuto::edit::other_console_parts

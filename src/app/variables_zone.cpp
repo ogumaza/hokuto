@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/song_view.h"
 #include "app/theme.h"
 #include "app/time_text.h"
@@ -357,8 +359,9 @@ float DrawScenes(ImDrawList* draw, SongView& song, VariablesState& state, ImVec2
     const float header = Px(kScenesHeaderHeight);
     const float button = Px(24.0f);
     const float middle = top_left.y + header * 0.5f;
-    const ImVec2 caps = CapsSize("Scenes");
-    DrawCaps(draw, ImVec2(top_left.x + margin, std::floor(middle - caps.y * 0.5f)), theme::kTextMuted, "Scenes");
+    constexpr std::string_view kTitle = "Scenes";
+    const ImVec2 caps = CapsSize(kTitle);
+    DrawCaps(draw, ImVec2(top_left.x + margin, std::floor(middle - caps.y * 0.5f)), theme::kTextMuted, kTitle);
     ImGui::SetCursorScreenPos(
         ImVec2(top_left.x + width - margin - button + Px(5.0f), std::floor(middle - button * 0.5f)));
     if (IconButton("##store", Icon::kAdd, ImVec2(button, button), false, 0, "Store Scene"))
@@ -559,8 +562,9 @@ float DrawChanges(ImDrawList* draw, SongView& song, VariablesState& state, ImVec
     const float header = Px(kScenesHeaderHeight);
     const float button = Px(24.0f);
     const float middle = top_left.y + header * 0.5f;
-    const ImVec2 caps = CapsSize("Changes");
-    DrawCaps(draw, ImVec2(top_left.x + margin, std::floor(middle - caps.y * 0.5f)), theme::kTextMuted, "Changes");
+    constexpr std::string_view kTitle = "Changes";
+    const ImVec2 caps = CapsSize(kTitle);
+    DrawCaps(draw, ImVec2(top_left.x + margin, std::floor(middle - caps.y * 0.5f)), theme::kTextMuted, kTitle);
     ImGui::SetCursorScreenPos(
         ImVec2(top_left.x + width - margin - button + Px(5.0f), std::floor(middle - button * 0.5f)));
     if (IconButton("##add", Icon::kAdd, ImVec2(button, button), false, 0, "Add Change"))
@@ -630,13 +634,11 @@ void DrawVariables(SongView* song, VariablesState& state, bool* open)
         return;
     }
 
-    if (BeginZone(kVariables, open))
+    if (BeginZone(kVariables.name, kVariables.id, open))
     {
         // A song whose starting values change nothing can still read variables that a change can set.
         const std::size_t count = song != nullptr ? song->variables.size() : 0;
-        ZoneHeader("Variables", count == 0   ? std::string()
-                                : count == 1 ? std::string("1 variable")
-                                             : std::to_string(count) + " variables");
+        ZoneHeader(kVariables.name, count == 0 ? std::string() : xsflib::Counted(count, "variable", "variables"));
         if (count == 0 && (song == nullptr || (song->read_variables.empty() && song->changes.empty())))
         {
             const ImVec2 pos = ImGui::GetCursorScreenPos();

@@ -26,6 +26,7 @@
 #include "ntdlib/sar/stream_file.h"
 #include "ntdlib/sequence_export/convert.h"
 #include "ntdlib/sound_build.h"
+#include "xsflib/text.h"
 
 #include "app/effect_editor.h"
 #include "app/export_window.h"
@@ -46,6 +47,10 @@ namespace hokuto::app
 
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kFirstTwoChannels[] = " channels. The console plays only the first two. The WAV file contains those.";
+constexpr char kChannelsUnmixed[] = " with volumes and pans. The WAV file contains the channels unmixed.";
 
 // The words that start a warning about the file of an item of `kind`.
 const char* FileWords(song::ItemKind kind)
@@ -187,11 +192,9 @@ void SharedFileWarning(const Archive& archive, const song::Item& item, std::vect
     }
     if (!names.empty())
     {
-        warnings.push_back(
-            std::string("The file also contains the ") +
-            (item.kind == song::ItemKind::kSequence ? "sequences" : "wave sounds") + " of " +
-            (names.size() == 1 ? std::string("1 other sound: ") : std::to_string(names.size()) + " other sounds: ") +
-            NameList(names) + ".");
+        warnings.push_back(std::string("The file also contains the ") +
+                           (item.kind == song::ItemKind::kSequence ? "sequences" : "wave sounds") + " of " +
+                           xsflib::Counted(names.size(), "other sound: ", "other sounds: ") + NameList(names) + ".");
     }
 }
 
@@ -214,8 +217,7 @@ void WaveSoundWavWarnings(const Archive& archive, const song::Item& item, std::v
         const std::size_t channels = song::WaveChannels(archive, note.wave_archive, note.wave);
         if (channels > 2)
         {
-            warnings.push_back("The wave has " + std::to_string(channels) +
-                               " channels. The console plays only the first two. The WAV file contains those.");
+            warnings.push_back("The wave has " + std::to_string(channels) + kFirstTwoChannels);
         }
     }
     catch (const std::exception&)
@@ -233,9 +235,8 @@ void StreamWavWarning(const ntdlib::sar::StreamSoundInfo& stream, std::vector<st
     };
     if (stream.tracks.size() > 1 || !std::ranges::all_of(stream.tracks, plain))
     {
-        warnings.push_back("The sound mixes the stream channels as " + std::to_string(stream.tracks.size()) +
-                           (stream.tracks.size() == 1 ? " track" : " tracks") +
-                           " with volumes and pans. The WAV file contains the channels unmixed.");
+        warnings.push_back("The sound mixes the stream channels as " +
+                           xsflib::Counted(stream.tracks.size(), "track", "tracks") + kChannelsUnmixed);
     }
 }
 
@@ -264,12 +265,11 @@ void WideWaveWarnings(const Archive& archive, const song::Item& item, uint32_t f
     }
     if (item.kind == song::ItemKind::kWave && wide > 0)
     {
-        warnings.push_back("The wave has " + std::to_string(channels) +
-                           " channels. The console plays only the first two. The WAV file contains those.");
+        warnings.push_back("The wave has " + std::to_string(channels) + kFirstTwoChannels);
     }
     else if (wide > 0)
     {
-        warnings.push_back(std::to_string(wide) + (wide == 1 ? " wave has" : " waves have") +
+        warnings.push_back(xsflib::Counted(wide, "wave has", "waves have") +
                            " more than two channels. The console plays only the first two of each. The WAV "
                            "files contain those.");
     }
@@ -508,9 +508,9 @@ std::vector<std::string> RomWarnings(std::size_t moved, std::size_t before, std:
                                      bool konami)
 {
     std::vector<std::string> warnings;
-    const std::string songs = moved == 1 ? "1 song no longer fits in its original space"
-                                         : std::to_string(moved) + " songs no longer fit in their original space";
-    const char* them = moved == 1 ? "it" : "them";
+    const std::string songs = xsflib::Counted(moved, "song no longer fits in its original space",
+                                              "songs no longer fit in their original space");
+    const std::string them = xsflib::Plural(moved, "it", "them");
     if (moved > 0 && room == RomRoom::kFreeSpace)
     {
         warnings.push_back(songs + " in the ROM. The export moves " + them +
@@ -530,7 +530,7 @@ std::vector<std::string> RomWarnings(std::size_t moved, std::size_t before, std:
     }
     else if (moved > 0 && room == RomRoom::kLeftOut)
     {
-        warnings.push_back(std::string("The edits to ") + (moved == 1 ? "that song" : "those songs") +
+        warnings.push_back("The edits to " + xsflib::Plural(moved, "that song", "those songs") +
                            " are left out. The ROM keeps " + them +
                            " as opened. To keep the edits, turn on Move songs into filler runs.");
     }
@@ -559,19 +559,17 @@ std::string CollisionText(const song::Collisions& collisions, const std::string&
     std::vector<std::string> kinds;
     if (collisions.cut > 0)
     {
-        kinds.push_back(collisions.cut == 1 ? std::string("1 note cut short by a later note")
-                                            : std::to_string(collisions.cut) + " notes cut short by later notes");
+        kinds.push_back(
+            xsflib::Counted(collisions.cut, "note cut short by a later note", "notes cut short by later notes"));
     }
     if (collisions.locked > 0)
     {
-        kinds.push_back(collisions.locked == 1 ? std::string("1 note cut short where the game locks its channel")
-                                               : std::to_string(collisions.locked) +
-                                                     " notes cut short where the game locks their channels");
+        kinds.push_back(xsflib::Counted(collisions.locked, "note cut short where the game locks its channel",
+                                        "notes cut short where the game locks their channels"));
     }
     if (collisions.unstarted > 0)
     {
-        kinds.push_back(std::to_string(collisions.unstarted) + (collisions.unstarted == 1 ? " note" : " notes") +
-                        " that " + console + " never plays");
+        kinds.push_back(xsflib::Counted(collisions.unstarted, "note", "notes") + " that " + console + " never plays");
     }
 
     return NameList(kinds);
@@ -597,8 +595,7 @@ std::vector<std::string> CollisionWarnings(const std::vector<std::pair<std::stri
     if (songs.size() > kMostSongs)
     {
         const std::size_t rest = songs.size() - kMostSongs;
-        warnings.push_back(rest == 1 ? std::string("1 more song has such notes.")
-                                     : std::to_string(rest) + " more songs have such notes.");
+        warnings.push_back(xsflib::Counted(rest, "more song has such notes.", "more songs have such notes."));
     }
     if (!songs.empty())
     {
@@ -619,11 +616,10 @@ std::string StreamsNote(const std::vector<std::string>& paths)
 namespace
 {
 
-// Whether `hash` is one of the hashes of a DSi image's digest. The DSi's digest key updates those hashes. ntdlib's
-// names of them start the same way.
+// Whether `hash` is one of the hashes of a DSi image's digest. The DSi's digest key updates those hashes.
 bool InDigest(const ntdlib::ntr::StaleHash& hash)
 {
-    return hash.what.starts_with("the digest's");
+    return hash.kind == ntdlib::ntr::HashKind::kDigest;
 }
 
 } // namespace
@@ -642,7 +638,7 @@ std::string DsiNote(const std::vector<ntdlib::ntr::StaleHash>& stale, bool key_f
 
     return "The image is DSi-enhanced. The export leaves " +
            (count == 1 ? std::string("1 hash") : Grouped(count) + " hashes") +
-           " of its digest out of date. To update " + (count == 1 ? "it" : "them") +
+           " of its digest out of date. To update " + xsflib::Plural(count, "it", "them") +
            (key_failed ? ", choose a DSi digest key file that Hokuto can read in Studio Setup."
                        : ", set the DSi digest key in Studio Setup.");
 }
@@ -661,7 +657,7 @@ std::optional<std::string> SignatureNote(const std::vector<ntdlib::ntr::StaleHas
         }
 
         names += (names.empty() ? "" : ", ") + hash.what;
-        const bool download_play = hash.what.find("download play") != std::string::npos;
+        const bool download_play = hash.kind == ntdlib::ntr::HashKind::kDownloadPlay;
         download = download || download_play;
         runs = runs || !download_play;
     }
@@ -918,9 +914,8 @@ std::vector<std::string> WiiStreamWavWarnings(std::span<const uint8_t> stream, c
     };
     if (file.tracks.size() > 1 || !std::ranges::all_of(file.tracks, plain))
     {
-        warnings.push_back("The sound mixes the stream channels as " + std::to_string(file.tracks.size()) +
-                           (file.tracks.size() == 1 ? " track" : " tracks") +
-                           " with volumes and pans. The WAV file contains the channels unmixed.");
+        warnings.push_back("The sound mixes the stream channels as " +
+                           xsflib::Counted(file.tracks.size(), "track", "tracks") + kChannelsUnmixed);
     }
 
     return warnings;

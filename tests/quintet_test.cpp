@@ -541,8 +541,8 @@ void TestNoteAfterTie()
                              .length = Ticks(96)};
     };
     const edit::NewNote c = added(0);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, sequence, {}, std::span(&c, 1)); }) ==
-                 "Can't add a note of this key here. The tie before the rest would join it to the note before it.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, sequence, {}, std::span(&c, 1)); }),
+                    "Can't add a note of this key here. The tie before the rest would join it to the note before it.");
     const edit::NewNote d = added(2);
     const Sequence with_d = ReadOf(edit::EditNotes(file, sequence, {}, std::span(&d, 1)).file, 0);
     XSFLIB_CHECK(StartsOf(with_d, 0) == (std::vector<uint32_t>{0, Ticks(96), Ticks(192)}));
@@ -555,9 +555,9 @@ void TestNoteAfterTie()
                                  .key = 0,
                                  .velocity = 127,
                                  .length = Ticks(96)};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { edit::EditNotes(file, SequenceOf(file, 2), {}, std::span(&dotted_c, 1)); }) ==
-                 "Can't add a note of this key here. The tie before the rest would join it to the note before it.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { edit::EditNotes(file, SequenceOf(file, 2), {}, std::span(&dotted_c, 1)); }),
+                    "Can't add a note of this key here. The tie before the rest would join it to the note before it.");
 
     const Sequence long_c = ReadOf(file, 3);
     XSFLIB_CHECK(StartsOf(long_c, 0) == (std::vector<uint32_t>{0, Ticks(384)}));
@@ -627,16 +627,17 @@ void TestFixedSettings()
     for (const int32_t shift : {static_cast<int32_t>(Ticks(96)), static_cast<int32_t>(Ticks(48))})
     {
         const edit::SettingMove move{first.first, first, shift};
-        XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::MoveSettings(file, sequence, std::span(&move, 1)); }) ==
-                     "The notes of this track set its timing here. Can't move this command.");
+        SEQLIB_CHECK_EQ(
+            ErrorOf<std::invalid_argument>([&] { edit::MoveSettings(file, sequence, std::span(&move, 1)); }),
+            "The notes of this track set its timing here. Can't move this command.");
     }
 
     ntdlib::commands::Command volume;
     volume.kind = Kind::kVolume;
     volume.value = ntdlib::commands::Argument{ntdlib::commands::Source::kValue, 8 * kOne, 0};
     const edit::NewSetting added{first, Ticks(48), volume};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::AddSettings(file, sequence, std::span(&added, 1)); }) ==
-                 "The notes of this track set its timing here. Can't add a command at that tick.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::AddSettings(file, sequence, std::span(&added, 1)); }),
+                    "The notes of this track set its timing here. Can't add a command at that tick.");
 }
 
 // A note's audition plays the instrument that its channel selects before it. The driver's 2F sets a square channel's

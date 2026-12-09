@@ -277,8 +277,10 @@ void DrawProgramList(const std::vector<Program>& programs, LabelOf label_of, Sel
     ImGui::PopStyleColor();
 }
 
-// The widths of the Add, Duplicate and Delete buttons under the list of programs. They share `width` by the widths of
-// their labels.
+// The labels of the buttons under the list of programs: Add, Duplicate and Delete.
+inline constexpr std::array<const char*, 3> kProgramButtons = {"Add", "Duplicate", "Delete"};
+
+// The widths of the buttons of kProgramButtons. They share `width` by the widths of their labels.
 std::array<float, 3> ProgramButtonWidths(float width);
 
 // The field of the program under the list of programs, at the left of `pos` and the line of the cursor. The field runs

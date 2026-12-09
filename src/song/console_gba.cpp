@@ -23,6 +23,9 @@ namespace
 
 using console_model::CopyScaled;
 
+// The texts that more than one place of this file writes.
+constexpr char kNoGbaSamples[] = "The GBA sound hardware model produced no samples.";
+
 // The GBA: agblib's models of the MP2K driver and the GBA sound hardware (agblib::mp2k::ArchivePlayer). A frame of the
 // console contains 548.625 samples at 32,768 Hz, or 1,097.25 at 65,536 Hz: the output's samples don't fall evenly in
 // the display's frames. In strict mixing, the model's frames therefore last 15.625 ms each, a 64th of the output's rate
@@ -113,7 +116,7 @@ public:
                 TakePeaks();
                 if (float_pending_.size() == before)
                 {
-                    throw std::runtime_error("The GBA sound hardware model produced no samples.");
+                    throw std::runtime_error(kNoGbaSamples);
                 }
             }
 
@@ -134,7 +137,7 @@ public:
                 TakePeaks();
                 if (pending_.size() == before)
                 {
-                    throw std::runtime_error("The GBA sound hardware model produced no samples.");
+                    throw std::runtime_error(kNoGbaSamples);
                 }
             }
 

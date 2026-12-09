@@ -157,7 +157,7 @@ std::pair<std::vector<dse::Event>, std::size_t> WithoutSelects(const dse::Track&
     bool in_run = false;
     for (const dse::Event& event : track.events)
     {
-        const bool select = event.code == 0xA8 || event.code == 0xA9 || event.code == 0xAA;
+        const bool select = dse::SelectsBank(event.code);
         runs += select && !in_run ? 1 : 0;
         in_run = select;
         if (!select)
@@ -265,7 +265,7 @@ bool PutSoundInPlace(const Game& game, uint32_t sound, const std::string& name, 
         const std::vector<uint8_t> exported = hokuto::format::ExportArchive(replaced);
         const std::vector<std::string> warnings = edit::DseSoundWarnings(set, sound, incoming);
         const bool moved = std::ranges::any_of(
-            warnings, [](const std::string& line) { return line.find("They play") != std::string::npos; });
+            warnings, [](const std::string& line) { return line.starts_with(edit::kOtherBanksWarning); });
         if (exported == game.bytes)
         {
             totals.same_sounds++;

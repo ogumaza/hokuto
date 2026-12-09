@@ -18,6 +18,8 @@
 #include <string_view>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/arrangement.h"
 #include "app/channel_strip.h"
 #include "app/engine_names.h"
@@ -115,8 +117,9 @@ void DrawEffectKindsMenu(FxChannels& fx, const EffectPlace& place)
 // Draws the inserts of FX channel `channel` in the strip from `pos` to `end`. Returns the top of the space under them.
 float DrawInserts(ImDrawList* draw, std::size_t channel, FxChannels& fx, ImVec2 pos, ImVec2 end)
 {
-    DrawCaps(draw, ImVec2(pos.x + Px(8.0f), pos.y + Px(12.0f)), theme::kTextMuted, "Inserts");
-    float y = pos.y + Px(12.0f) + CapsSize("Inserts").y + Px(8.0f);
+    constexpr char kInserts[] = "Inserts";
+    DrawCaps(draw, ImVec2(pos.x + Px(8.0f), pos.y + Px(12.0f)), theme::kTextMuted, kInserts);
+    float y = pos.y + Px(12.0f) + CapsSize(kInserts).y + Px(8.0f);
     const std::vector<std::string>& effects = fx.effects[channel];
     for (std::size_t i = 0; i <= effects.size(); i++)
     {
@@ -233,7 +236,7 @@ void DrawMixingSwitch(ImVec2 header, SongView& song, bool busy)
     const std::array<uint8_t, 2> lit = {static_cast<uint8_t>(song.enhanced ? 0 : 1),
                                         static_cast<uint8_t>(song.enhanced ? 1 : 0)};
     const std::array<uint8_t, 2> disabled = {0, static_cast<uint8_t>(song.enhanced_refused.empty() ? 0 : 1)};
-    const float title = TextSize(theme::GetFonts().strong, theme::kTextSize, "Mixer").x;
+    const float title = TextSize(theme::GetFonts().strong, theme::kTextSize, kMixer.name).x;
     const ImVec2 size(Px(kMixingSwitchWidth), Px(kMixingSwitchHeight));
     const ImVec2 pos(std::floor(header.x + Px(14.0f) + title + Px(kMixingSwitchGap)),
                      std::floor(header.y + (Px(kHeaderHeight) - size.y) * 0.5f));
@@ -307,7 +310,7 @@ std::string EngineTip(const SongView& song, int engine)
     const auto index = static_cast<std::size_t>(engine);
     const auto shown = static_cast<format::Engine>(engine);
     const auto file = static_cast<format::Engine>(song.file_engine);
-    const std::string library = RowOf(shown).library;
+    const std::string library = LibraryName(shown);
     if (!song.engine_refused[index].empty())
     {
         return song.engine_refused[index];
@@ -403,7 +406,7 @@ void DrawEngineSwitch(ImVec2 header, SongView& song, bool busy)
                 ? 1
                 : 0);
     }
-    const float title = TextSize(theme::GetFonts().strong, theme::kTextSize, "Mixer").x;
+    const float title = TextSize(theme::GetFonts().strong, theme::kTextSize, kMixer.name).x;
     const float width = kEngineSwitchWidth * static_cast<float>(segments.size()) / 4.0f;
     const ImVec2 size(Px(width), Px(kMixingSwitchHeight));
     const ImVec2 pos(
@@ -528,13 +531,11 @@ void DrawMixer(SongView* song, MasterBus& master, ArrangementState& state, FxCha
         return;
     }
 
-    if (BeginZone(kMixer, open))
+    if (BeginZone(kMixer.name, kMixer.id, open))
     {
         const std::size_t channels = song != nullptr ? song->tracks.size() : 0;
         const ImVec2 header = ImGui::GetCursorScreenPos();
-        ZoneHeader("Mixer", channels == 0   ? std::string()
-                            : channels == 1 ? std::string("1 channel")
-                                            : std::to_string(channels) + " channels");
+        ZoneHeader(kMixer.name, channels == 0 ? std::string() : xsflib::Counted(channels, "channel", "channels"));
         if (song != nullptr)
         {
             DrawMixingSwitch(header, *song, busy);

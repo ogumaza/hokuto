@@ -1081,6 +1081,10 @@ const Bytes kHeldNotes = {0xC7, 0x00, 0x3C, 0x7F, 0x83, 0x10, 0x40, 0x7F, 0x83, 
 const Bytes kShortNotes = {0xC7, 0x00, 0x3C, 0x7F, 0x64, 0x40, 0x7F, 0x64, 0x43, 0x7F, 0x64, 0x48,
                            0x7F, 0x64, 0x4C, 0x7F, 0x64, 0x4F, 0x7F, 0x64, 0x80, 0x83, 0x10, 0xFF};
 
+// kHeldNotes with notes of 1000 ticks (87 68), which still sound long after the lock of SEQ_184 (TestLockBeforeLead).
+const Bytes kLongHeldNotes = {0xC7, 0x00, 0x3C, 0x7F, 0x87, 0x68, 0x40, 0x7F, 0x87, 0x68, 0x43, 0x7F, 0x87, 0x68, 0x48,
+                              0x7F, 0x87, 0x68, 0x4C, 0x7F, 0x87, 0x68, 0x4F, 0x7F, 0x87, 0x68, 0x80, 0x87, 0x68, 0xFF};
+
 // ntdlib's output of the test archive's sequence 0, run directly for `driver_frames` of the driver's frames in
 // `mixing`: started with `settings`, with `commands` right after the start. Before each driver frame, the commands of
 // each of `locks` in that frame go out (ntdlib::ntr::ChannelLockCommands), and so do `lists` through
@@ -1315,6 +1319,49 @@ void TestConsoleChannels()
           "a console render in enhanced mixing for a profile's lock that cuts no note");
 }
 
+// A new model's seek runs the frames before its lead without mixing, and the profile's locks of channels have to go out
+// in those frames too. With kLongHeldNotes on SEQ_184 of TestChannelLocks, a new model seeks straight to frame 700. The
+// lock at model frame 263 then falls more than a second before the lead. The lock and the end of the notes that it cuts
+// on channels 6 and 7 both come in frames without mixing. The other notes still sound at frame 700. The model has to
+// match ntdlib's ArchivePlayer, run directly with the lock: in strict mixing, and in enhanced mixing with the console's
+// channels (ModelOptions::console_channels).
+void TestLockBeforeLead()
+{
+    const std::string path = "SoundData/final_sound_data.sdat";
+    const std::shared_ptr<const DsArchive> archive = ArchiveOfGame("BKIE", path, "SEQ_184", kLongHeldNotes);
+    const ntdlib::ntr::GameProfile profile = ntdlib::ntr::GameProfileOf("BKIE", path, 0, "SEQ_184");
+    const auto sequence = std::make_shared<const Sequence>(hokuto::song::ReadSequence(*archive, 0));
+    constexpr std::size_t kTarget = 700;
+    constexpr std::size_t kLockFrame = 263; // the model frame of the lock's driver frame 526
+    constexpr std::size_t kSecond = 96;     // model frames of 10.4 ms
+    SEQLIB_REQUIRE(profile.channel_locks.size() == 1 && profile.channel_locks[0].frame == 2 * kLockFrame);
+    for (const Mixing mixing : {Mixing::kStrict, Mixing::kEnhanced})
+    {
+        const bool console = mixing == Mixing::kEnhanced;
+        const std::string mode = console ? " in enhanced mixing with the console's channels" : "";
+        const int driver_frames = 2 * static_cast<int>(kTarget + 1);
+        const std::vector<float> locked = DirectWhilePlaying(*archive, driver_frames, mixing, profile.settings,
+                                                             profile.commands, profile.channel_locks, {}, console);
+        const std::vector<float> unlocked =
+            DirectWhilePlaying(*archive, driver_frames, mixing, profile.settings, profile.commands, {}, {}, console);
+        SequenceModel model(archive, sequence,
+                            hokuto::song::ModelOptions{.mixing = mixing, .console_channels = console});
+
+        const bool sought = model.SeekFrame(kTarget);
+        const std::vector<float> after_seek = FrameOf(model, mixing);
+
+        const std::size_t frame = 2 * model.FrameSamples();
+        SEQLIB_REQUIRE(kLockFrame + kSecond + model.LeadFrames() < kTarget && locked.size() >= (kTarget + 1) * frame &&
+                       unlocked.size() == locked.size() &&
+                       !std::ranges::equal(std::span(locked).subspan(kTarget * frame, frame),
+                                           std::span(unlocked).subspan(kTarget * frame, frame)) &&
+                       !std::ranges::all_of(std::span(locked).subspan(kTarget * frame, frame),
+                                            [](float sample) { return sample == 0.0f; }));
+        Check(sought && FrameMatches(after_seek, locked, kTarget, frame),
+              "a seek of a new model with the lock more than a second before its lead" + mode);
+    }
+}
+
 // Sequence 0 of the archive of the intro: one note of 700 ticks.
 //
 //    0: 3C 7F 85 3C     note 60, velocity 127, 700 ticks
@@ -1406,6 +1453,60 @@ void TestIntroState()
           "the Variables zone starts at the profile's values");
     CheckIntroPlayback(archive, profile, *intro, Mixing::kStrict);
     CheckIntroPlayback(archive, profile, *intro, Mixing::kEnhanced);
+}
+
+// A game's profile gives variables their starting values, and the choices of such a variable include its starting
+// value. Each case compares a variable with 1. The outcome of the comparison is the same for every other value, and the
+// starting value stands for them. ntdlib's profiles start variable 0 of an effect of Spirit Tracks at 180, variable 2
+// of an effect of Mario Kart DS at 64, and global variable 1 (17 here) of an effect of New Super Mario Bros. at 0. No
+// profile of the four sequences has a state at -1. Variable 1 of the effect of Spirit Tracks has no value in the
+// profile and starts at -1. ntdlib's ArchivePlayer, run directly with the variable's value alone, gives the outcomes of
+// the comparison: it plays the same from -1 and from the starting value, and another output from 1.
+void TestProfileChoices()
+{
+    struct Case
+    {
+        std::string game;
+        std::string path;
+        std::string label;
+        uint8_t variable = 0;
+        int start = -1;
+        std::vector<int> choices;
+    };
+    const std::vector<Case> kCases = {
+        {"BKIE", "SoundData/final_sound_data.sdat", "SEQARC_0_2", 0, 180, {1, 180}},
+        {"BKIE", "SoundData/final_sound_data.sdat", "SEQARC_0_2", 1, -1, {-1, 1}},
+        {"AMCE", "data/Sound/sound_data.sdat", "SEQARC_0_290", 2, 64, {1, 64}},
+        {"A2DE", "sound_data.sdat", "SE_OBJ_GET_RED_COIN", 17, 0, {0, 1}},
+    };
+
+    for (const Case& test : kCases)
+    {
+        Bytes commands = kChoice;
+        commands[1] = test.variable;
+        const std::shared_ptr<const DsArchive> archive = ArchiveOfGame(test.game, test.path, test.label, commands);
+
+        const auto output_from = [&archive, &test](int value)
+        {
+            ntdlib::ntr::GameSettings settings;
+            const std::size_t number = static_cast<std::size_t>(test.variable % hokuto::song::kFirstGlobal);
+            auto& variables =
+                test.variable < hokuto::song::kFirstGlobal ? settings.variables.local : settings.variables.global;
+            variables[number] = static_cast<int16_t>(value);
+
+            return DirectStrict(*archive, {0}, 400, 0, settings);
+        };
+
+        const Sequence sequence = hokuto::song::ReadSequence(*archive, 0);
+
+        const std::vector<hokuto::song::Variable> expected = {{test.variable, test.choices, false}};
+        const std::string variable = test.label + " variable " + std::to_string(test.variable);
+
+        Check(hokuto::song::StartingValue(sequence, test.variable) == test.start, variable + " starts at its value");
+        Check(sequence.variables == expected && sequence.read_variables == expected, variable + " and its choices");
+        Check(output_from(test.start) == output_from(-1) && output_from(test.start) != output_from(1),
+              variable + " and its outcomes");
+    }
 }
 
 // The items of a DS archive in the browser: its banks, wave archives and streams with their names, their file names,
@@ -1598,7 +1699,9 @@ int main()
                                         TestChannelLocks();
                                         TestLockedNotes();
                                         TestConsoleChannels();
+                                        TestLockBeforeLead();
                                         TestIntroState();
+                                        TestProfileChoices();
                                         TestItemTables();
                                         TestItemPcm();
                                         TestItemFiles();

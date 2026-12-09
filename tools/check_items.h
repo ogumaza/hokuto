@@ -33,6 +33,7 @@
 #include "ntdlib/sar/stream_file.h"
 #include "ntdlib/sar/wave_file.h"
 #include "ntdlib/sequence_export/consoles.h"
+#include "ntdlib/sequence_export/conversion.h"
 #include "ntdlib/sequence_export/convert.h"
 #include "ntdlib/sequence_export/sfz.h"
 #include "ntdlib/testing/sequence_export_check.h"

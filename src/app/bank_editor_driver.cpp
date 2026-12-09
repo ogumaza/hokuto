@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "xsflib/text.h"
+
 #include "app/bank_editor.h"
 #include "app/bank_editor_parts.h"
 #include "app/item_views.h"
@@ -53,8 +55,9 @@ using theme::Px;
 void DrawDriverSamples(const DriverBankView& view, BankEditorState& state, ImVec2 pos, ImVec2 size)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    DrawCaps(draw, pos, theme::kTextMuted, "SAMPLES");
-    const float caps = CapsSize("SAMPLES").y + Px(6.0f);
+    constexpr char kSamples[] = "SAMPLES";
+    DrawCaps(draw, pos, theme::kTextMuted, kSamples);
+    const float caps = CapsSize(kSamples).y + Px(6.0f);
     const ImVec2 list_min(pos.x, pos.y + caps);
     const ImVec2 list_size(size.x, std::max(size.y - caps, Px(kRowHeight)));
     ImGui::SetCursorScreenPos(list_min);
@@ -251,13 +254,11 @@ void DrawDriverSampleUsers(const DriverSampleView& sample)
     }
     else if (sample.songs_state == DriverSongsState::kRead)
     {
-        FactLine("Used by " + std::to_string(sample.songs.size()) + (sample.songs.size() == 1 ? " song: " : " songs: "),
-                 sample.songs);
+        FactLine("Used by " + xsflib::Counted(sample.songs.size(), "song: ", "songs: "), sample.songs);
     }
     if (!sample.rate_songs.empty())
     {
-        FactLine("Rate edits also change " + std::to_string(sample.rate_songs.size()) +
-                     (sample.rate_songs.size() == 1 ? " song: " : " songs: "),
+        FactLine("Rate edits also change " + xsflib::Counted(sample.rate_songs.size(), "song: ", "songs: "),
                  sample.rate_songs);
     }
     if (!sample.sharing.empty())
@@ -307,7 +308,7 @@ BankEdit DrawDriverBankEditor(const DriverBankView& view, BankEditorState& state
     BankEdit edit;
     // The list of the samples on the left, then the selected sample's facts and the keyboard. The note across the
     // bottom says what the window leaves out.
-    const std::string title = "Bank Editor - Samples###BankEditor";
+    const std::string title = BankEditorTitle("Samples");
     ForgetDropTargets(state);
     if (!BeginBankEditorWindow(title, state, open))
     {

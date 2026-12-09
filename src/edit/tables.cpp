@@ -13,6 +13,7 @@
 #include "ntdlib/sar/layout.h"
 #include "xsflib/ascii.h"
 
+#include "edit/messages.h"
 #include "edit/replace.h"
 #include "format/archive.h"
 
@@ -39,8 +40,7 @@ void CheckChange(const format::NativeTables& tables, const SoundChange& change)
     case SoundValue::kBank:
         if (change.slot < 0 || change.slot >= kBankSlots)
         {
-            throw std::invalid_argument(
-                "A sound has four bank slots. Each slot can contain a bank of the archive, or none.");
+            throw std::invalid_argument(kFourBankSlots);
         }
 
         CheckBankSlots(tables, std::vector<uint32_t>{change.to});
@@ -86,7 +86,7 @@ void CheckHeld(const format::File& file, const SoundChange& change)
     case SoundValue::kBank:
         if (change.slot < 0 || change.slot >= held.bank_slots)
         {
-            throw std::invalid_argument("A Wii sound uses only one bank, in slot 0.");
+            throw std::invalid_argument(kWiiOneBank);
         }
         break;
 

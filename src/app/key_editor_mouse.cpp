@@ -277,19 +277,23 @@ void DragMove(const Canvas& canvas, const KeyTrack& track, KeyEditorState& state
 {
     KeyGesture& gesture = state.gesture;
     const KeyNote& pressed = track.notes[gesture.note];
-    const std::optional<edit::ShiftRange> range = SharedRange(state, state.selected);
+    const std::optional<NotesRange> notes = SelectedRange(state);
     const int64_t start = Snapped(state, canvas.ticks_per_quarter, pressed.start + moved, false);
     const int64_t shift = start - static_cast<int64_t>(pressed.start);
-    gesture.shift =
-        range ? static_cast<int32_t>(std::clamp<int64_t>(shift, -int64_t{range->earlier}, int64_t{range->later})) : 0;
+    gesture.shift = notes ? static_cast<int32_t>(
+                                std::clamp<int64_t>(shift, -int64_t{notes->range.earlier}, int64_t{notes->range.later}))
+                          : 0;
     const auto [down, up] = TransposeRange(track, state);
     const int keys = KeyAt(canvas, mouse.y) - KeyAt(canvas, gesture.from.y);
     gesture.transpose = std::clamp(keys, down, up);
 
     // A note that can't move says why, and so does a move that stops at the note's room. A release that changes
     // nothing then says it again (ReleasedNoteEdit). A press that wobbles says nothing.
+    const edit::ShiftStop stop = !notes      ? edit::ShiftStop::kTiming
+                                 : shift < 0 ? notes->stops.earlier
+                                             : notes->stops.later;
     const std::string limit =
-        ShiftLimitText("This note", int64_t{pressed.start} + gesture.shift, shift < 0, canvas.ticks_per_quarter);
+        ShiftLimitText("This note", int64_t{pressed.start} + gesture.shift, shift < 0, canvas.ticks_per_quarter, stop);
     // A drag up or down counts once the pointer leaves the pressed key's row.
     const double rise = keys != 0 ? static_cast<double>(mouse.y - gesture.from.y) : 0.0;
     gesture.stopped =

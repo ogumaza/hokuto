@@ -39,6 +39,7 @@
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/kinds.h"
+#include "format/messages.h"
 #include "format/model.h"
 #include "format/text.h"
 #include "format/text_parts.h"
@@ -82,6 +83,9 @@ using text_parts::TimelineLines;
 using text_parts::Token;
 using text_parts::Tokenize;
 
+// The texts that more than one place of this file writes.
+constexpr char kMapsFirst[] = "the instrument maps come before the sequences";
+
 // Runs `read`. A FormatError that it throws has the number of line `line` before its message.
 template <typename Read>
 void AtLine(std::size_t line, Read read)
@@ -102,7 +106,7 @@ void FailWithoutFillerRuns(const NativeArchive& native, std::size_t line)
     const Driver* driver = native.driver ? DriverOf(native.engine) : nullptr;
     if (driver && !driver->Facts().filler_runs)
     {
-        Fail(line, std::string(driver->Facts().title) + " can't put songs into filler runs");
+        Fail(line, NoFillerRuns(driver->Facts().title));
     }
 }
 
@@ -357,9 +361,8 @@ void TextReader::ReadLine(const std::vector<Token>& tokens, std::size_t number)
 
         if (*major < kFirstMajorVersion || *major > kMajorVersion)
         {
-            Fail(number, "a later version of Hokuto saved the file, in version " + tokens[1].text +
-                             " of the format. This version reads versions " + std::to_string(kFirstMajorVersion) +
-                             " and " + std::to_string(kMajorVersion));
+            Fail(number, "a later version of Hokuto saved the file, in version " + tokens[1].text + kVersionsRead +
+                             std::to_string(kFirstMajorVersion) + " and " + std::to_string(kMajorVersion));
         }
 
         header_ = true;
@@ -881,7 +884,7 @@ void TextReader::ReadTrackColourLine(const std::vector<Token>& tokens, std::size
 
 void TextReader::ReadInstrumentMapLine(const std::vector<Token>& tokens, std::size_t number)
 {
-    RequireHeader(number, "the instrument maps come before the sequences");
+    RequireHeader(number, kMapsFirst);
     if (tokens.size() != 6 || !(tokens[2].Is("program") || tokens[2].Is("drums")) || !tokens[4].Is("voice"))
     {
         Fail(number,
@@ -902,7 +905,7 @@ void TextReader::ReadInstrumentMapLine(const std::vector<Token>& tokens, std::si
 
 void TextReader::ReadBankMapLine(const std::vector<Token>& tokens, std::size_t number)
 {
-    RequireHeader(number, "the instrument maps come before the sequences");
+    RequireHeader(number, kMapsFirst);
     const bool drum_note = tokens.size() == 8 && tokens[2].Is("drum_note") && tokens[6].Is("key");
     if (!(drum_note || (tokens.size() == 6 && tokens[2].Is("program"))) || !tokens[4].Is("instrument"))
     {
@@ -998,7 +1001,7 @@ void TextReader::ReadFillerLine(std::size_t number)
 {
     if (native_->engine != Engine::kGba && !native_->driver)
     {
-        Fail(number, "only a GBA ROM's songs can go into filler runs");
+        Fail(number, kFillerOnGbaOnly);
     }
 
     FailWithoutFillerRuns(*native_, number);
@@ -1035,7 +1038,7 @@ void TextReader::ReadNoteArgumentsLine(const std::vector<Token>& tokens, std::si
     native_->gba_note_arguments = static_cast<int>(ParseInteger(tokens[1], 3, number, "a count of bytes"));
     if (native_->gba_note_arguments < 2)
     {
-        Fail(number, "a note of MusicPlayer2000 reads 2 or 3 argument bytes");
+        Fail(number, kMp2kArgumentBytes);
     }
 
     note_arguments_line_ = true;
@@ -1214,7 +1217,7 @@ void TextReader::CheckTargets()
         {
             if (!item.target_outside && item.target > items.size())
             {
-                Fail(1, "a command of sequence " + std::to_string(s) + " goes past its end");
+                Fail(1, CommandPastEnd(s));
             }
         }
     }

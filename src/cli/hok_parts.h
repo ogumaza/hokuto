@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ntdlib/sound_build.h"
+#include "xsflib/text.h"
 
 #include "song/batch.h"
 #include "song/played.h"
@@ -46,9 +47,13 @@ struct ArchiveInput
     std::string driver; // the driver of the archive taken from an input of more than one archive, or empty
 };
 
-// The count and the output of a written file (hok.cpp).
-std::string Counted(std::size_t count, std::string_view one, std::string_view many);
+using xsflib::Counted;
+
+// The output of a written file (hok.cpp).
 void WriteOutput(const std::string& path, std::span<const uint8_t> bytes);
+
+// The refusal of the input file `input`. The file contains no sequence sound (hok.cpp).
+std::string NoSequenceSoundIn(const std::string& input);
 
 // The writers of an archive's items, waves and instruments, for each console and driver (hok_items.cpp).
 std::size_t WriteItems(const ArchiveInput& input, const std::filesystem::path& folder);

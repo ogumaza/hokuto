@@ -249,7 +249,7 @@ void App::DropFilesOnDsBank(const std::vector<std::string>& paths, const BankDro
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't add " + name + " to the bank. " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("add " + name + " to the bank", error.what()));
             return;
         }
     }

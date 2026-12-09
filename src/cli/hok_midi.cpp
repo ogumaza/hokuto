@@ -99,7 +99,7 @@ int RunMidi(std::span<const std::string> arguments, const std::function<ArchiveI
         ChosenSounds(song::BatchSounds(input.played), options.sounds, options.input, input.driver);
     if (sounds.empty())
     {
-        throw std::runtime_error(options.input + " contains no sequence sound.");
+        throw std::runtime_error(NoSequenceSoundIn(options.input));
     }
 
     const std::filesystem::path folder = MadeFolder(options.folder);

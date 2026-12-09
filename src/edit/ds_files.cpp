@@ -17,6 +17,7 @@
 #include "ntdlib/sdat/cut.h"
 #include "ntdlib/sdat/formats.h"
 #include "xsflib/binary.h"
+#include "xsflib/text.h"
 
 #include "format/archive.h"
 #include "format/file.h"
@@ -64,12 +65,6 @@ std::vector<sdat::Region> RegionsOf(const sdat::Instrument& instrument)
     std::erase_if(regions, [](const sdat::Region& region) { return region.type != sdat::InstrumentType::kPcm; });
 
     return regions;
-}
-
-// "12 regions" or "1 region", with `noun`.
-std::string Counted(std::size_t count, const char* noun)
-{
-    return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
 }
 
 } // namespace
@@ -260,7 +255,8 @@ std::vector<std::string> DsWaveArchiveWarnings(const song::DsArchive& archive, u
     std::vector<std::string> warnings;
     if (silent > 0)
     {
-        warnings.push_back("The new file has " + Counted(waves, "wave") + ". " + Counted(silent, "region") +
+        warnings.push_back("The new file has " + xsflib::Counted(waves, "wave", "waves") + ". " +
+                           xsflib::Counted(silent, "region", "regions") +
                            (silent == 1 ? " in the banks uses a higher wave number and will be silent."
                                         : " in the banks use higher wave numbers and will be silent."));
     }

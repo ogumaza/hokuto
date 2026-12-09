@@ -33,6 +33,7 @@
 #include "ntdlib/sar/sequence_file.h"
 #include "ntdlib/sequence_export/performer.h"
 
+#include "format/messages.h"
 #include "song/sequence.h"
 
 namespace hokuto::song::sequence_parts
@@ -178,7 +179,7 @@ Track ReadTrack(int number, std::vector<TrackEvent> events, const AnyPerformance
     Track track;
     track.number = number;
     const std::string& name = performance.track_names[static_cast<std::size_t>(number)];
-    track.name = name.empty() ? "Track " + std::to_string(number) : name;
+    track.name = name.empty() ? format::TrackName(number) : name;
 
     // A note's off finds its on by the note's ID. A note that never ends lasts to the end of the sequence. In a
     // sequence with a loop, the performer stops at its end tick and ends there every note that still sounds. Such a
@@ -320,11 +321,15 @@ std::vector<uint32_t> Reached(const ntdlib::commands::Sequence& sequence, const 
 
 // The variables of a sequence, and the reasons that a reader reports (sequence_variables.cpp).
 std::map<uint32_t, int> CountCalls(const FileCommands& file);
-SoundVariables ReadVariables(const ntdlib::commands::Sequence& sequence, uint32_t start, int global_start);
+SoundVariables ReadVariables(const ntdlib::commands::Sequence& sequence, uint32_t start,
+                             const std::function<int(int)>& starting_value);
 void SetCallsAndVariables(Sequence& sequence, const FileCommands& commands, std::span<const uint32_t> starts,
-                          uint32_t start, int global_start);
+                          uint32_t start);
 Changes GameChanges(const Changes& changes);
 std::string ReadReason(std::string reason);
+
+// The reason of a sequence of an archive that runs past the archive's end, as a sentence.
+std::string OutsideReason(const ntdlib::sequence_export::SequenceOutsideArchive& error);
 
 // Throws std::runtime_error: `name` can't be read, with the reason that `error` contains (ReadReason).
 [[noreturn]] void ThrowUnreadable(const std::string& name, const std::exception& error);

@@ -94,7 +94,7 @@ inline constexpr std::size_t kAuxBuses = 3;
 // The name of aux bus `bus`: A, B or C.
 std::string BusName(std::size_t bus);
 
-// The words before "engine" that name `engine` in a message: GBA's, DSE's, or the engine name of a driver.
+// The words before "engine" that name `engine` in a message: GBA's, DSE's, or a driver's name such as Konami's.
 std::string EngineWords(Engine engine);
 
 // The highest volume of an aux bus, as a gain: about +6 dB. AX's return volume holds a gain just below 2.
@@ -814,6 +814,9 @@ File WithMixing(File file, Mixing mixing);
 // microcode mixes the Wii's sounds. Hokuto has no enhanced mixing for the Wii yet. A file can still hold a mode that
 // Hokuto refuses.
 std::optional<std::string> MixingRefused(Engine engine, Mixing mixing);
+
+// The reason that MixingRefused gives for the Wii. A check finds the reason by these words.
+inline constexpr char kStrictMixingOnly[] = "The Wii plays in strict mixing only.";
 
 // The engine that plays sound `sound` of `file`: the sound's engine in sound_engines, or else the file's.
 Engine EngineOf(const File& file, uint32_t sound);

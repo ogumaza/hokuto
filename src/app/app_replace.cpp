@@ -30,6 +30,16 @@
 
 namespace hokuto::app
 {
+namespace
+{
+
+// The message of a replace of the stream of `sound` with the file `name` that fails for `error`.
+std::string StreamReplaceFailure(const std::string& sound, const std::string& name, const std::string& error)
+{
+    return format::CantText("replace the stream of " + sound + " with " + name, error);
+}
+
+} // namespace
 
 void App::StartReplace(const BrowserPlace& place)
 {
@@ -267,8 +277,7 @@ void App::OpenSequenceReplacement(const std::string& path)
     {
         const std::string sound_name =
             played_.Wii() ? played_.Wii()->Sounds()[*sound].name : played_.Sar()->Sounds()[*sound].name;
-        ShowMessage("Can't replace the sequence of " + sound_name + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace the sequence of " + sound_name + " with " + name, error.what()));
         return;
     }
 
@@ -337,8 +346,8 @@ void App::OpenFileReplacement(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + ReplacedName(*played_.Sar(), target->kind, target->item) + " with " + name +
-                    ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText(
+            "replace " + ReplacedName(*played_.Sar(), target->kind, target->item) + " with " + name, error.what()));
         return;
     }
 
@@ -393,7 +402,7 @@ void App::OpenWiiFileReplacement(const std::string& path, const FileTarget& targ
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + item + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + item + " with " + name, error.what()));
         return;
     }
 
@@ -423,7 +432,7 @@ void App::OpenWiiLaterFileReplacement(const std::vector<uint8_t>& bytes, const s
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + item + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + item + " with " + name, error.what()));
         return;
     }
 
@@ -527,8 +536,8 @@ std::optional<Replacement> App::FileReplacement(edit::IncomingFile incoming, con
     }
     catch (const std::exception& failure)
     {
-        ShowMessage("Can't replace " + ReplacedName(*played_.Sar(), target.kind, target.item) + " with " + name + ". " +
-                    format::AsSentence(failure.what()));
+        ShowMessage(format::CantText(
+            "replace " + ReplacedName(*played_.Sar(), target.kind, target.item) + " with " + name, failure.what()));
         return std::nullopt;
     }
 
@@ -602,7 +611,7 @@ std::optional<Replacement> App::WaveReplacement(std::vector<uint8_t> wav, const 
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + wave_name + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + wave_name + " with " + name, error.what()));
         return std::nullopt;
     }
 
@@ -639,7 +648,7 @@ std::optional<Replacement> App::WiiWaveReplacement(std::vector<uint8_t> wav, con
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace " + wave_name + " with " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("replace " + wave_name + " with " + name, error.what()));
         return std::nullopt;
     }
 
@@ -693,8 +702,7 @@ std::optional<Replacement> App::StreamReplacement(std::vector<uint8_t> bytes, co
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace the stream of " + played_.Sar()->Sounds().at(sound).name + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(StreamReplaceFailure(played_.Sar()->Sounds().at(sound).name, name, error.what()));
         return std::nullopt;
     }
     if (aac)
@@ -719,8 +727,7 @@ std::optional<Replacement> App::StreamReplacement(std::vector<uint8_t> bytes, co
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace the stream of " + played_.Sar()->Sounds().at(sound).name + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(StreamReplaceFailure(played_.Sar()->Sounds().at(sound).name, name, error.what()));
         return std::nullopt;
     }
 
@@ -746,8 +753,7 @@ std::optional<Replacement> App::AacStreamReplacement(std::vector<uint8_t> bytes,
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace the stream of " + played_.Sar()->Sounds().at(sound).name + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(StreamReplaceFailure(played_.Sar()->Sounds().at(sound).name, name, error.what()));
         return std::nullopt;
     }
 
@@ -802,8 +808,7 @@ std::optional<Replacement> App::WiiStreamReplacement(std::vector<uint8_t> bytes,
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't replace the stream of " + played_.Wii()->Sounds().at(sound).name + " with " + name + ". " +
-                    format::AsSentence(error.what()));
+        ShowMessage(StreamReplaceFailure(played_.Wii()->Sounds().at(sound).name, name, error.what()));
         return std::nullopt;
     }
 

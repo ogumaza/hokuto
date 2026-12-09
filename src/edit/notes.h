@@ -142,18 +142,58 @@ struct NotePlace
 std::optional<uint32_t> TrackEndOf(const format::File& file, uint32_t sequence,
                                    std::span<const song::Stretch> stretches);
 
+// Where a move of a note stops (NoteLimits::stops): at the timing of its track, such as the edge of its block or the
+// tick where its track ends. On Konami's driver, a move can also stop short of the next or the last note on the track
+// (kNote), at a rest before a note that a volume command starts (kRest), or at a note command that starts no note and
+// sets the key of later notes (kKeyCommand). Earlier, that command is the one whose key the moved note takes. Later,
+// it's the next such command on the track. That command would end the moved note early. Those commands can't share a
+// tick or pass each other (VolumeGap, KonamiEndGap and KonamiRestartGap in notes.cpp).
+enum class ShiftStop
+{
+    kTiming,
+    kNote,
+    kKeyCommand,
+    kRest,
+};
+
+// Where a move stops in each direction (ShiftRange).
+struct ShiftStops
+{
+    friend bool operator==(const ShiftStops&, const ShiftStops&) = default;
+
+    ShiftStop earlier = ShiftStop::kTiming;
+    ShiftStop later = ShiftStop::kTiming;
+};
+
+// On Konami's driver, the notes that take their key from one note command in its block: the notes that the volume
+// commands after it start, up to the next note command, and the note command's note where it sounds. An edit that moves
+// or transposes every one of them by the same amount changes the note command (EditNotes). `key` is the offset of the
+// note command. `shift` gives how far such a move can go, and `stops` where it stops. Nothing where the group can't
+// move.
+struct KonamiGroup
+{
+    friend bool operator==(const KonamiGroup&, const KonamiGroup&) = default;
+
+    uint32_t key = 0;
+    std::optional<ShiftRange> shift;
+    ShiftStops stops;
+};
+
 // What an edit can change in a note: how far the note can move, and the length of its command in ticks. Each is nothing
 // when the note can't move, or when its command's length isn't a number of ticks. A note that can't move can't change
-// its length either, with one exception. On Konami's driver, a note whose note command sets the key of another note
-// can't move but can change its length. A setting has no length. `fixed` contains the reason for the user why a note
-// can't move, where the timing of its track isn't the reason: a tie on the GBA, and a note of a driver that keeps every
-// note at its tick (DriverEdits::FitLimits). It's empty otherwise. `fixed_length` contains the reason why the note's
-// length can't change, where it differs from `fixed`. `fixed_key` contains the reason why the note can't take a new
-// key, and is empty where it can. `cut_by_end` is set for a note whose command lasts past the end of its track. The end
-// cuts the note. A timeline saved before such a note moved the end can hold one. So can a program. An edit of the
-// note's length then moves the end to the note's end, even at the length that the command contains. In a program, the
-// edit is refused where a move of the end could change other notes (EditNotes). The end of a later stretch counts where
-// the place sets it (NotePlace::track_end). On Konami's driver and on DSE, `cut_by_end` stays unset.
+// its length either. A setting has no length. `stops` gives where the move stops in each direction. `fixed` contains
+// the reason for the user why a note can't move, where the timing of its track isn't the reason: a tie on the GBA, and
+// a note of a driver that keeps every note at its tick (DriverEdits::FitLimits). It's empty otherwise. `fixed_length`
+// contains the reason why the note's length can't change, where it differs from `fixed`. `fixed_key` contains the
+// reason why the note can't take a new key, and is empty where it can. `cut_by_end` is set for a note whose command
+// lasts past the end of its track. The end cuts the note. A timeline saved before such a note moved the end can hold
+// one. So can a program. An edit of the note's length then moves the end to the note's end, even at the length that
+// the command contains. In a program, the edit is refused where a move of the end could change other notes
+// (EditNotes). The end of a later stretch counts where the place sets it (NotePlace::track_end). On Konami's driver and
+// on DSE, `cut_by_end` stays unset. On Konami's driver, `group` is set for a note of a group of more than one note
+// that takes its key from one note command, or of one note after a note command at volume 0 that other volume commands
+// follow (KonamiGroup). An edit of the whole group by one shift or one key takes the group's limits, and `fixed_key`
+// doesn't count for it.
 struct NoteLimits
 {
     std::optional<ShiftRange> shift;
@@ -162,6 +202,8 @@ struct NoteLimits
     std::string fixed_length = {};
     std::string fixed_key = {};
     bool cut_by_end = false;
+    ShiftStops stops = {};
+    std::optional<KonamiGroup> group = {};
 };
 
 // The file after `edits` and `additions` to sequence `sequence` of `file`. A command that several edits name takes the

@@ -28,6 +28,7 @@
 
 #include "edit/bytecode.h"
 #include "edit/converter.h"
+#include "edit/messages.h"
 #include "edit/other_console.h"
 #include "edit/timelines.h"
 #include "format/archive.h"
@@ -48,11 +49,6 @@ using ntdlib::commands::kOne;
 using ntdlib::commands::Label;
 using ntdlib::commands::Sequence;
 using ntdlib::commands::Source;
-
-// The message for a sound that plays no sequence of a file.
-constexpr char kNoSequence[] =
-    "This sound has no sequence that Hokuto can edit. Either it isn't a sequence sound, or its sequence file contains "
-    "bytes that no command reaches.";
 
 // What the player reaches from an item of a sequence: the items, and the bank slots that each program change can run
 // with. A slot from a random number or a variable is -1.
@@ -271,8 +267,7 @@ Sequence CommandsOf(const SequenceFile& read, const ntdlib::nwsnd::Grammar& gram
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the commands in the file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the commands in the file", error.what()));
     }
 
     if (decoded.opaque)
@@ -793,8 +788,7 @@ void CheckBankSlots(const format::NativeTables& tables, std::span<const uint32_t
     };
     if (slots.size() > static_cast<std::size_t>(kBankSlots) || std::ranges::any_of(slots, past))
     {
-        throw std::invalid_argument(
-            "A sound has four bank slots. Each slot can contain a bank of the archive, or none.");
+        throw std::invalid_argument(kFourBankSlots);
     }
 }
 
@@ -824,7 +818,7 @@ void CheckTables(const format::File& file, uint32_t tracks, const std::optional<
 
     if (banks && file.native->engine == format::Engine::kWii && banks->size() > 1)
     {
-        throw std::invalid_argument("A Wii sound uses only one bank, in slot 0.");
+        throw std::invalid_argument(kWiiOneBank);
     }
 }
 
@@ -857,7 +851,7 @@ format::File ReplaceSequence(const format::File& file, std::span<const std::opti
     }
     if (start >= incoming.items.size())
     {
-        throw std::invalid_argument("The start is past the end of the new sequence.");
+        throw std::invalid_argument(kStartPastEnd);
     }
 
     // The new commands, with the programs of the map, and the item where the file's sequence holds them already. A
@@ -903,8 +897,7 @@ format::File ReplaceSequence(const format::File& file, std::span<const std::opti
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't write the new commands for this console. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText(kWriteNewCommands, error.what()));
     }
 
     // The sounds that play the new commands allocate the tracks to add, and take the bank slots.

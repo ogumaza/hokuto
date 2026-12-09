@@ -16,6 +16,7 @@
 #include "xsflib/rip/length.h"
 
 #include "song/console_model.h"
+#include "song/messages.h"
 #include "song/pcm.h"
 
 namespace hokuto::song
@@ -24,6 +25,13 @@ namespace
 {
 
 using console_model::CopyScaled;
+
+// The error of a frame of `samples` samples in which the model of the DS sound unit produced `produced` samples.
+std::string FrameSizeError(std::size_t produced, std::size_t samples)
+{
+    return "The DS sound unit model produced " + std::to_string(produced) + " samples in a frame of " +
+           std::to_string(samples) + ".";
+}
 
 // The DS: ntdlib's models of NITRO-Composer and the DS's sound unit (ntdlib::ntr::ArchivePlayer), with the build of the
 // archive's driver. A frame of the driver contains 170.5 samples at 32,728.5 Hz in strict mixing: the output's samples
@@ -65,7 +73,7 @@ public:
     {
         if (sound >= archive_.sounds.size() || !archive_.sounds[sound])
         {
-            throw std::invalid_argument("The archive has no sequence " + std::to_string(sound) + ".");
+            throw std::invalid_argument(NoArchiveSequence(sound));
         }
 
         DsProfile profile = DsProfileOf(archive_, sound, values_);
@@ -194,8 +202,7 @@ public:
 
         if (output_.size() != 2 * samples)
         {
-            throw std::runtime_error("The DS sound unit model produced " + std::to_string(output_.size() / 2) +
-                                     " samples in a frame of " + std::to_string(samples) + ".");
+            throw std::runtime_error(FrameSizeError(output_.size() / 2, samples));
         }
 
         // A frame without mixing outputs nothing, while the capture buffer still holds the echo.
@@ -474,8 +481,7 @@ public:
 
         if (output_.size() != 2 * samples)
         {
-            throw std::runtime_error("The DS sound unit model produced " + std::to_string(output_.size() / 2) +
-                                     " samples in a frame of " + std::to_string(samples) + ".");
+            throw std::runtime_error(FrameSizeError(output_.size() / 2, samples));
         }
 
         frames_++;
@@ -581,6 +587,7 @@ private:
         options.tick_microseconds = tick_microseconds;
         options.enhanced = mixing == Mixing::kEnhanced;
         options.held_voices = set.held_voices;
+        options.voices = set.voices;
         return options;
     }
 

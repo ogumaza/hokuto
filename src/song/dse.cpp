@@ -29,6 +29,7 @@
 #include "xsflib/bytes.h"
 
 #include "format/dse_files.h"
+#include "song/messages.h"
 #include "song/midi_export.h"
 
 namespace hokuto::song
@@ -77,7 +78,7 @@ std::map<uint16_t, std::vector<std::shared_ptr<const ntdlib::dse::WaveBank>>> Sh
             return;
         }
 
-        std::vector<std::shared_ptr<const ntdlib::dse::WaveBank>>& same = played[DseBankId(*bank)];
+        std::vector<std::shared_ptr<const ntdlib::dse::WaveBank>>& same = played[bank->Id()];
         const auto equal = [&bank](const std::shared_ptr<const ntdlib::dse::WaveBank>& other)
         {
             return other == bank || *other == *bank;
@@ -126,7 +127,7 @@ std::vector<std::string_view> AddWaveBanks(
             continue;
         }
 
-        for (const std::shared_ptr<const ntdlib::dse::WaveBank>& same : played[DseBankId(*bank)])
+        for (const std::shared_ptr<const ntdlib::dse::WaveBank>& same : played[bank->Id()])
         {
             if (*same == *bank)
             {
@@ -170,7 +171,7 @@ void ReadBanks(DseSet& set, std::span<const ntdlib::dse::NamedFile> files, std::
         for (std::size_t other = 0; other < set.banks.size(); other++)
         {
             const ntdlib::dse::WaveBank& main_bank = *set.banks[other].bank;
-            if (main_bank.header[0x4B] != kMainBank || DseBankId(main_bank) != id)
+            if (main_bank.header[0x4B] != kMainBank || main_bank.Id() != id)
             {
                 continue;
             }
@@ -213,6 +214,7 @@ void ReadSounds(DseSet& set, std::span<const ntdlib::dse::NamedFile> files, std:
         set.ticks.push_back(PathTick(game_code, sound.ref.path));
     }
     set.held_voices = ntdlib::dse::HeldVoicesOf(game_code);
+    set.voices = ntdlib::dse::VoiceCountOf(game_code);
 
     // A sound effect starts at full level.
     set.states.resize(set.sounds.size());
@@ -381,9 +383,15 @@ std::vector<ntdlib::dse::SequenceRef> DseSoundRefs(const DseSet& set)
     return refs;
 }
 
-uint16_t DseBankId(const ntdlib::dse::WaveBank& bank)
+std::vector<uint16_t> DseBankIdsOf(std::span<const std::shared_ptr<const ntdlib::dse::WaveBank>> banks)
 {
-    return static_cast<uint16_t>(bank.header[0x0E] | bank.header[0x0F] << 8);
+    std::vector<uint16_t> ids;
+    for (const std::shared_ptr<const ntdlib::dse::WaveBank>& bank : banks)
+    {
+        ids.push_back(bank->Id());
+    }
+
+    return ids;
 }
 
 std::string DseBankName(const ntdlib::dse::WaveBank& bank)
@@ -400,7 +408,7 @@ std::string DseBankName(const ntdlib::dse::WaveBank& bank)
         name.resize(dot);
     }
 
-    return !name.empty() ? name : "BANK_" + std::to_string(bank.header[0x0E] | bank.header[0x0F] << 8);
+    return !name.empty() ? name : "BANK_" + std::to_string(bank.Id());
 }
 
 std::vector<uint32_t> DseBankPrograms(const ntdlib::dse::WaveBank& bank)
@@ -473,7 +481,7 @@ ntdlib::wave::Pcm DseWavePcm(const DseSet& set, uint32_t bank, uint32_t wave)
     const DseBank& found = set.banks[bank];
     ntdlib::sequence_export::dse::BankSet banks({.banks = {found.bank.get()}, .main_bank = found.main_bank.get()});
     const ntdlib::sequence_export::dse::Pcm* decoded =
-        wave <= 0xFFFF ? banks.Wave(DseBankId(*found.bank), static_cast<uint16_t>(wave)) : nullptr;
+        wave <= 0xFFFF ? banks.Wave(found.bank->Id(), static_cast<uint16_t>(wave)) : nullptr;
     if (decoded == nullptr)
     {
         throw std::runtime_error("Can't decode " + name + ".");
@@ -563,7 +571,7 @@ ntdlib::sequence_export::BankConversion ConvertDseBank(const DseSet& set, uint32
 {
     if (bank >= set.banks.size())
     {
-        throw std::runtime_error("The image has no bank " + std::to_string(bank) + ".");
+        throw std::runtime_error(NoImageBank(bank));
     }
 
     const DseBank& found = set.banks[bank];

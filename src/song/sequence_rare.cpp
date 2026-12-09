@@ -6,6 +6,7 @@
 #include "agblib/sequence_export/rare/performance.h"
 #include "ntdlib/sequence_export/instruments.h"
 
+#include "song/messages.h"
 #include "song/rare.h"
 #include "song/sequence_parts.h"
 
@@ -29,7 +30,7 @@ Sequence ReadSequence(const RareRom& rom, uint32_t sound)
     const int song = rom.SongOf(sound);
     if (song < 0 || song >= agblib::rare::SongCount(rom.info))
     {
-        throw std::runtime_error("The ROM has no song " + std::to_string(sound) + ".");
+        throw std::runtime_error(NoRomSong(sound));
     }
 
     // The performer plays one pass of the loop.

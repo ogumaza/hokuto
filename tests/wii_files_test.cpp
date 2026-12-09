@@ -33,7 +33,8 @@ std::vector<std::vector<uint8_t>> WiiCopies(std::span<const uint8_t> archive, ui
 // A Wii archive holds a song, and a bank with its wave data in both of its groups. A new bank of 0x50 bytes takes the
 // old bank's place in both, with zeros up to 0x60, and keeps the wave data. New wave data then takes the place of the
 // bank's, and the bank keeps its bytes. The song stays as it was. A new file in the song's place is refused: the song's
-// file lies among the archive's other bytes. Wave data for a file of a later console is refused too.
+// file lies among the archive's other bytes. So is wave data for a file without any, and a file that no group holds.
+// Wave data for a file of a later console is refused too.
 void TestWiiReplace()
 {
     ntdlib::rsar::SequenceFile song;
@@ -67,8 +68,18 @@ void TestWiiReplace()
     XSFLIB_CHECK(after.size() == original.size() + 2 * 0x20 && after_waves.size() == after.size() + 2 * 0x20);
     XSFLIB_CHECK(WiiCopies(after_waves, 0, false) == WiiCopies(original, 0, false));
     XSFLIB_CHECK(refusal(file, 0, kBankBytes).starts_with("The old file is mixed in with other data in the archive."));
-    XSFLIB_CHECK(refusal(hokuto::format::ImportArchive(TestArchive(sar::Flavor::kNx), sar::Flavor::kNx), kBankFile,
-                         kBankBytes) == "Only a Wii file has wave data beside it.");
+
+    // A file without wave data takes none, and a file that no group holds takes no bytes.
+    const std::vector<uint8_t> more = ntdlib::testing::rsar_tools::MakeArchive(
+        0x0104, {{song.Write()}, {kBankBytes, kWaveBytes}, {kBankBytes}, {kBankBytes}}, {{"SEQ_SONG", 0, 0}},
+        {{0, 1, 2}, {1}});
+    const File more_file = hokuto::format::ImportWiiArchive(more);
+    SEQLIB_CHECK_EQ(refusal(more_file, 2, kNewBankBytes), "The old file has no wave data beside it.");
+    SEQLIB_CHECK_EQ(refusal(more_file, 3, kNewBankBytes),
+                    "No group in the archive contains the old file. Can't replace it there.");
+    SEQLIB_CHECK_EQ(
+        refusal(hokuto::format::ImportArchive(TestArchive(sar::Flavor::kNx), sar::Flavor::kNx), kBankFile, kBankBytes),
+        "Only a Wii file has wave data beside it.");
 }
 
 // A stereo WAV file with a loop from sample 2 to 5 and one sample after it goes in as a wave of the Wii: 16-bit PCM,
@@ -99,9 +110,9 @@ void TestWiiWave()
     XSFLIB_CHECK(encoded.encoding == ntdlib::rsar::WaveEncoding::kDspAdpcm && encoded.loop_start == 14 &&
                  adpcm.loop_moved == 12 && encoded.channels.size() == 2 && encoded.channels[1].adpcm);
     XSFLIB_CHECK(adpcm.model && adpcm.model->loop_start == 14 && adpcm.model->length == encoded.loop_end);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::ReadIncomingWiiWave(wav, 0x0102, sar::WaveEncoding::kPcm8); }) ==
-                 "Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { hokuto::edit::ReadIncomingWiiWave(wav, 0x0102, sar::WaveEncoding::kPcm8); }),
+                    "Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
 }
 
 // A file's bytes with zeros up to a multiple of 32 bytes. NW4R's tools lay a file out that way in an archive of the
@@ -165,8 +176,8 @@ void TestWiiFiles()
     XSFLIB_CHECK(hokuto::edit::FileIdOf(*before, FileKind::kBank, 0) == 1);
     XSFLIB_CHECK(hokuto::edit::FileIdOf(*before, FileKind::kWaveArchive, 2) == 2);
     XSFLIB_CHECK(hokuto::edit::FileIdOf(*before, FileKind::kWaveSoundFile, 1) == 2);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::FileIdOf(*before, FileKind::kWaveArchive, 0); }) ==
-                 "The archive has no such wave archive.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::FileIdOf(*before, FileKind::kWaveArchive, 0); }),
+                    "The archive has no such wave archive.");
     XSFLIB_CHECK((hokuto::edit::SoundsPlaying(*before, FileKind::kBank, 0) == std::vector<uint32_t>{0}));
     XSFLIB_CHECK((hokuto::edit::SoundsPlaying(*before, FileKind::kWaveArchive, 1) == std::vector<uint32_t>{0}));
     XSFLIB_CHECK((hokuto::edit::SoundsPlaying(*before, FileKind::kWaveSoundFile, 1) == std::vector<uint32_t>{1}));
@@ -211,8 +222,8 @@ void TestWiiFiles()
     };
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>(read_nx_bank)
                      .starts_with("It's a bank file of the 3DS, the Wii U or the Switch."));
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadWiiIncomingFile(bank, FileKind::kWaveSoundFile); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadWiiIncomingFile(bank, FileKind::kWaveSoundFile); }),
         "It's a bank file of the Wii, not a wave sound file of the Wii.");
 
     // An RWAR without its TABL block. The refusal states ntdlib's reason once.
@@ -352,11 +363,11 @@ void TestWiiWaves()
                  round.channels == hokuto::edit::DecodedSamples(looped, length));
 
     // Refusals.
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithIncomingWiiWave(file, *before, 1, 5, incoming); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithIncomingWiiWave(file, *before, 1, 5, incoming); }),
         "The wave data has no wave 5.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingWiiWaveFile(bank.file); }) ==
-                 "It's a bank file of the Wii, not a wave file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::ReadIncomingWiiWaveFile(bank.file); }),
+                    "It's a bank file of the Wii, not a wave file.");
 
     // A wave file of the Switch goes in converted, with its samples.
     const std::vector<uint8_t> later = Wave(sar::Flavor::kNx, 1);
@@ -449,10 +460,10 @@ void TestWiiLaterBank()
     const IncomingFile old = hokuto::edit::WiiFileOf(incoming, sar::Flavor::kNx, *before, kMap, 0x0101);
     XSFLIB_CHECK(old.version == 0x0101 && rsar::BankFile::Read(old.bytes, old.wave_data).waves == expected &&
                  old.wave_data == rsar::RawWaveData(expected));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     { hokuto::edit::WiiFileOf(incoming, sar::Flavor::kNx, *before, {{kFirstWavesId, 1}}, 0x0102); }) ==
-                 "Choose wave data of the archive for wave archive 1.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&] { hokuto::edit::WiiFileOf(incoming, sar::Flavor::kNx, *before, {{kFirstWavesId, 1}}, 0x0102); }),
+        "Choose wave data of the archive for wave archive 1.");
 
     // A wave sound file of the Switch with the same wave of the bank's wave data.
     const IncomingFile later_sounds = hokuto::edit::ReadIncomingFile(
@@ -484,9 +495,9 @@ void TestWiiLaterBank()
                  !again.converted);
     XSFLIB_CHECK(hokuto::format::ExportArchive(hokuto::edit::ReplaceWiiFile(replaced, *after, 0, again)) ==
                  hokuto::format::ExportArchive(replaced));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::WiiFileWithWaves(wii, hokuto::edit::WiiWaveDataOf(*after, 2), 0x0102); }) ==
-                 "The bank refers to wave 1, but its wave data has only 1 wave.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { hokuto::edit::WiiFileWithWaves(wii, hokuto::edit::WiiWaveDataOf(*after, 2), 0x0102); }),
+                    "The bank refers to wave 1, but its wave data has only 1 wave.");
 }
 
 // The archive of ModelWiiItemsArchive whose bank and wave sound file describe their waves in WAVE blocks, the two

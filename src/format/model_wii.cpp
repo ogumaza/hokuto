@@ -36,6 +36,7 @@
 #include "format/codes.h"
 #include "format/command_values.h"
 #include "format/kinds.h"
+#include "format/messages.h"
 #include "format/model.h"
 #include "format/model_parts.h"
 
@@ -222,7 +223,7 @@ File WithWiiModel(File file, const Model& model)
     {
         if (id >= archive.files.size() || held.sequence >= file.sequences.size() || archive.files[id].path)
         {
-            Damaged("file " + std::to_string(id) + " of the model names no file or no sequence");
+            Damaged("file " + std::to_string(id) + kModelNamesNoFile);
         }
 
         std::pair<std::vector<uint8_t>, std::vector<uint32_t>> written;
@@ -250,7 +251,7 @@ File WithWiiModel(File file, const Model& model)
     }
     catch (const std::invalid_argument& error)
     {
-        throw xsflib::FormatError(AsSentence(std::string("Can't lay out the archive from the model: ") + error.what()));
+        throw xsflib::FormatError(AsSentence(std::string(kNoLayout) + error.what()));
     }
 
     File built = ImportWiiArchive(bytes, model.wii_build, model.streams, KnownOf(file, model.sequences));
@@ -330,7 +331,7 @@ std::vector<uint8_t> WiiSoundsChunk(const Model& model)
             break;
 
         case rsar::SoundType::kUnknown:
-            throw std::invalid_argument("sound " + std::to_string(s) + " is of an unknown kind");
+            throw std::invalid_argument(UnknownSoundKind(s));
         }
     }
 
@@ -439,7 +440,7 @@ void ReadWiiFileModel(In& in, uint32_t id, Model& model)
 
     if ((file_flags & kWiiHeldFile) != 0)
     {
-        Damaged("file " + std::to_string(id) + " contains the bytes of a file next to the archive");
+        Damaged("file " + std::to_string(id) + kBesideArchiveBytes);
     }
 
     if ((file_flags & kSequenceFile) == 0)
@@ -493,7 +494,7 @@ void ReadWiiSoundModel(In& sound_in, uint32_t s, Model& model)
     const bool start_item = (sound_flags & kStartItem) != 0;
     if (start_item != (sound.type == rsar::SoundType::kSequence && model.sequences.contains(sound.file_id)))
     {
-        Damaged("sound " + std::to_string(s) + " starts at an item, but its file contains no sequence");
+        Damaged("sound " + std::to_string(s) + kStartWithoutSequence);
     }
 
     switch (sound.type)

@@ -46,7 +46,7 @@ void TestWithRecentProject()
     }
     SEQLIB_CHECK(list.size() == kMostRecentProjects);
     SEQLIB_CHECK(list.front() == "/b/" + std::to_string(kMostRecentProjects + 4) + ".hok");
-    SEQLIB_CHECK(list.back() == "/b/5.hok");
+    SEQLIB_CHECK_EQ(list.back(), "/b/5.hok");
 }
 
 // A path leaves the list. A path that the list lacks changes nothing.

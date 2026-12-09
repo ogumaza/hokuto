@@ -4,6 +4,8 @@
 
 #include "notes_apart.h"
 
+#include "agblib/agb/layout.h"
+
 namespace hokuto::tools
 {
 
@@ -51,15 +53,13 @@ bool ExportOutgrows(const format::File& edited)
     {
         format::ExportArchive(edited);
     }
+    catch (const agblib::agb::NoRoom&)
+    {
+        return true;
+    }
     catch (const std::invalid_argument& error)
     {
-        const std::string_view message = error.what();
-        if (message.find("32 MiB") == std::string_view::npos &&
-            message.find("outgrows its room") == std::string_view::npos)
-        {
-            throw std::runtime_error(std::string("the export refuses the edited file: ") + error.what());
-        }
-        return true;
+        throw std::runtime_error(std::string("the export refuses the edited file: ") + error.what());
     }
 
     return false;

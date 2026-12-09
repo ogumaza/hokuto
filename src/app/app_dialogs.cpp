@@ -23,6 +23,25 @@ namespace hokuto::app
 namespace
 {
 
+// The names of the filters that more than one dialog shows.
+constexpr char kSoundArchives[] = "Sound archives";
+constexpr char kSequenceFiles[] = "Sequence files";
+constexpr char kBankFiles[] = "Bank files";
+constexpr char kWaveArchiveFiles[] = "Wave archive files";
+constexpr char kWaveSoundFiles[] = "Wave sound files";
+constexpr char kWaveFiles[] = "Wave files";
+constexpr char kStreamFiles[] = "Stream files";
+constexpr char kWavAndWaveFiles[] = "WAV files and wave files";
+constexpr char kStreamAndWavFiles[] = "Stream files and WAV files";
+
+// The filters that more than one dialog shows.
+constexpr SDL_DialogFileFilter kMidiFilter = {"MIDI files", "mid;midi"};
+constexpr SDL_DialogFileFilter kSoundFontFilter = {"SoundFont 2 files", "sf2"};
+constexpr SDL_DialogFileFilter kSfzFilter = {"SFZ files", "sfz"};
+constexpr SDL_DialogFileFilter kAssemblyFilter = {"Assembly files", "s"};
+constexpr SDL_DialogFileFilter kWavFilter = {"WAV files", "wav"};
+constexpr SDL_DialogFileFilter kSongFilter = {"Song files", "smd"};
+
 // The sound archives that File > Import > Sound Archive shows: the Switch's and the Wii U's, the 3DS's, the Wii's and
 // the DS's, the GBA's ROMs and the DS's cartridge images. Nd Cube's games name theirs `.fsst` (sub-archives) and
 // `.fspj` (the resident one).
@@ -33,11 +52,11 @@ constexpr SDL_DialogFileFilter kArchiveFilters[] = {
 // the DS's, the GBA's ROM and the DS's cartridge image. On the Mac, a name typed without an extension takes the
 // filter's first. The other consoles' extensions stay out of the filter: the export would add the console's extension
 // after one of them.
-constexpr SDL_DialogFileFilter kLaterArchiveFilters[] = {{"Sound archives", "bfsar;fsst;fspj"}};
-constexpr SDL_DialogFileFilter k3dsArchiveFilters[] = {{"Sound archives", "bcsar"}};
-constexpr SDL_DialogFileFilter kWiiArchiveFilters[] = {{"Sound archives", "brsar"}};
+constexpr SDL_DialogFileFilter kLaterArchiveFilters[] = {{kSoundArchives, "bfsar;fsst;fspj"}};
+constexpr SDL_DialogFileFilter k3dsArchiveFilters[] = {{kSoundArchives, "bcsar"}};
+constexpr SDL_DialogFileFilter kWiiArchiveFilters[] = {{kSoundArchives, "brsar"}};
 constexpr SDL_DialogFileFilter kGbaRomFilters[] = {{"GBA ROMs", "gba"}};
-constexpr SDL_DialogFileFilter kDsArchiveFilters[] = {{"Sound archives", "sdat"}};
+constexpr SDL_DialogFileFilter kDsArchiveFilters[] = {{kSoundArchives, "sdat"}};
 constexpr SDL_DialogFileFilter kDsImageFilters[] = {{"DS images", "nds"}};
 
 // The filters of the dialog that saves a file's sound archive or ROM, by the row of the file's engine. A file of the
@@ -71,81 +90,98 @@ constexpr SDL_DialogFileFilter kHokutoFilters[] = {{"Hokuto files", "hok"}};
 
 // The MIDI files that File > Export writes, with their instruments beside them. A sound archive takes the filters of
 // File > Import.
-constexpr SDL_DialogFileFilter kMidiFilters[] = {{"MIDI files", "mid;midi"}};
+constexpr SDL_DialogFileFilter kMidiFilters[] = {kMidiFilter};
 
 // The files of the browser's Export…, one filter for each extension: an item's file of the Wii, the 3DS, the Switch,
 // the Wii U, the DS or DSE, a GBA sample, voice group or song, an AAC stream, a WAV file, a bank's SoundFont and a
 // sequence's MIDI file. The dialog shows the filter whose first extension is the export file's. An AIFF file can end in
 // .aiff too (WithExtension).
-constexpr SDL_DialogFileFilter kItemFilters[] = {
-    {"Sample files", "bin"},       {"AIFF files", "aif;aiff"}, {"Sequence files", "bfseq"},
-    {"Wave sound files", "bfwsd"}, {"Bank files", "bfbnk"},    {"Wave archive files", "bfwar"},
-    {"Wave files", "bfwav"},       {"Stream files", "bfstm"},  {"Sequence files", "bcseq"},
-    {"Wave sound files", "bcwsd"}, {"Bank files", "bcbnk"},    {"Wave archive files", "bcwar"},
-    {"Wave files", "bcwav"},       {"Stream files", "bcstm"},  {"Sequence files", "brseq"},
-    {"Wave sound files", "brwsd"}, {"Bank files", "brbnk"},    {"Wave archive files", "brwar"},
-    {"Wave files", "brwav"},       {"Stream files", "brstm"},  {"AAC files", "aac"},
-    {"WAV files", "wav"},          {"SoundFont files", "sf2"}, {"MIDI files", "mid;midi"},
-    {"Assembly files", "s"},       {"Sequence files", "sseq"}, {"Wave archive files", "swar"},
-    {"Bank files", "sbnk"},        {"Wave files", "swav"},     {"Stream files", "strm"},
-    {"Bank files", "swd"},         {"Song files", "smd"}};
+constexpr SDL_DialogFileFilter kItemFilters[] = {{"Sample files", "bin"},
+                                                 {"AIFF files", "aif;aiff"},
+                                                 {kSequenceFiles, "bfseq"},
+                                                 {kWaveSoundFiles, "bfwsd"},
+                                                 {kBankFiles, "bfbnk"},
+                                                 {kWaveArchiveFiles, "bfwar"},
+                                                 {kWaveFiles, "bfwav"},
+                                                 {kStreamFiles, "bfstm"},
+                                                 {kSequenceFiles, "bcseq"},
+                                                 {kWaveSoundFiles, "bcwsd"},
+                                                 {kBankFiles, "bcbnk"},
+                                                 {kWaveArchiveFiles, "bcwar"},
+                                                 {kWaveFiles, "bcwav"},
+                                                 {kStreamFiles, "bcstm"},
+                                                 {kSequenceFiles, "brseq"},
+                                                 {kWaveSoundFiles, "brwsd"},
+                                                 {kBankFiles, "brbnk"},
+                                                 {kWaveArchiveFiles, "brwar"},
+                                                 {kWaveFiles, "brwav"},
+                                                 {kStreamFiles, "brstm"},
+                                                 {"AAC files", "aac"},
+                                                 kWavFilter,
+                                                 {"SoundFont files", "sf2"},
+                                                 kMidiFilter,
+                                                 kAssemblyFilter,
+                                                 {kSequenceFiles, "sseq"},
+                                                 {kWaveArchiveFiles, "swar"},
+                                                 {kBankFiles, "sbnk"},
+                                                 {kWaveFiles, "swav"},
+                                                 {kStreamFiles, "strm"},
+                                                 {kBankFiles, "swd"},
+                                                 kSongFilter};
 
 // The files that File > Import and the browser's Replace… show for a file of the 3DS, the Wii U or the Switch: sequence
 // files, bank files, wave archive files, wave sound files and wave files of the three. A file of another of them goes
 // in converted.
-constexpr SDL_DialogFileFilter kSequenceFilters[] = {{"Sequence files", "bcseq;bfseq"}, {"MIDI files", "mid;midi"}};
-constexpr SDL_DialogFileFilter kBankFilters[] = {{"Bank files", "bcbnk;bfbnk"}};
-constexpr SDL_DialogFileFilter kBankImportFilters[] = {
-    {"Bank files", "bcbnk;bfbnk"}, {"SoundFont 2 files", "sf2"}, {"SFZ files", "sfz"}};
-constexpr SDL_DialogFileFilter kWaveArchiveFilters[] = {{"Wave archive files", "bcwar;bfwar"}};
-constexpr SDL_DialogFileFilter kWaveSoundFileFilters[] = {{"Wave sound files", "bcwsd;bfwsd"}};
-constexpr SDL_DialogFileFilter kWaveFilters[] = {{"Wave files", "bcwav;bfwav"}};
-constexpr SDL_DialogFileFilter kWavFilters[] = {{"WAV files", "wav"}};
-constexpr SDL_DialogFileFilter kWaveReplaceFilters[] = {{"WAV files and wave files", "wav;bcwav;bfwav"}};
-constexpr SDL_DialogFileFilter kStreamFilters[] = {{"Stream files and WAV files", "bfstm;bcstm;wav"}};
+constexpr SDL_DialogFileFilter kSequenceFilters[] = {{kSequenceFiles, "bcseq;bfseq"}, kMidiFilter};
+constexpr SDL_DialogFileFilter kBankFilters[] = {{kBankFiles, "bcbnk;bfbnk"}};
+constexpr SDL_DialogFileFilter kBankImportFilters[] = {{kBankFiles, "bcbnk;bfbnk"}, kSoundFontFilter, kSfzFilter};
+constexpr SDL_DialogFileFilter kWaveArchiveFilters[] = {{kWaveArchiveFiles, "bcwar;bfwar"}};
+constexpr SDL_DialogFileFilter kWaveSoundFileFilters[] = {{kWaveSoundFiles, "bcwsd;bfwsd"}};
+constexpr SDL_DialogFileFilter kWaveFilters[] = {{kWaveFiles, "bcwav;bfwav"}};
+constexpr SDL_DialogFileFilter kWavFilters[] = {kWavFilter};
+constexpr SDL_DialogFileFilter kWaveReplaceFilters[] = {{kWavAndWaveFiles, "wav;bcwav;bfwav"}};
+constexpr SDL_DialogFileFilter kStreamFilters[] = {{kStreamAndWavFiles, "bfstm;bcstm;wav"}};
 constexpr SDL_DialogFileFilter kAacStreamFilters[] = {
     {"AAC files, WAV files and stream files", "aac;wav;bcstm;bfstm;brstm"}};
 
 // The files that File > Import > Sequence… shows for a file of the GBA: MIDI files and songs as assembly.
-constexpr SDL_DialogFileFilter kMidiImportFilters[] = {{"MIDI files", "mid;midi"}, {"Assembly files", "s"}};
+constexpr SDL_DialogFileFilter kMidiImportFilters[] = {kMidiFilter, kAssemblyFilter};
 
 // The files that the browser's Replace… shows for a GBA voice group: voice groups as assembly.
-constexpr SDL_DialogFileFilter kGbaVoiceGroupFilters[] = {{"Assembly files", "s"}};
+constexpr SDL_DialogFileFilter kGbaVoiceGroupFilters[] = {kAssemblyFilter};
 
 // The files that File > Import > Bank… shows for a GBA ROM: the presets of a SoundFont or of SFZ files go in as voices.
-constexpr SDL_DialogFileFilter kGbaBankImportFilters[] = {{"SoundFont 2 files", "sf2"}, {"SFZ files", "sfz"}};
+constexpr SDL_DialogFileFilter kGbaBankImportFilters[] = {kSoundFontFilter, kSfzFilter};
 
 // The files that a stream sound of the Wii takes: stream files of the Wii and of the later consoles, and WAV files.
-constexpr SDL_DialogFileFilter kWiiStreamFilters[] = {{"Stream files and WAV files", "brstm;bfstm;bcstm;wav"}};
+constexpr SDL_DialogFileFilter kWiiStreamFilters[] = {{kStreamAndWavFiles, "brstm;bfstm;bcstm;wav"}};
 
 // The files that File > Import and the browser's Replace… show for a file of the DS: sequence files, bank files, wave
 // archive files, wave files and stream files of the DS, MIDI files, SoundFonts, SFZ files and WAV files.
-constexpr SDL_DialogFileFilter kDsSequenceFilters[] = {{"Sequence files", "sseq"}, {"MIDI files", "mid;midi"}};
-constexpr SDL_DialogFileFilter kDsBankFilters[] = {{"Bank files", "sbnk"}};
-constexpr SDL_DialogFileFilter kDsBankImportFilters[] = {
-    {"Bank files", "sbnk"}, {"SoundFont 2 files", "sf2"}, {"SFZ files", "sfz"}};
-constexpr SDL_DialogFileFilter kDsWaveArchiveFilters[] = {{"Wave archive files", "swar"}};
-constexpr SDL_DialogFileFilter kDsWaveReplaceFilters[] = {{"WAV files and wave files", "wav;swav"}};
-constexpr SDL_DialogFileFilter kDsStreamFilters[] = {{"Stream files and WAV files", "strm;wav"}};
-constexpr SDL_DialogFileFilter kDsWaveFilters[] = {{"Wave files", "swav"}};
+constexpr SDL_DialogFileFilter kDsSequenceFilters[] = {{kSequenceFiles, "sseq"}, kMidiFilter};
+constexpr SDL_DialogFileFilter kDsBankFilters[] = {{kBankFiles, "sbnk"}};
+constexpr SDL_DialogFileFilter kDsBankImportFilters[] = {{kBankFiles, "sbnk"}, kSoundFontFilter, kSfzFilter};
+constexpr SDL_DialogFileFilter kDsWaveArchiveFilters[] = {{kWaveArchiveFiles, "swar"}};
+constexpr SDL_DialogFileFilter kDsWaveReplaceFilters[] = {{kWavAndWaveFiles, "wav;swav"}};
+constexpr SDL_DialogFileFilter kDsStreamFilters[] = {{kStreamAndWavFiles, "strm;wav"}};
+constexpr SDL_DialogFileFilter kDsWaveFilters[] = {{kWaveFiles, "swav"}};
 
 // The files that the browser's Replace… shows for DSE's sounds and banks: song files, MIDI files and wave bank files. A
 // wave is replaced with a WAV file.
-constexpr SDL_DialogFileFilter kDseSoundFilters[] = {{"Song files", "smd"}, {"MIDI files", "mid;midi"}};
-constexpr SDL_DialogFileFilter kDseBankFilters[] = {{"Bank files", "swd"}};
+constexpr SDL_DialogFileFilter kDseSoundFilters[] = {kSongFilter, kMidiFilter};
+constexpr SDL_DialogFileFilter kDseBankFilters[] = {{kBankFiles, "swd"}};
 
 // The files that File > Import and the browser's Replace… show for a file of the Wii: sequence files, bank files, wave
 // archive files, wave sound files and wave files of the Wii, and those of the 3DS, the Wii U and the Switch. The later
 // consoles' files go in converted.
-constexpr SDL_DialogFileFilter kWiiSequenceFilters[] = {{"Sequence files", "brseq;bcseq;bfseq"},
-                                                        {"MIDI files", "mid;midi"}};
-constexpr SDL_DialogFileFilter kWiiBankFilters[] = {{"Bank files", "brbnk;bcbnk;bfbnk"}};
+constexpr SDL_DialogFileFilter kWiiSequenceFilters[] = {{kSequenceFiles, "brseq;bcseq;bfseq"}, kMidiFilter};
+constexpr SDL_DialogFileFilter kWiiBankFilters[] = {{kBankFiles, "brbnk;bcbnk;bfbnk"}};
 constexpr SDL_DialogFileFilter kWiiBankImportFilters[] = {
-    {"Bank files", "brbnk;bcbnk;bfbnk"}, {"SoundFont 2 files", "sf2"}, {"SFZ files", "sfz"}};
-constexpr SDL_DialogFileFilter kWiiWaveArchiveFilters[] = {{"Wave archive files", "brwar;bcwar;bfwar"}};
-constexpr SDL_DialogFileFilter kWiiWaveSoundFileFilters[] = {{"Wave sound files", "brwsd;bcwsd;bfwsd"}};
-constexpr SDL_DialogFileFilter kWiiWaveFilters[] = {{"Wave files", "brwav;bcwav;bfwav"}};
-constexpr SDL_DialogFileFilter kWiiWaveReplaceFilters[] = {{"WAV files and wave files", "wav;brwav;bcwav;bfwav"}};
+    {kBankFiles, "brbnk;bcbnk;bfbnk"}, kSoundFontFilter, kSfzFilter};
+constexpr SDL_DialogFileFilter kWiiWaveArchiveFilters[] = {{kWaveArchiveFiles, "brwar;bcwar;bfwar"}};
+constexpr SDL_DialogFileFilter kWiiWaveSoundFileFilters[] = {{kWaveSoundFiles, "brwsd;bcwsd;bfwsd"}};
+constexpr SDL_DialogFileFilter kWiiWaveFilters[] = {{kWaveFiles, "brwav;bcwav;bfwav"}};
+constexpr SDL_DialogFileFilter kWiiWaveReplaceFilters[] = {{kWavAndWaveFiles, "wav;brwav;bcwav;bfwav"}};
 
 } // namespace
 

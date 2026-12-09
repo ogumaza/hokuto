@@ -27,8 +27,10 @@
 #include "ntdlib/sdat/formats.h"
 #include "ntdlib/sdat/heap.h"
 #include "ntdlib/sdat/layout.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/ds_conversion.h"
 #include "edit/ds_new_items.h"
 #include "edit/other_console.h"
@@ -80,6 +82,7 @@ using other_console_parts::SkippedWarning;
 using other_console_parts::Song;
 using other_console_parts::SoundProgramsOf;
 using other_console_parts::SourceSequenceSound;
+using other_console_parts::UnreadableSettingsWarning;
 using other_console_parts::VariableSelectsPrograms;
 using other_console_parts::WaveArchiveNameOf;
 using other_console_parts::WaveArchiveWaves;
@@ -89,7 +92,7 @@ using other_console_parts::WavedBankOf;
 // The warning about `left` waves of bank `name` that Hokuto can't read for the DS.
 std::string LeftDsWavesWarning(std::size_t left, const std::string& name)
 {
-    return std::to_string(left) + (left == 1 ? " wave of bank " : " waves of bank ") + name +
+    return xsflib::Counted(left, "wave of bank ", "waves of bank ") + name +
            (left == 1 ? " is left out because Hokuto can't read it. Its regions are silent."
                       : " are left out because Hokuto can't read them. Their regions are silent.");
 }
@@ -119,16 +122,14 @@ MergedBank<sar::WaveFile> SoundBankForDs(Song& song, const sar::SoundArchive& ar
     if (merged)
     {
         return MergedBankOf<sar::WaveFile>(song, archive, source.banks, *programs, read, trim, WaveAsItIs,
-                                           "A DS sound can use only one bank because NITRO-Composer has no "
-                                           "bank select. ",
+                                           "A DS" + std::string(kOneBankOnly) + "NITRO-Composer has no bank select. ",
                                            LeftDsWavesWarning);
     }
 
     if (first == sar::kNoItem)
     {
-        song.result.warnings.push_back(
-            "The sound's first bank slot is empty. A DS sound can use only one bank. The sound uses an empty "
-            "bank.");
+        song.result.warnings.push_back(kEmptyFirstSlot +
+                                       std::string(" A DS sound can use only one bank. The sound uses an empty bank."));
         return {"BANK_0", {}, {}};
     }
 
@@ -146,7 +147,7 @@ MergedBank<sar::WaveFile> SoundBankForDs(Song& song, const sar::SoundArchive& ar
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back("Bank " + name + " is left out. " + format::AsSentence(error.what()) +
+        song.result.warnings.push_back(kBankStart + name + kLeftOut + " " + format::AsSentence(error.what()) +
                                        " The sound uses an empty bank instead.");
         return {name, {}, {}};
     }
@@ -199,12 +200,12 @@ std::optional<DsBankFiles> DsFilesIn(const MergedBank<sar::WaveFile>& bank, cons
 // The waves that `files` resampled to lower rates, with the frequencies that each rate loses (FitDsBank).
 std::string LoweredRatesText(const DsBankFiles& files)
 {
-    std::string text = "The waves don't fit in Hokuto's DS model at their sample rates.";
+    std::string text = kDsLoweredRates;
     for (auto lowered = files.lowered_rates.rbegin(); lowered != files.lowered_rates.rend(); ++lowered)
     {
         const auto [rate, count] = *lowered;
-        text += " " + std::to_string(count) + (count == 1 ? " wave is" : " waves are") + " resampled to " +
-                std::to_string(rate) + " Hz. Frequencies above " + std::to_string(rate / 2) + " Hz are lost.";
+        text += " " + xsflib::Counted(count, "wave is", "waves are") + " resampled to " + std::to_string(rate) +
+                " Hz. Frequencies above " + std::to_string(rate / 2) + " Hz are lost.";
     }
 
     return text;
@@ -241,10 +242,9 @@ FittedDsBank FitDsBank(Song& song, const sar::SoundArchive& archive, const forma
         bank = SoundBankForDs(song, archive, source, programs, read, true);
         overhead = 0;
         files = DsFilesIn(bank, wave_rates, room, source, overhead);
-        song.result.warnings.push_back(
-            "The bank keeps only the instruments that the sound uses. With every instrument, the bank and its waves "
-            "would use " +
-            SizeText(whole) + ". " + holds);
+        song.result.warnings.push_back(std::string(kTrimmedBankWarning) +
+                                       " With every instrument, the bank and its waves would use " + SizeText(whole) +
+                                       ". " + holds);
     }
 
     // A rate's turn ends once every wave above it has taken it. The files are then encoded wherever the estimate alone
@@ -293,8 +293,8 @@ void AddDsSoundWarnings(Song& song, const sar::SoundArchive& archive, std::span<
         if (at_once.mono_channels > kDsChannels)
         {
             song.result.warnings.push_back("The sound has up to " + std::to_string(at_once.mono_channels) +
-                                           " notes at once. The DS has " + std::to_string(kDsChannels) +
-                                           " channels. NITRO-Composer drops the notes with the lowest priority.");
+                                           " notes at once. The DS has " + std::to_string(kDsChannels) + " channels. " +
+                                           kDsDropsNotes);
         }
     }
     catch (const std::exception&)
@@ -308,15 +308,12 @@ void AddDsSoundWarnings(Song& song, const sar::SoundArchive& archive, std::span<
         const sar::SoundModel settings = sar::ReadArchiveModel(bytes, from).sounds.at(sound);
         if (SettingsLeftOut(settings, true))
         {
-            song.result.warnings.push_back(
-                "The sound's 3D settings, single play, user parameters and remote filter are left out. DS sounds "
-                "have no such settings.");
+            song.result.warnings.push_back(std::string(kSettingsLeft) + "DS sounds have no such settings.");
         }
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back(std::string(kSettingsLeft) + "Can't read them from this archive. " +
-                                       format::AsSentence(error.what()));
+        song.result.warnings.push_back(UnreadableSettingsWarning(error.what()));
     }
 
     if (source.pan_mode != 0 || source.pan_curve != 0)
@@ -390,8 +387,7 @@ std::vector<uint8_t> DsSequenceFileOf(const DsCommands& commands)
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the sound's sequence for the DS. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the sound's sequence for the DS", error.what()));
     }
 }
 
@@ -447,9 +443,7 @@ OtherConsoleSong ForDs(const format::File& file, uint32_t sound, std::size_t ds_
     const sar::Flavor from = FlavorOf(*file.native);
     if (Fixed(sequence))
     {
-        throw std::invalid_argument(
-            "The commands in the sequence file must stay at their offsets. Hokuto can't send such a sequence to the "
-            "DS yet.");
+        throw std::invalid_argument(kFixedOffsets + std::string(" Hokuto can't send such a sequence to the DS yet."));
     }
 
     Song song;

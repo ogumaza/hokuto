@@ -21,12 +21,14 @@
 #include <vector>
 
 #include "ntdlib/sdat/formats.h"
+#include "xsflib/text.h"
 
 #include "app/bank_editor.h"
 #include "app/bank_editor_parts.h"
 #include "app/browser.h"
 #include "app/item_views.h"
 #include "app/key_edits.h"
+#include "app/messages.h"
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "edit/ds_banks.h"
@@ -58,6 +60,7 @@ using bank_editor_parts::kGap;
 using bank_editor_parts::kKeyboardHeight;
 using bank_editor_parts::kListWidth;
 using bank_editor_parts::kMiddleC;
+using bank_editor_parts::kProgramButtons;
 using bank_editor_parts::kRowHeight;
 using bank_editor_parts::NeighbourProgram;
 using bank_editor_parts::NumberField;
@@ -90,9 +93,9 @@ const char* const kDsDutyTip =
     "Duty cycle of the square wave, in eighths. At 7 the wave stays low and the region is silent.";
 const char* const kDsRootTip = "Key at which the region plays at its original pitch. Other keys play higher or lower.";
 const char* const kDsAttackTip = "Attack rate, 0–127. 0 is the slowest, and 127 starts at full level.";
-const char* const kDsDecayTip = "Decay rate, 0–127. Higher values decay faster.";
+const char* const kDsDecayTip = kDecayRateTip;
 const char* const kDsSustainTip = "Sustain level while the key is held, 0–127. 0 is silent and 127 is full level.";
-const char* const kDsReleaseTip = "Release rate, 0–127. Higher values fade out faster after the key is released.";
+const char* const kDsReleaseTip = kReleaseRateTip;
 
 // The text that shows for the kind of a DS program where its rows would go.
 std::string DsKindText(ntdlib::sdat::InstrumentType type)
@@ -162,20 +165,22 @@ void DsRow(const DsField& field, const ntdlib::sdat::Region& region, const std::
            bool* released)
 {
     FieldLabel(field.label, field.tooltip);
-    const bool holding = state.ds_held && state.held_name == field.name;
+    ImGui::PushID(field.label);
+    const ImGuiID slider = ImGui::GetID("##value");
+    const bool holding = state.ds_held && state.held_slider == slider;
     ntdlib::sdat::Region changed = holding ? *state.ds_held : region;
     auto shown = static_cast<float>(field.get(changed));
     const auto high = static_cast<float>(field.high);
     const SliderRange typed{0.0f, high};
-    ImGui::PushID(field.label);
     if (ValueSlider("##value", &shown, {0.0f, high}, static_cast<float>(field.reset), format.c_str(),
                     ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), &typed))
     {
         field.set(changed, static_cast<int>(std::lround(std::clamp(shown, 0.0f, high))));
         state.ds_held = changed;
+        state.held_slider = slider;
         state.held_name = field.name;
     }
-    *released = *released || (SliderReleased() && state.ds_held && state.held_name == field.name);
+    *released = *released || (SliderReleased() && state.ds_held && state.held_slider == slider);
     ImGui::PopID();
 }
 
@@ -249,7 +254,7 @@ void DsAddInstrument(const DsBankView& view, bool chosen, BankEditorState& state
     }
     else
     {
-        edit.refused = "The bank has no free program after the selected one.";
+        edit.refused = kNoFreeProgramAfter;
     }
 }
 
@@ -265,7 +270,7 @@ void DsDuplicateInstrument(const DsBankView& view, BankEditorState& state, BankE
     }
     else
     {
-        edit.refused = "The bank has no free program after the selected one.";
+        edit.refused = kNoFreeProgramAfter;
     }
 }
 
@@ -318,7 +323,7 @@ std::string DsProgramLabel(const DsProgram& program)
     std::string kind = program.kind;
     if (DsSplit(program))
     {
-        kind += ", " + std::to_string(program.rows.size()) + (program.rows.size() == 1 ? " region" : " regions");
+        kind += ", " + xsflib::Counted(program.rows.size(), "region", "regions");
     }
 
     return kind;
@@ -345,8 +350,8 @@ void DrawDsPrograms(const DsBankView& view, BankEditorState& state, const ShownI
                     ImVec2 size, BankEdit& edit)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    DrawCaps(draw, pos, theme::kTextMuted, "PROGRAMS");
-    const float caps = CapsSize("PROGRAMS").y + Px(6.0f);
+    DrawCaps(draw, pos, theme::kTextMuted, kProgramsTitle);
+    const float caps = CapsSize(kProgramsTitle).y + Px(6.0f);
     const float controls = ImGui::GetFrameHeight() * 3.0f + Px(kGap) * 2.0f;
     const ImVec2 list_min(pos.x, pos.y + caps);
     const ImVec2 list_size(size.x, std::max(size.y - caps - controls - Px(kGap), Px(kRowHeight)));
@@ -376,18 +381,18 @@ void DrawDsPrograms(const DsBankView& view, BankEditorState& state, const ShownI
         state.program ? std::ranges::find(view.programs, *state.program, &DsProgram::program) : view.programs.end();
     const bool chosen = selected != view.programs.end();
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button("Add", ImVec2(width[0], 0.0f)))
+    if (ImGui::Button(kProgramButtons[0], ImVec2(width[0], 0.0f)))
     {
         DsAddInstrument(view, chosen, state, edit);
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!chosen);
-    if (ImGui::Button("Duplicate", ImVec2(width[1], 0.0f)) && chosen)
+    if (ImGui::Button(kProgramButtons[1], ImVec2(width[1], 0.0f)) && chosen)
     {
         DsDuplicateInstrument(view, state, edit);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Delete", ImVec2(width[2], 0.0f)) && chosen)
+    if (ImGui::Button(kProgramButtons[2], ImVec2(width[2], 0.0f)) && chosen)
     {
         DsDeleteInstrument(view, selected, state, edit);
     }
@@ -508,9 +513,9 @@ void DrawDsStructure(const DsBankView& view, const DsProgram& program, const DsR
     }
     if (DsSplit(program) && row != nullptr)
     {
-        const float label = ImGui::CalcTextSize("Keep This Region").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        ImGui::SameLine(pos.x + width - label - ImGui::GetWindowPos().x);
-        if (ImGui::Button("Keep This Region"))
+        constexpr const char* kKeep = "Keep This Region";
+        ImGui::SameLine(pos.x + width - ButtonsWidth({kKeep}) - ImGui::GetWindowPos().x);
+        if (ImGui::Button(kKeep))
         {
             make("Make One Region", [&] { return edit::WithDsOneRegion(view.model, program.program, row->region); }, 0);
         }
@@ -718,9 +723,7 @@ void DrawDsFacts(const DsBankView& view, const DsRegionRow* row, ImVec2 pos, ImV
     }
     else
     {
-        FactLine("Edits affect " + std::to_string(view.sounds.size()) +
-                     (view.sounds.size() == 1 ? " sequence: " : " sequences: "),
-                 view.sounds);
+        FactLine("Edits affect " + xsflib::Counted(view.sounds.size(), "sequence: ", "sequences: "), view.sounds);
     }
     if (!view.sharing_banks.empty())
     {
@@ -832,7 +835,7 @@ BankEdit DrawDsBankEditor(const DsBankView& view, BankEditorState& state, const 
 {
     // The window of a bank, with the same parts as the window of a GBA voice group, and controls under the list and the
     // rows.
-    const std::string title = "Bank Editor - " + view.name + "###BankEditor";
+    const std::string title = BankEditorTitle(view.name);
     BankEdit edit;
     ForgetDropTargets(state);
     if (!BeginBankEditorWindow(title, state, open))

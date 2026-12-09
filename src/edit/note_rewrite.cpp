@@ -20,9 +20,11 @@
 #include "ntdlib/sequence_export/performance.h"
 
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 #include "edit/note_blocks.h"
 #include "edit/note_edits.h"
 #include "edit/timelines.h"
+#include "song/konami.h"
 
 namespace hokuto::edit
 {
@@ -98,8 +100,11 @@ void Rewrite(const Code& code, const std::vector<Command>& items, uint32_t begin
         const std::optional<uint32_t> wait = WaitTicks(items[i]);
         if (!wait || *wait == 0)
         {
-            while (items[i].kind == Kind::kNote && next < change.placed.size() && change.placed[next].tick == tick &&
-                   change.placed[next].command.kind != Kind::kNote)
+            // On Konami's driver, a volume command starts a note too. A rest at its tick ends the note before it.
+            const bool starts_note = items[i].kind == Kind::kNote || (code.konami && song::IsKonamiVolume(items[i]));
+            while (starts_note && next < change.placed.size() && change.placed[next].tick == tick &&
+                   change.placed[next].command.kind != Kind::kNote &&
+                   (items[i].kind == Kind::kNote || change.placed[next].command.kind == Kind::kNoteOff))
             {
                 place();
             }
@@ -340,8 +345,7 @@ TimelineSpot TimelineSpotOf(const Code& code, const Addition& addition, const So
     const std::map<std::size_t, uint32_t> starts = BlockStarts(code, addition.stretch);
     if (starts.empty() || addition.tick < addition.stretch.tick)
     {
-        throw std::invalid_argument(note ? "Can't place a note before the start of the track."
-                                         : "Can't place a command before the start of the track.");
+        throw std::invalid_argument(note ? kNoteBeforeStart : kCommandBeforeStart);
     }
 
     const StretchEnd end = EndOf(code, starts);
@@ -377,8 +381,7 @@ TimelineSpot TimelineSpotOf(const Code& code, const Addition& addition, const So
         return {Spot{end.block, tick, false}, std::pair(end.block, tick + NoteTicks(addition.command).value_or(0))};
     }
 
-    throw std::invalid_argument(note ? "Can't add a note at that tick on this track."
-                                     : "Can't add a command at that tick on this track.");
+    throw std::invalid_argument(note ? kNoNoteAtTick : kNoCommandAtTick);
 }
 
 void Last(std::map<std::size_t, BlockChange>& blocks, const std::optional<std::pair<std::size_t, uint32_t>>& lasts)

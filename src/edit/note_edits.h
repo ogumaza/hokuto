@@ -55,8 +55,9 @@ struct BlockChange
 
 // Rewrites block [`begin`, `end`) of `items` with `change` onto the end of `out`. `edited` takes the new index of each
 // item that stays, of each moved note and of each new command. A note goes in before the wait at its tick, after the
-// other commands at that tick. A new setting goes in before the first note at its tick. Inside a wait, a new command
-// splits the wait in two. At the block's end, it goes before a last command that moves the track elsewhere.
+// other commands at that tick. A new setting goes in before the first note at its tick. On Konami's driver, a rest
+// goes in before a volume command that starts a note at its tick too. Inside a wait, a new command splits the wait in
+// two. At the block's end, it goes before a last command that moves the track elsewhere.
 void Rewrite(const Code& code, const std::vector<Command>& items, uint32_t begin, uint32_t end, BlockChange change,
              std::vector<Command>& out, Edited& edited);
 

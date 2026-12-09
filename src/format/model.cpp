@@ -36,6 +36,7 @@
 #include "format/binary.h"
 #include "format/command_values.h"
 #include "format/kinds.h"
+#include "format/messages.h"
 #include "format/model_parts.h"
 
 namespace hokuto::format
@@ -363,7 +364,7 @@ WrittenSequences WriteSequenceFiles(const File& file, const Model& model, sar::A
     {
         if (id >= archive.files.size() || held.sequence >= file.sequences.size())
         {
-            Damaged("file " + std::to_string(id) + " of the model names no file or no sequence");
+            Damaged("file " + std::to_string(id) + kModelNamesNoFile);
         }
 
         std::pair<std::vector<uint8_t>, std::vector<uint32_t>> written;
@@ -398,7 +399,7 @@ std::vector<uint8_t> ModelArchiveBytes(const sar::ArchiveModel& archive)
     }
     catch (const std::invalid_argument& error)
     {
-        throw xsflib::FormatError(AsSentence(std::string("Can't lay out the archive from the model: ") + error.what()));
+        throw xsflib::FormatError(AsSentence(std::string(kNoLayout) + error.what()));
     }
 }
 

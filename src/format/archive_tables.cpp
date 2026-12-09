@@ -39,6 +39,9 @@ using archive_parts::FirstRun;
 using archive_parts::ReadStrictly;
 using archive_parts::TablesOf;
 
+// The texts that more than one place of this file writes.
+constexpr char kTablesUnreadable[] = "The file has tables, but ntdlib can't read the archive tables.";
+
 // The later consoles' kind for sound `type` of the Wii.
 ntdlib::sar::SoundType KindOf(ntdlib::rsar::SoundType type)
 {
@@ -372,13 +375,13 @@ void WriteTables(std::vector<uint8_t>& archive, ntdlib::sar::Flavor flavor, cons
     }
     catch (const xsflib::FormatError&)
     {
-        throw std::invalid_argument("The file has tables, but ntdlib can't read the archive tables.");
+        throw std::invalid_argument(kTablesUnreadable);
     }
 
     const std::optional<NativeTables> written = ReadTables(archive, flavor);
     if (!written)
     {
-        throw std::invalid_argument("The file has tables, but ntdlib can't read the archive tables.");
+        throw std::invalid_argument(kTablesUnreadable);
     }
     if (const std::optional<std::string> difference = Difference(tables, *written))
     {
@@ -430,13 +433,13 @@ void WriteWiiTables(std::vector<uint8_t>& archive, const NativeTables& tables)
     }
     catch (const xsflib::FormatError&)
     {
-        throw std::invalid_argument("The file has tables, but ntdlib can't read the archive tables.");
+        throw std::invalid_argument(kTablesUnreadable);
     }
 
     const std::optional<NativeTables> written = ReadWiiTables(archive);
     if (!written)
     {
-        throw std::invalid_argument("The file has tables, but ntdlib can't read the archive tables.");
+        throw std::invalid_argument(kTablesUnreadable);
     }
     if (const std::optional<std::string> difference = Difference(tables, *written))
     {

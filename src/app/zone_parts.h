@@ -49,8 +49,9 @@ inline constexpr float kSceneRowHeight = 28.0f;
 inline constexpr float kChangeRowHeight = 76.0f;
 inline constexpr float kTimeFieldWidth = 104.0f;
 
-// Begins a zone: a docked window with no tab and no padding. End() must follow in every case.
-bool BeginZone(const char* name, bool* open);
+// Begins a zone: a docked window with no tab and no padding, titled `name` and identified by `id`, which starts with
+// ###. End() must follow in every case.
+bool BeginZone(const char* name, const char* id, bool* open);
 
 // The palette of the tracks' colours, in a popup that the caller has begun: a swatch for each colour of
 // theme::kTrackPalette, then Automatic. The swatch of `current` is marked. Returns the colour that the user picked for

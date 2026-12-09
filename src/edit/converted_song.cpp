@@ -20,6 +20,7 @@
 #include "ntdlib/commands/units.h"
 
 #include "edit/bytecode.h"
+#include "edit/converter.h"
 
 namespace hokuto::edit
 {
@@ -127,7 +128,7 @@ bool IsPartName(std::string_view name, const std::string& prefix)
     {
         return true;
     }
-    if (!name.starts_with("Track_"))
+    if (!name.starts_with(kTrackLabel))
     {
         return false;
     }
@@ -160,7 +161,7 @@ public:
         : sequence_(sequence), labels_(labels), prefix_(prefix), start_(start), item_(start)
     {
         track_.number = number;
-        track_.label = prefix + "Track_" + std::to_string(number);
+        track_.label = prefix + kTrackLabel + std::to_string(number);
         subroutines_ = track_.label + "_";
     }
 
@@ -462,12 +463,12 @@ std::vector<std::pair<uint32_t, uint8_t>> TrackItems(const std::map<std::string,
     std::vector<std::pair<uint32_t, uint8_t>> tracks;
     for (const auto& [name, item] : items)
     {
-        if (!name.starts_with(prefix + "Track_"))
+        if (!name.starts_with(prefix + kTrackLabel))
         {
             continue;
         }
 
-        const std::string number = name.substr(prefix.size() + 6);
+        const std::string number = name.substr(prefix.size() + std::string_view(kTrackLabel).size());
         if (number.size() <= 2 && IsNumber(number))
         {
             tracks.emplace_back(item, static_cast<uint8_t>(std::stoi(number)));

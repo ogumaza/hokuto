@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "xsflib/ascii.h"
 #include "xsflib/files.h"
@@ -306,6 +307,11 @@ std::string AsSentence(std::string text)
     text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
 
     return text + '.';
+}
+
+std::string CantText(const std::string& action, std::string reason)
+{
+    return "Can't " + action + ". " + AsSentence(std::move(reason));
 }
 
 } // namespace hokuto::format

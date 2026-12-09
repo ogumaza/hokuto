@@ -332,7 +332,7 @@ void TestReadSequence()
 
     const Sequence sequence = ReadSequence(*archive, kLoopSound);
 
-    SEQLIB_CHECK(sequence.name == "SEQ_LOOP");
+    SEQLIB_CHECK_EQ(sequence.name, "SEQ_LOOP");
     SEQLIB_CHECK_EQ(sequence.sound, kLoopSound);
     SEQLIB_CHECK_EQ(sequence.timebase, 48);
     SEQLIB_CHECK(TempoAt(sequence, 0) == 120.0);
@@ -343,8 +343,8 @@ void TestReadSequence()
     SEQLIB_CHECK_EQ(sequence.loop->end, 192);
     SEQLIB_REQUIRE_EQ(sequence.tracks.size(), 1);
     const Track& track = sequence.tracks[0];
-    SEQLIB_CHECK(track.name == "Track 0");
-    SEQLIB_CHECK(track.bank == "BANK_TEST");
+    SEQLIB_CHECK_EQ(track.name, "Track 0");
+    SEQLIB_CHECK_EQ(track.bank, "BANK_TEST");
     SEQLIB_CHECK_EQ(track.program, 0);
     SEQLIB_REQUIRE_EQ(track.notes.size(), 2);
     SEQLIB_CHECK(IsNote(track.notes[0], 0, 48, 60, 100));
@@ -405,7 +405,7 @@ void TestNoteInstruments()
     SEQLIB_CHECK(IsNote(notes[0], 0, 24, 60, 100) && notes[0].bank_slot == 0 && notes[0].program == 0);
     SEQLIB_CHECK(IsNote(notes[1], 24, 24, 62, 100) && notes[1].bank_slot == 0 && notes[1].program == 3);
     SEQLIB_CHECK(IsNote(notes[2], 48, 24, 64, 100) && notes[2].bank_slot == 1 && notes[2].program == 3);
-    SEQLIB_CHECK(sequence.tracks[0].bank == "BANK_TEST");
+    SEQLIB_CHECK_EQ(sequence.tracks[0].bank, "BANK_TEST");
     SEQLIB_CHECK_EQ(sequence.tracks[0].program, 0);
 }
 

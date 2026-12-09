@@ -404,8 +404,7 @@ bool RenderTrack(sfz::Sfizz& synth, const TrackPlay& track, std::size_t frames, 
         {
             if (!std::isfinite(left[i]) || !std::isfinite(right[i]))
             {
-                throw std::runtime_error("sfizz produced samples that aren't finite for MIDI track \"" + track.name +
-                                         "\".");
+                throw std::runtime_error(kNotFiniteSamples + (" for MIDI track \"" + track.name + "\"."));
             }
 
             mix[2 * (at + i)] += left[i];

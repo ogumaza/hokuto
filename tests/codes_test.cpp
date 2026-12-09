@@ -145,9 +145,9 @@ void TestEffectCodes()
     // The names of the Wii U's parameters, and their modes.
     const std::span<const std::string_view> reverb = format::ParameterNamesOf(EffectKind::kReverbHi);
     XSFLIB_CHECK(reverb[0] == "pre_delay_time" && reverb[4] == "crosstalk" && reverb[10] == "fused_gain");
-    XSFLIB_CHECK(format::ParameterNamesOf(EffectKind::kReverbStd)[4] == "out_gain");
-    XSFLIB_CHECK(format::ParameterNamesOf(EffectKind::kChorus)[0] == "delay_time");
-    XSFLIB_CHECK(format::ParameterNamesOf(EffectKind::kDelay)[4] == "lpf");
+    SEQLIB_CHECK_EQ(format::ParameterNamesOf(EffectKind::kReverbStd)[4], "out_gain");
+    SEQLIB_CHECK_EQ(format::ParameterNamesOf(EffectKind::kChorus)[0], "delay_time");
+    SEQLIB_CHECK_EQ(format::ParameterNamesOf(EffectKind::kDelay)[4], "lpf");
     XSFLIB_CHECK(format::ChoicesOf(EffectKind::kReverbHi, 6) == 8 && format::ChoicesOf(EffectKind::kReverbHi, 8) == 6);
     XSFLIB_CHECK(format::ChoicesOf(EffectKind::kReverbStd, 5) == 8 &&
                  format::ChoicesOf(EffectKind::kReverbStd, 7) == 6);
@@ -173,25 +173,25 @@ void TestCommandValues()
         return TextError("hok 1.0\nengine switch\nsequence 0\n    " + std::string(command) +
                          "\nnative switch\n    bytes 3\n        AQID\n");
     };
-    XSFLIB_CHECK(error("wait -5") == "Line 4: wait has to be a whole number from 0 to 4294967295, not -5.");
-    XSFLIB_CHECK(error("wait 99999999999") ==
-                 "Line 4: wait has to be a whole number from 0 to 4294967295, not 99999999999.");
-    XSFLIB_CHECK(error("wait 1.5") == "Line 4: wait has to be a whole number from 0 to 4294967295, not 1.5.");
-    XSFLIB_CHECK(error("volume 300") == "Line 4: volume has to be a whole number from 0 to 255, not 300.");
-    XSFLIB_CHECK(error("volume random(0,0.5)") ==
-                 "Line 4: volume has to be a whole number from -32768 to 32767, not random(0,0.5).");
-    XSFLIB_CHECK(error("transpose 150") ==
-                 "Line 4: transpose has to be a number from -12800 to 12700 in steps of 100, not 150.");
-    XSFLIB_CHECK(error("low_pass 0.01") ==
-                 "Line 4: low_pass has to be a number from -1 to 2.984375 in steps of 0.015625, not 0.01.");
-    XSFLIB_CHECK(error("pan 3 over 1.5") == "Line 4: pan's time has to be a whole number from 0 to 65535, not 1.5.");
-    XSFLIB_CHECK(error("pan var(300)") == "Line 4: pan has to read a variable from 0 to 255, not var(300).");
-    XSFLIB_CHECK(error("lfo_depth 2 random(0,1)") == "Line 4: lfo_depth takes no random value, not random(0,1).");
-    XSFLIB_CHECK(error("note 60 1.5 48") ==
-                 "Line 4: a note's velocity has to be a whole number from 0 to 255, not 1.5.");
-    XSFLIB_CHECK(error("note 128 100 48") == "Line 4: a note's key has to be a whole number from 0 to 127, not 128.");
-    XSFLIB_CHECK(error("note 60 100 -1") ==
-                 "Line 4: a note's length has to be a whole number from 0 to 4294967295, not -1.");
+    SEQLIB_CHECK_EQ(error("wait -5"), "Line 4: wait has to be a whole number from 0 to 4294967295, not -5.");
+    SEQLIB_CHECK_EQ(error("wait 99999999999"),
+                    "Line 4: wait has to be a whole number from 0 to 4294967295, not 99999999999.");
+    SEQLIB_CHECK_EQ(error("wait 1.5"), "Line 4: wait has to be a whole number from 0 to 4294967295, not 1.5.");
+    SEQLIB_CHECK_EQ(error("volume 300"), "Line 4: volume has to be a whole number from 0 to 255, not 300.");
+    SEQLIB_CHECK_EQ(error("volume random(0,0.5)"),
+                    "Line 4: volume has to be a whole number from -32768 to 32767, not random(0,0.5).");
+    SEQLIB_CHECK_EQ(error("transpose 150"),
+                    "Line 4: transpose has to be a number from -12800 to 12700 in steps of 100, not 150.");
+    SEQLIB_CHECK_EQ(error("low_pass 0.01"),
+                    "Line 4: low_pass has to be a number from -1 to 2.984375 in steps of 0.015625, not 0.01.");
+    SEQLIB_CHECK_EQ(error("pan 3 over 1.5"), "Line 4: pan's time has to be a whole number from 0 to 65535, not 1.5.");
+    SEQLIB_CHECK_EQ(error("pan var(300)"), "Line 4: pan has to read a variable from 0 to 255, not var(300).");
+    SEQLIB_CHECK_EQ(error("lfo_depth 2 random(0,1)"), "Line 4: lfo_depth takes no random value, not random(0,1).");
+    SEQLIB_CHECK_EQ(error("note 60 1.5 48"),
+                    "Line 4: a note's velocity has to be a whole number from 0 to 255, not 1.5.");
+    SEQLIB_CHECK_EQ(error("note 128 100 48"), "Line 4: a note's key has to be a whole number from 0 to 127, not 128.");
+    SEQLIB_CHECK_EQ(error("note 60 100 -1"),
+                    "Line 4: a note's length has to be a whole number from 0 to 4294967295, not -1.");
     for (const std::string_view held :
          {"wait 268435455", "volume 255", "transpose 12700", "low_pass 0.015625", "pan 3 over 65535", "pan var(255)",
           "note 127 255 48", "end [index 3] [value var(2)]"})
@@ -213,8 +213,8 @@ void TestCommandValues()
     {
         return ErrorOf<xsflib::FormatError>([&] { format::ReadEitherForm(bytes); });
     };
-    XSFLIB_CHECK(either({}) == "It's empty.");
-    XSFLIB_CHECK(either({'x', 'y', 'z'}) == "It isn't a Hokuto file.");
+    SEQLIB_CHECK_EQ(either({}), "It's empty.");
+    SEQLIB_CHECK_EQ(either({'x', 'y', 'z'}), "It isn't a Hokuto file.");
 }
 
 // The kinds that the messages name. The first bytes give a file's kind: the console's letter, three letters of the kind
@@ -257,34 +257,35 @@ void TestKinds()
                  format::KindOfName("Drums.bcbnk") == "a bank file of the 3DS" &&
                  format::KindOfName("Voice.brwsd") == "a wave sound file of the Wii");
     XSFLIB_CHECK(format::KindOfName("Notes.txt").empty() && format::KindOfName("Archive.bxsar").empty());
-    XSFLIB_CHECK(format::NotKindText(kNxWave, "a sequence file") ==
-                 "It's a wave file of the Switch, not a sequence file.");
+    SEQLIB_CHECK_EQ(format::NotKindText(kNxWave, "a sequence file"),
+                    "It's a wave file of the Switch, not a sequence file.");
     XSFLIB_CHECK(format::NotKindText({}, "a sequence file") == "It's empty." &&
                  format::NotKindText(notes, "a sequence file") == "It isn't a sequence file." &&
                  format::NotKindText(kCtrSequence, "a sequence file") == "It isn't a sequence file.");
-    XSFLIB_CHECK(format::NotKindText(kCafeBank, "a bank file of the Wii") ==
-                 "It's a bank file of the Wii U, not a bank file of the Wii.");
+    SEQLIB_CHECK_EQ(format::NotKindText(kCafeBank, "a bank file of the Wii"),
+                    "It's a bank file of the Wii U, not a bank file of the Wii.");
 
     // File > Open, and File > Import > Sound Archive….
     const std::string kTakes = "Hokuto opens Hokuto files, sound archives, GBA ROMs, DS images and MIDI files.";
     const std::string kImports =
         "File > Import > Sound Archive… imports sound archives, GBA ROMs, DS images and MIDI files.";
-    XSFLIB_CHECK(format::NotOpenedText("Empty.hok", {}, false) == "Can't open Empty.hok. It's empty. " + kTakes);
-    XSFLIB_CHECK(format::NotOpenedText("Notes.wav", notes, false) ==
-                 "Can't open Notes.wav. Its name ends in .wav, but it isn't a WAV file. " + kTakes);
-    XSFLIB_CHECK(format::NotOpenedText("Note.bfwav", kNxWave, false) ==
-                 "Can't open Note.bfwav. It's a wave file of the Switch. " + kTakes +
-                     " Use File > Import > Wave… instead.");
-    XSFLIB_CHECK(format::NotOpenedText("Notes.txt", notes, false) == "Can't open Notes.txt. " + kTakes);
-    XSFLIB_CHECK(format::NotOpenedText("Take.wav", kWav, true) ==
-                 "Can't import Take.wav. It's a WAV file. " + kImports +
-                     " Use File > Import > Audio File… or Stream… instead.");
-    XSFLIB_CHECK(format::NotOpenedText("Song.aac", kAac, true) ==
-                 "Can't import Song.aac. It's an AAC file. " + kImports +
-                     " Use Replace… on a 3DS stream sound that plays an AAC stream instead.");
-    XSFLIB_CHECK(format::NotOpenedText("Song.mid", kMidi, false) == "Can't open Song.mid. It's a MIDI file. " + kTakes);
-    XSFLIB_CHECK(format::NotOpenedText("sound_data.sdat", kDsArchive, true) ==
-                 "Can't import sound_data.sdat. It's a sound archive of the DS. " + kImports);
+    SEQLIB_CHECK_EQ(format::NotOpenedText("Empty.hok", {}, false), "Can't open Empty.hok. It's empty. " + kTakes);
+    SEQLIB_CHECK_EQ(format::NotOpenedText("Notes.wav", notes, false),
+                    "Can't open Notes.wav. Its name ends in .wav, but it isn't a WAV file. " + kTakes);
+    SEQLIB_CHECK_EQ(
+        format::NotOpenedText("Note.bfwav", kNxWave, false),
+        "Can't open Note.bfwav. It's a wave file of the Switch. " + kTakes + " Use File > Import > Wave… instead.");
+    SEQLIB_CHECK_EQ(format::NotOpenedText("Notes.txt", notes, false), "Can't open Notes.txt. " + kTakes);
+    SEQLIB_CHECK_EQ(
+        format::NotOpenedText("Take.wav", kWav, true),
+        "Can't import Take.wav. It's a WAV file. " + kImports + " Use File > Import > Audio File… or Stream… instead.");
+    SEQLIB_CHECK_EQ(format::NotOpenedText("Song.aac", kAac, true),
+                    "Can't import Song.aac. It's an AAC file. " + kImports +
+                        " Use Replace… on a 3DS stream sound that plays an AAC stream instead.");
+    SEQLIB_CHECK_EQ(format::NotOpenedText("Song.mid", kMidi, false),
+                    "Can't open Song.mid. It's a MIDI file. " + kTakes);
+    SEQLIB_CHECK_EQ(format::NotOpenedText("sound_data.sdat", kDsArchive, true),
+                    "Can't import sound_data.sdat. It's a sound archive of the DS. " + kImports);
     XSFLIB_CHECK(format::AsSentence("too short to be an FSAR file") == "Too short to be an FSAR file." &&
                  format::AsSentence("It's done.") == "It's done." &&
                  format::AsSentence("sound_main can't be read.") == "sound_main can't be read." &&

@@ -24,6 +24,7 @@
 #include "ntdlib/dse/layout.h"
 #include "ntdlib/ntr/rom.h"
 #include "ntdlib/testing/dse_song_files.h"
+#include "ntdlib/testing/lz_literals.h"
 #include "ntdlib/testing/nds_files.h"
 #include "xsflib/testing/check.h"
 
@@ -43,22 +44,6 @@ using Bytes = std::vector<uint8_t>;
 using hokuto::format::File;
 using xsflib::testing::Check;
 
-// `bytes` as the SDK's LZ77 compresses them with no copies: the type 0x10 and the size, then a flag byte of 0 before
-// each 8 bytes.
-Bytes Lz77Literals(const Bytes& bytes)
-{
-    Bytes out = {0x10, static_cast<uint8_t>(bytes.size()), static_cast<uint8_t>(bytes.size() >> 8),
-                 static_cast<uint8_t>(bytes.size() >> 16)};
-    for (std::size_t at = 0; at < bytes.size(); at += 8)
-    {
-        out.push_back(0);
-        out.insert(out.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at),
-                   bytes.begin() + static_cast<std::ptrdiff_t>(std::min(at + 8, bytes.size())));
-    }
-
-    return out;
-}
-
 // An image of the game `game_code` with the main bank and a song with its bank in its file system, the same song and
 // bank in SOUND/pack.bin after 16 bytes of the pack's header, and in SOUND/packed.csnd, compressed. Without `loose`,
 // the file system holds no DSE file.
@@ -74,7 +59,7 @@ Bytes PackImage(const std::string& game_code, bool loose = true)
         image.files.push_back({"SOUND/BGM/bgm0001.swd", files::BankFile()});
     }
     image.files.push_back({"SOUND/pack.bin", files::Join({Bytes(16, 0), song_and_bank})});
-    image.files.push_back({"SOUND/packed.csnd", Lz77Literals(song_and_bank)});
+    image.files.push_back({"SOUND/packed.csnd", ntdlib::testing::Lz77Literals(song_and_bank)});
 
     return ntdlib::testing::nds_files::BuildImage(image).first;
 }
@@ -320,7 +305,7 @@ void TestExportCompressed()
     ntdlib::testing::nds_files::Image spec;
     spec.files = {{"SOUND/BGM/bgm.swd", files::MainBankFile()},
                   {"SOUND/BGM/bgm0001.swd", files::BankFile()},
-                  {"SOUND/song.csnd", Lz77Literals(files::SongFile())},
+                  {"SOUND/song.csnd", ntdlib::testing::Lz77Literals(files::SongFile())},
                   {"SOUND/songs.bin", songs}};
     const File file = hokuto::format::ImportDseImage(ntdlib::testing::nds_files::BuildImage(spec).first);
     const std::size_t compressed = SequenceLabelled(file, "SOUND_song_csnd");

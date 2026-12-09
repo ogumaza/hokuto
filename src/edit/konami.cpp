@@ -24,6 +24,7 @@
 
 #include "edit/drivers.h"
 #include "edit/mp2k.h"
+#include "song/konami.h"
 
 namespace hokuto::edit
 {
@@ -136,13 +137,19 @@ std::set<uint32_t> EnteredItems(const Sequence& commands, const format::NativeAr
 }
 
 // Puts a delay of no ticks into `changed`, the new sequence `sequence` of `edited`, at item `at`, before the command
-// there. The later items of `edited`, the targets, the labels and the fields follow. Code that entered at the command
-// enters at the delay.
+// there (InsertKonamiCommand).
 void InsertWait(Edited& edited, Sequence& changed, uint32_t sequence, uint32_t at)
 {
     Command wait;
     wait.kind = Kind::kWait;
-    changed.items.insert(changed.items.begin() + at, std::move(wait));
+    InsertKonamiCommand(edited, changed, sequence, at, std::move(wait));
+}
+
+} // namespace
+
+void InsertKonamiCommand(Edited& edited, Sequence& changed, uint32_t sequence, uint32_t at, Command command)
+{
+    changed.items.insert(changed.items.begin() + at, std::move(command));
 
     const auto later = [at](uint32_t item)
     {
@@ -178,6 +185,9 @@ void InsertWait(Edited& edited, Sequence& changed, uint32_t sequence, uint32_t a
         }
     }
 }
+
+namespace
+{
 
 // What a track meets on its way through commands, without a delay.
 enum class Way
@@ -294,9 +304,9 @@ std::size_t KonamiLoopsWithoutWaits(const Sequence& commands, std::span<const ui
 
 bool KonamiStartsNoteAgain(const Command& command, const Command& note, agblib::konami::Revision revision)
 {
-    // Index 0 is the volume command (C0-CF). A PSG track's channel starts again at the new volume. The Dungeon Dice
-    // Monsters revision plays the track's sound again at it on any track.
-    return command.kind == Kind::kVolume && command.index == 0 &&
+    // A PSG track's channel starts again at the new volume. The Dungeon Dice Monsters revision plays the track's sound
+    // again at it on any track.
+    return song::IsKonamiVolume(command) &&
            (!note.sample || revision == agblib::konami::Revision::kDungeonDiceMonsters);
 }
 
@@ -352,9 +362,7 @@ Edited KonamiKeepCallLengths(const format::File& before, Edited edited, uint32_t
 
         if (entered || delay >= changed.items.size() || changed.items[delay].value.value + lost < 0)
         {
-            throw std::invalid_argument(
-                "This edit changes how long a call plays, and the delay after the call can't make up for it. Keep the "
-                "last command of the call where it is.");
+            throw std::invalid_argument(std::string(kKonamiCallLengthRefusal));
         }
 
         Command& wait = changed.items[delay];
@@ -598,17 +606,16 @@ public:
 
     Edited Placed(const format::File& before, Edited edited, uint32_t sequence) const override
     {
-        // Every edit of notes or settings is checked as it leaves the commands, whatever it was.
-        CheckKonamiVolumeStarts(before, edited, sequence);
-
-        return KonamiKeepCallLengths(before, std::move(edited), sequence);
+        // Every edit of notes or settings keeps the notes that the volume commands start, whatever it was.
+        return KonamiKeepCallLengths(before, KeepKonamiVolumeStarts(before, std::move(edited), sequence, {}), sequence);
     }
 
     Edited EditNotes(const format::File& file, uint32_t sequence, std::span<const NoteEdit> edits,
                      std::span<const NewNote> additions) const override
     {
-        return edit::Writable(file, Placed(file, EditKonamiNotes(file, sequence, edits, additions), sequence),
-                              sequence);
+        // EditKonamiNotes keeps the notes that the volume commands start, with the new keys of those that it names.
+        return edit::Writable(
+            file, KonamiKeepCallLengths(file, EditKonamiNotes(file, sequence, edits, additions), sequence), sequence);
     }
 
     std::optional<ValueRange> Range(const song::Console& console, int track, const Command& command,

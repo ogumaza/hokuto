@@ -17,6 +17,7 @@
 
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
+#include "xsflib/text.h"
 
 #include "app/key_edits.h"
 #include "app/list_edits.h"
@@ -26,6 +27,7 @@
 #include "edit/bytecode.h"
 #include "edit/commands.h"
 #include "edit/notes.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/konami.h"
 
@@ -146,7 +148,8 @@ constexpr std::array<std::string_view, ntdlib::commands::kKindCount> kKindNames 
     "Other",
     "Data",
 };
-static_assert(kKindNames.back() == "Data", "each kind of command takes a name");
+static_assert(std::ranges::none_of(kKindNames, [](std::string_view name) { return name.empty(); }),
+              "each kind of command takes a name");
 
 } // namespace
 
@@ -355,7 +358,7 @@ std::string DataText(const ListTrack& track, const ListRow& row, bool first)
         return first ? KeyName(command.key) : DecimalText(command.velocity);
 
     case Kind::kOpenTrack:
-        return first ? "Track " + std::to_string(command.index) : TargetText(track, command);
+        return first ? format::TrackName(command.index) : TargetText(track, command);
 
     case Kind::kJump:
     case Kind::kCall:
@@ -459,7 +462,7 @@ std::string CallsText(const ListSubroutine& subroutine)
 {
     const auto count = [](int calls)
     {
-        return calls == 1 ? std::string("1 call") : std::to_string(calls) + " calls";
+        return xsflib::Counted(calls, "call", "calls");
     };
 
     const int elsewhere = subroutine.calls - subroutine.sound_calls;
@@ -482,8 +485,7 @@ std::string CallsTooltip(const ListSubroutine& subroutine)
                until + ".";
     }
 
-    return "The sequence contains " +
-           (subroutine.calls == 1 ? std::string("1 call") : std::to_string(subroutine.calls) + " calls") +
+    return "The sequence contains " + xsflib::Counted(subroutine.calls, "call", "calls") +
            " to this subroutine. This sound made " + std::to_string(subroutine.sound_calls) + " of them" + until +
            ". " +
            (elsewhere == 1 ? std::string("The other call is in another sound, or in a branch that this sound didn't "

@@ -22,6 +22,7 @@
 
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "format/archive.h"
 #include "format/drivers.h"
@@ -332,7 +333,7 @@ BuiltRom BuiltRomOf(const format::File& file)
     std::string error;
     if (!agblib::rd2::DetectDriver(built.rom, {}, built.info, error))
     {
-        throw std::invalid_argument("Hokuto can't read the driver's tables of the ROM that the file builds.");
+        throw std::invalid_argument(kUnreadableBuiltTables);
     }
 
     return built;

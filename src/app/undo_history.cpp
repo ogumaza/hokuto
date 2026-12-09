@@ -213,9 +213,9 @@ std::optional<std::size_t> DrawUndoHistory(std::span<const HistoryRow> rows, std
 
     // The header counts the actions that are done.
     std::optional<std::size_t> chosen;
-    if (BeginZone(kUndoHistory, open))
+    if (BeginZone(kUndoHistory.name, kUndoHistory.id, open))
     {
-        ZoneHeader("Undo History",
+        ZoneHeader(kUndoHistory.name,
                    rows.empty() ? std::string() : std::to_string(done) + " of " + std::to_string(rows.size()));
         if (rows.empty())
         {

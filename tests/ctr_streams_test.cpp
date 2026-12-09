@@ -100,7 +100,7 @@ void TestCtrImport()
     XSFLIB_CHECK(!hokuto::song::WriteStream(folder.Path() / "stream" / "STRM_CTR.bcstm", stream));
     const std::map<uint32_t, std::vector<uint8_t>> streams = hokuto::song::ReadStreams(*archive, path);
     XSFLIB_CHECK(streams.size() == 1 && streams.at(0) == stream);
-    XSFLIB_CHECK(hokuto::song::StreamFileName(*archive, 0) == "STRM_CTR.bcstm");
+    SEQLIB_CHECK_EQ(hokuto::song::StreamFileName(*archive, 0), "STRM_CTR.bcstm");
     const File file = hokuto::format::ImportArchive(bytes, sar::Flavor::kCtr, {}, streams);
     XSFLIB_CHECK(hokuto::format::ExportArchive(file) == bytes);
     XSFLIB_CHECK(hokuto::format::Read(hokuto::format::Write(file)) == file);
@@ -320,20 +320,20 @@ void TestCtrNewStreamLimits()
     const auto archive = hokuto::song::LoadArchive(CtrArchive(), "test.bcsar", std::vector<std::vector<uint8_t>>{});
     const IncomingStream nine =
         hokuto::edit::ReadIncomingStreamWav(WavOf(9), sar::Flavor::kCtr, kCtrOldestVersion, sar::WaveEncoding::kPcm16);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", nine); }) ==
-                 "A 3DS stream sound can have at most 4 tracks. The stream has 9 channels.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", nine); }),
+                    "A 3DS stream sound can have at most 4 tracks. The stream has 9 channels.");
     sar::StreamFile wide = sar::StreamFile::Read(nine.bytes);
     wide.tracks = std::vector<sar::StreamFile::Track>{{.channels = {0, 1, 2}}};
     const IncomingStream three_wide =
         hokuto::edit::ReadIncomingStreamFile(wide.Write(), sar::Flavor::kCtr, kCtrOldestVersion);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", three_wide); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", three_wide); }),
         "A track of a 3DS stream sound can have at most 2 channels. Track 0 of the stream has 3.");
     wide.tracks = std::vector<sar::StreamFile::Track>{{.channels = {0, 1}}};
     const IncomingStream nine_wide =
         hokuto::edit::ReadIncomingStreamFile(wide.Write(), sar::Flavor::kCtr, kCtrOldestVersion);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", nine_wide); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::MakeNewStream(*archive, 0, "STRM_X", nine_wide); }),
         "A 3DS stream sound can have at most 8 channels. The stream has 9 channels in 1 track.");
 }
 

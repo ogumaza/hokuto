@@ -44,12 +44,12 @@ void BuildLayout(ImGuiID dockspace)
     const ImGuiID right_middle = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.36f, nullptr, &right);
     const ImGuiID bottom = ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, 0.4f, nullptr, &middle);
 
-    ImGui::DockBuilderDockWindow(kInspector, left);
-    ImGui::DockBuilderDockWindow(kBrowser, right);
-    ImGui::DockBuilderDockWindow(kVariables, right_middle);
-    ImGui::DockBuilderDockWindow(kUndoHistory, right_bottom);
-    ImGui::DockBuilderDockWindow(kArrangement, middle);
-    ImGui::DockBuilderDockWindow(kMixer, bottom);
+    ImGui::DockBuilderDockWindow(kInspector.id, left);
+    ImGui::DockBuilderDockWindow(kBrowser.id, right);
+    ImGui::DockBuilderDockWindow(kVariables.id, right_middle);
+    ImGui::DockBuilderDockWindow(kUndoHistory.id, right_bottom);
+    ImGui::DockBuilderDockWindow(kArrangement.id, middle);
+    ImGui::DockBuilderDockWindow(kMixer.id, bottom);
     ImGui::DockBuilderDockWindow(kKeyEditor, bottom);
     ImGui::DockBuilderDockWindow(kListEditor, bottom);
     ImGui::DockBuilderFinish(dockspace);
@@ -64,11 +64,11 @@ void DockWithMixer(const char* window)
         return;
     }
     ImGuiID node = 0;
-    if (const ImGuiWindow* mixer = ImGui::FindWindowByName(kMixer))
+    if (const ImGuiWindow* mixer = ImGui::FindWindowByName(kMixer.id))
     {
         node = mixer->DockId;
     }
-    else if (const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(kMixer)))
+    else if (const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(kMixer.id)))
     {
         node = settings->DockId;
     }

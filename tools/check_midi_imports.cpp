@@ -326,7 +326,7 @@ std::optional<format::File> ImportSound(const std::string& label, const tools::C
         }
         const auto selects_bank = [](const std::string& warning)
         {
-            return warning.find("control change 0.") != std::string::npos;
+            return warning.ends_with(": " + edit::LeftOut(0xB0, 0) + ".");
         };
         if (std::ranges::any_of(song_of_file.warnings, selects_bank))
         {

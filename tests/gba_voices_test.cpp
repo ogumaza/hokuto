@@ -173,10 +173,10 @@ void TestSampleBytes()
     {
         return ErrorOf<std::invalid_argument>([&] { EncodeGbaSample(given, rate, loop); });
     };
-    XSFLIB_CHECK(refusal({}, 8000, std::nullopt) == "A sample must contain at least one sample point.");
-    XSFLIB_CHECK(refusal(samples, 0, std::nullopt) == "The sample rate must be from 1 to 4194303 Hz.");
-    XSFLIB_CHECK(refusal(samples, 4194304, std::nullopt) == "The sample rate must be from 1 to 4194303 Hz.");
-    XSFLIB_CHECK(refusal(samples, 8000, 7) == "The loop must start before the end of the sample.");
+    SEQLIB_CHECK_EQ(refusal({}, 8000, std::nullopt), "A sample must contain at least one sample point.");
+    SEQLIB_CHECK_EQ(refusal(samples, 0, std::nullopt), "The sample rate must be from 1 to 4194303 Hz.");
+    SEQLIB_CHECK_EQ(refusal(samples, 4194304, std::nullopt), "The sample rate must be from 1 to 4194303 Hz.");
+    SEQLIB_CHECK_EQ(refusal(samples, 8000, 7), "The loop must start before the end of the sample.");
 }
 
 // New bytes go where Join finds its free space, and the next ones go on from their end.
@@ -253,9 +253,10 @@ void TestFullRom()
     cart.bytes.resize(mp2k::kLargestRom, 0x22);
     File file = hokuto::format::ImportGbaRom(cart.bytes);
     const std::vector<uint8_t> bytes(0x100, 0x33);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaNewBytes(file, bytes); }) ==
-                 "No room for 260 more bytes. The ROM can't exceed 32 MiB. To use runs of 0xFF bytes inside the ROM, "
-                 "turn on Move songs into filler runs in the Export window.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { WithGbaNewBytes(file, bytes); }),
+        "No room for 260 more bytes. The ROM can't exceed 32 MiB. To use runs of 0xFF bytes inside the ROM, "
+        "turn on Move songs into filler runs in the Export window.");
 
     file.native.Edit([](hokuto::format::NativeArchive& native) { native.gba_filler = true; });
     const hokuto::edit::PlacedGbaBytes placed = WithGbaNewBytes(file, bytes);
@@ -327,8 +328,8 @@ void TestKinds()
     // A value that the new kind doesn't take.
     mp2k::Voice wrong = GbaVoiceOfKind(voice, 2, 0);
     wrong.attack = 8;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaVoice(file, wrong); }) ==
-                 "The attack of a PSG voice must be from 0 to 7.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaVoice(file, wrong); }),
+                    "The attack of a PSG voice must be from 0 to 7.");
 }
 
 // A new voice moves a table with other data after it, once.
@@ -400,13 +401,13 @@ void TestMovedGroup()
 
     // A program past the table's end, and a value that the voice doesn't take.
     const std::vector<std::pair<uint32_t, mp2k::Voice>> past = {{128, hokuto::edit::NewGbaSquareVoice()}};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaVoicesAt(file, *rom, cart.voices, past); }) ==
-                 "Programs in a voice group must be from 0 to 127.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaVoicesAt(file, *rom, cart.voices, past); }),
+                    "Programs in a voice group must be from 0 to 127.");
     mp2k::Voice wrong = hokuto::edit::NewGbaSquareVoice();
     wrong.sustain = 16;
     const std::vector<std::pair<uint32_t, mp2k::Voice>> values = {{5, wrong}};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaVoicesAt(file, *rom, cart.voices, values); }) ==
-                 "The sustain of a PSG voice must be from 0 to 15.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaVoicesAt(file, *rom, cart.voices, values); }),
+                    "The sustain of a PSG voice must be from 0 to 15.");
 }
 
 // A row of a drum kit's table can read a song's header as a wave voice's pattern. No note plays such a row. The table's
@@ -507,8 +508,9 @@ void TestRowLists()
     XSFLIB_CHECK(halves[1].voice.key == 40);
     XSFLIB_CHECK(keys(GbaRowsWithNew(halves, false, 64)) == (Keys{{0, 63}, {64, 95}, {96, 127}}));
     XSFLIB_CHECK(keys(GbaRowsWithNew({}, false, std::nullopt)) == (Keys{{0, 127}}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([] { GbaRowsWithNew(std::vector<GbaKeyRow>{{5, 5, {}}}, false, 5); }) ==
-                 "This row covers a single key and can't be split. Select a row with two or more keys.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([] { GbaRowsWithNew(std::vector<GbaKeyRow>{{5, 5, {}}}, false, 5); }),
+        "This row covers a single key and can't be split. Select a row with two or more keys.");
 
     const std::vector<GbaKeyRow> kit = {{36, 36, marked}, {37, 37, {}}, {127, 127, {}}};
     const std::vector<GbaKeyRow> added = GbaRowsWithNew(kit, true, 36);
@@ -521,15 +523,15 @@ void TestRowLists()
     {
         full.push_back({key, key, {}});
     }
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { GbaRowsWithNew(full, true, 3); }) ==
-                 "Every key of the drum kit already has a voice.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { GbaRowsWithNew(full, true, 3); }),
+                    "Every key of the drum kit already has a voice.");
 
     const std::vector<GbaKeyRow> three = {{0, 39, {}}, {40, 79, marked}, {80, 127, {}}};
     XSFLIB_CHECK(keys(GbaSplitRowsWithout(three, 40)) == (Keys{{0, 79}, {80, 127}}));
     XSFLIB_CHECK(keys(GbaSplitRowsWithout(three, 0)) == (Keys{{0, 79}, {80, 127}}));
     XSFLIB_CHECK(GbaSplitRowsWithout(three, 0)[0].voice.key == 40);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { GbaSplitRowsWithout(whole, 0); }) ==
-                 "A key split must have at least one voice. To keep only this voice, use Make Single Voice.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { GbaSplitRowsWithout(whole, 0); }),
+                    "A key split must have at least one voice. To keep only this voice, use Make Single Voice.");
 
     // A row gains keys from the rows beside it, covers a row or cuts it in two. A key that it gives up plays nothing.
     XSFLIB_CHECK(keys(GbaRowsWithKeys(three, false, 40, 30, 79)) == (Keys{{0, 29}, {30, 79}, {80, 127}}));
@@ -539,8 +541,8 @@ void TestRowLists()
     XSFLIB_CHECK(GbaRowsWithKeys(three, false, 40, 30, 79)[1].voice.key == 40);
 
     XSFLIB_CHECK(keys(GbaRowsWithKeys(kit, true, 36, 50, 50)) == (Keys{{37, 37}, {50, 50}, {127, 127}}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { GbaRowsWithKeys(kit, true, 36, 37, 37); }) ==
-                 "Another voice of the drum kit is already at that key.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { GbaRowsWithKeys(kit, true, 36, 37, 37); }),
+                    "Another voice of the drum kit is already at that key.");
 }
 
 // A key split and a drum kit take new tables. The song plays through them.
@@ -610,17 +612,17 @@ void TestKeyRows()
     XSFLIB_CHECK(Played(hokuto::edit::WithGbaProgramVoice(drums, cart.voices, sample), 8000) == before);
 
     // Rows that the driver can't play.
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, sample, Rows{{0, 127, square}}); }) ==
-                 "This voice isn't a key split or a drum kit.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, split, Rows{}); }) ==
-                 "A key split must have at least one voice.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { WithGbaKeyRows(file, split, Rows{{0, 60, square}, {60, 127, sample}}); }) ==
-                 "Key ranges can't overlap or go above key 127.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, kit, Rows{{60, 61, sample}}); }) ==
-                 "Each voice of a drum kit must cover a single key.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, split, Rows{{0, 127, split}}); }) ==
-                 "A key split or a drum kit can't contain another key split or drum kit.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, sample, Rows{{0, 127, square}}); }),
+                    "This voice isn't a key split or a drum kit.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, split, Rows{}); }),
+                    "A key split must have at least one voice.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, split, Rows{{0, 60, square}, {60, 127, sample}}); }),
+        "Key ranges can't overlap or go above key 127.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, kit, Rows{{60, 61, sample}}); }),
+                    "Each voice of a drum kit must cover a single key.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { WithGbaKeyRows(file, split, Rows{{0, 127, split}}); }),
+                    "A key split or a drum kit can't contain another key split or drum kit.");
 }
 
 // A WAV file's sample plays as the same samples do in a cartridge that ntdlib's test code lays out, and a sample of two

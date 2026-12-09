@@ -98,28 +98,45 @@ std::size_t BlockOf(const Code& code, uint32_t item);
 // the item in its block, where that command is a PSG note at volume 0. Nothing for any other item.
 std::optional<uint32_t> KonamiSilentNote(const Code& code, uint32_t item);
 
+// The note command at whose key a volume command (C0-CF) at item `item` of `code` starts a note when the track runs
+// its block from the start: the last note command before the item in its block (song::KonamiNoteCommandIn). Nothing
+// where the block has none before the item, or on another driver.
+std::optional<uint32_t> KonamiKeyNote(const Code& code, uint32_t item);
+
+// The volume commands (C0-CF) after the note command at `key` of `code`, up to the next note command of its block.
+// Each takes its key from that note command where it starts a note. `to_block_end` is set where the block has no note
+// command after `key`: a volume command of a later block can then take the key too.
+struct KonamiVolumes
+{
+    std::vector<uint32_t> items;
+    bool to_block_end = false;
+};
+KonamiVolumes KonamiVolumesAfter(const Code& code, uint32_t key);
+
 // Whether the note command at `silent` of `code` sets the key of one note alone (KonamiSilentNote): one volume command
-// starts a note between it and the next note command of its block.
+// starts a note between it and the next note command of its block (KonamiVolumesAfter).
 bool KonamiStartsAlone(const Code& code, uint32_t silent);
 
-// Whether the key of the note command at `silent` of `code` ends in its block: a note command follows it there.
-// Otherwise a volume command of another block can start a note at that key.
-bool KonamiKeyEndsInBlock(const Code& code, uint32_t silent);
+// Whether the note command at `silent` of `code`, a PSG note command at volume 0, can set the key of a note that
+// sounds: a volume command after it, before the next note command of its block, starts a note above volume 0. Where its
+// block has no note command after it, a volume command of a later block can take its key.
+bool KonamiSetsKeys(const Code& code, uint32_t silent);
 
-// Why a note of Konami's driver that a volume command starts can't take any edit: no note command at volume 0 comes
-// before the volume command in its block (KonamiSilentNote). Another pass of the track can then reach the volume
-// command after another note command, and the volume command would start a note of another key there.
-inline constexpr std::string_view kKonamiFarKey =
-    "This note's key comes from a command in another section of the track. Edit its commands in the List Editor.";
+// Whether item `item` of `code`, a sequence of Konami's driver, ends the note that sounds on a track whose notes are
+// like `note`, and makes no sound: a rest, a volume command of volume 0 that starts the track's note again, or a PSG
+// note command at volume 0 that sets the key of no note that sounds (KonamiSetsKeys). The arrangement shows no note for
+// any of them.
+bool KonamiSilences(const Code& code, uint32_t item, const Command& note);
 
-// Why a note that a volume command starts alone can't take a new key: no note command follows its note command in the
-// block (KonamiKeyEndsInBlock). A volume command of another block could start a note at that key.
-inline constexpr std::string_view kKonamiOpenKey =
-    "Another section of the track can take its key from this note's command. Can't transpose it.";
-
-// Why such a note can't move or change its key: its note command sets the key of another note too
-// (KonamiStartsAlone, KonamiKeyEndsInBlock). `action` names the edit, such as "move".
-std::string KonamiSharedKeyRefusal(const std::string& action);
+// The commands of the block of the note at item `item` of `code` that end the note: the commands after it that make
+// no sound (KonamiSilences), up to the next command that starts a note. The note sounds up to the first of them. They
+// move with the note, and keep the note's length (EditKonamiNotes).
+struct KonamiEnd
+{
+    std::vector<uint32_t> silent;
+    std::optional<uint32_t> next; // the command that starts the next note, or nothing at the end of the block
+};
+KonamiEnd KonamiEndOf(const Code& code, uint32_t item);
 
 // Whether the track's notes wait for their length when `item` runs in `stretch`. Nothing when the item lies outside the
 // stretch, or a command before it in the stretch changes the note wait by a random number, a variable or a comparison.

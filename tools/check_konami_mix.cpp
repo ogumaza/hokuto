@@ -69,6 +69,7 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/layout.h"
 #include "agblib/konami/archive_player.h"
 #include "agblib/konami/seqformat.h"
 #include "ntdlib/commands/sequence.h"
@@ -397,9 +398,9 @@ std::optional<CheckedArchive> Exported(const std::string& name, const File& edit
     {
         bytes = hokuto::format::ExportArchive(edited);
     }
-    catch (const std::invalid_argument& error)
+    catch (const agblib::agb::NoRoom& error)
     {
-        if (std::string(error.what()).find("32 MiB") == std::string::npos)
+        if (error.Kind() != agblib::agb::RoomKind::kRom)
         {
             throw;
         }
@@ -712,7 +713,7 @@ void CheckReachedTrack(const std::string& name, const CheckedArchive& archive, u
         // Eternal Duelist and Captain Tsubasa revisions start a PSG note again only for a new volume. Two
         // volumes that come out the same therefore join their notes.
         // In those revisions, a PSG note whose volume is the track's volume only moves the channel's pitch, and a
-        // volume command starts the channel again at the pitch that it holds (ntdlib src/konami/sequencer_wct2004.cpp,
+        // volume command starts the channel again at the pitch that it holds (agblib src/konami/sequencer_wct2004.cpp,
         // Op::kPsgNote and Op::kVolume). The read starts a note only where the channel starts again, at the key that
         // the channel then has: that of the track's last note up to that tick. The read therefore shows a joined note
         // in one of two ways. One is an earlier note that lasts past the note's start, at the key of the track's last

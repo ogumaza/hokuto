@@ -20,6 +20,7 @@
 #include "format/codes.h"
 #include "format/file.h"
 #include "format/file_parts.h"
+#include "format/messages.h"
 #include "format/model.h"
 #include "format/project.h"
 #include "format/text.h"
@@ -113,7 +114,7 @@ std::vector<uint8_t> WriteProject(const Project& project)
     {
         if (chunk.id.size() != 4 || IsHokutoChunk(chunk.id))
         {
-            throw std::invalid_argument("a chunk that Hokuto doesn't read can't have the ID " + chunk.id);
+            throw std::invalid_argument(kReservedChunkId + chunk.id);
         }
 
         chunks.emplace_back(chunk.id, chunk.bytes);
@@ -218,7 +219,7 @@ Project ReadBinaryProject(std::span<const uint8_t> bytes)
     {
         if (archive.mixing != values.mixing)
         {
-            Damaged("an archive's mixing mode isn't the file's");
+            Damaged(kMixingModeMismatch);
         }
         if (!archive.tags.empty())
         {

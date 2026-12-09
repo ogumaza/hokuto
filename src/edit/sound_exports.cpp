@@ -18,6 +18,7 @@
 #include "edit/timelines.h"
 #include "format/archive.h"
 #include "format/engines.h"
+#include "format/messages.h"
 #include "song/archive.h"
 #include "song/ds.h"
 #include "song/starts.h"
@@ -224,7 +225,7 @@ std::vector<std::vector<song::MixdownFile>> MixdownFileNames(std::span<const son
                 continue;
             }
             const auto found = std::ranges::find(sequence.tracks, track, &song::Track::number);
-            parts.track = found->name.empty() ? "Track " + std::to_string(track) : found->name;
+            parts.track = found->name.empty() ? format::TrackName(track) : found->name;
             files[i].push_back({.track = track});
             names.push_back(song::SchemeName(scheme, parts));
         }

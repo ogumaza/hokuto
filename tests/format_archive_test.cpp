@@ -147,10 +147,10 @@ void TestArchiveRefusals()
 
     File panned = file;
     panned.native.Edit([](NativeArchive& native) { native.tables->sounds[0].pan_mode = 1; });
-    XSFLIB_CHECK(refused(panned) == "Can't add a field for the pan of sound Song to the archive tables.");
+    SEQLIB_CHECK_EQ(refused(panned), "Can't add a field for the pan of sound Song to the archive tables.");
     File unheld = file;
     unheld.native.Edit([](NativeArchive& native) { native.tables->sounds[0].banks = {0x03000000}; });
-    XSFLIB_CHECK(refused(unheld) == "Can't write the bank slots of sound Song to the archive tables.");
+    SEQLIB_CHECK_EQ(refused(unheld), "Can't write the bank slots of sound Song to the archive tables.");
     File renamed = file;
     renamed.native.Edit([](NativeArchive& native) { native.tables->sounds[1].name = "Start"; });
     XSFLIB_CHECK(refused(renamed).starts_with(
@@ -308,10 +308,10 @@ void TestWiiTables()
 
     File panned = old_file;
     panned.native.Edit([](NativeArchive& native) { native.tables->sounds[0].pan_mode = 0; });
-    XSFLIB_CHECK(refused(panned) == "The archive tables have no field for the pan mode of sound SEQ_SONG.");
+    SEQLIB_CHECK_EQ(refused(panned), "The archive tables have no field for the pan mode of sound SEQ_SONG.");
     File fixed = old_file;
     fixed.native.Edit([](NativeArchive& native) { native.tables->sounds[0].release_priority_fix = true; });
-    XSFLIB_CHECK(refused(fixed) == "The archive tables have no field for the release priority fix of sound SEQ_SONG.");
+    SEQLIB_CHECK_EQ(refused(fixed), "The archive tables have no field for the release priority fix of sound SEQ_SONG.");
     File louder = old_file;
     louder.native.Edit([](NativeArchive& native) { native.tables->sounds[0].volume = 120; });
     const std::vector<uint8_t> loud = format::ExportArchive(louder);
@@ -583,9 +583,9 @@ void TestGameSizesRefused()
     // The binary form refuses a SIZE chunk that covers no group, one that ends early, two SIZE chunks, and the game's
     // sizes without a native archive. Byte 8 of SIZE holds the number of groups. The table of chunks holds ENGN, SEQS
     // and NATV first, and each chunk's ID starts its entry.
-    XSFLIB_CHECK(Patched(binary, 4, 8, 0) ==
-                 "The file is damaged: the game's sizes cover 0 groups, and the tables list 1 group.");
-    XSFLIB_CHECK(Patched(binary, 4, 8, 2) == "The file is damaged: the SIZE chunk ends early.");
+    SEQLIB_CHECK_EQ(Patched(binary, 4, 8, 0),
+                    "The file is damaged: the game's sizes cover 0 groups, and the tables list 1 group.");
+    SEQLIB_CHECK_EQ(Patched(binary, 4, 8, 2), "The file is damaged: the SIZE chunk ends early.");
 
     const auto renamed = [](std::vector<uint8_t> bytes, std::size_t chunk, std::string_view id)
     {
@@ -597,9 +597,9 @@ void TestGameSizesRefused()
     File loose;
     loose.native = NativeArchive{.pieces = std::vector<ntdlib::sar::Piece>{std::vector<uint8_t>{1, 2, 3}},
                                  .game_sizes = GameSizes{3, {}}};
-    XSFLIB_CHECK(renamed(binary, 3, "SIZE") == "The file is damaged: it contains two SIZE chunks.");
-    XSFLIB_CHECK(renamed(format::Write(loose), 2, "XTRA") ==
-                 "The file is damaged: it contains the game sizes, but no native archive.");
+    SEQLIB_CHECK_EQ(renamed(binary, 3, "SIZE"), "The file is damaged: it contains two SIZE chunks.");
+    SEQLIB_CHECK_EQ(renamed(format::Write(loose), 2, "XTRA"),
+                    "The file is damaged: it contains the game sizes, but no native archive.");
     XSFLIB_CHECK(format::Read(format::Write(loose)) == loose);
     XSFLIB_CHECK(format::ReadText(format::WriteText(loose)) == loose);
 
@@ -608,12 +608,12 @@ void TestGameSizesRefused()
     more.native.Edit([](NativeArchive& native) { native.game_sizes->groups.push_back(1); });
     File untabled = loose;
     untabled.native.Edit([](NativeArchive& native) { native.game_sizes->groups.push_back(1); });
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(more); }) ==
-                 "the game's sizes cover 2 groups, and the tables list 1 group");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::WriteText(more); }) ==
-                 "the game's sizes cover 2 groups, and the tables list 1 group");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { format::Write(untabled); }) ==
-                 "the game's sizes cover 1 group, and the native archive has no tables");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(more); }),
+                    "the game's sizes cover 2 groups, and the tables list 1 group");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::WriteText(more); }),
+                    "the game's sizes cover 2 groups, and the tables list 1 group");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { format::Write(untabled); }),
+                    "the game's sizes cover 1 group, and the native archive has no tables");
 }
 // The group files that a game keeps beside an archive.
 struct GroupFilesFixture
@@ -769,8 +769,8 @@ void TestGroupFilesEarlierForm()
     std::vector<uint8_t> damaged = kGroupFilesChunk;
     damaged[84] = 1;
     std::vector<Sequence> two(2);
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::ReadGroupFiles(damaged, two); }) ==
-                 "The file is damaged: field 0 of group file 0 is outside a run of bytes.");
+    SEQLIB_CHECK_EQ(ErrorOf<xsflib::FormatError>([&] { format::ReadGroupFiles(damaged, two); }),
+                    "The file is damaged: field 0 of group file 0 is outside a run of bytes.");
 }
 
 // A group that a 3DS game keeps outside its archive. The 3DS's file table holds no lists of groups. Only the label of
@@ -1016,19 +1016,19 @@ void TestStreams()
 
     // The binary form refuses file IDs that don't rise, a flag of a later version, a stream that runs past the chunk's
     // end, and streams without a native archive. The second stream's ID lies at byte 24 of STRM, and its flags at 28.
-    XSFLIB_CHECK(Patched(binary, 6, 24, 2) == "The file is damaged: the file IDs of its streams don't rise.");
-    XSFLIB_CHECK(Patched(binary, 6, 28, 3) ==
-                 "The file contains a stream with a flag that this version of Hokuto doesn't "
-                 "support. A later version of Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, 6, 12, 5) == "The file is damaged: the STRM chunk ends early.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 24, 2), "The file is damaged: the file IDs of its streams don't rise.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 28, 3),
+                    "The file contains a stream with a flag that this version of Hokuto doesn't "
+                    "support. A later version of Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, 6, 12, 5), "The file is damaged: the STRM chunk ends early.");
     File loose;
     loose.native = NativeArchive{.pieces = std::vector<ntdlib::sar::Piece>{std::vector<uint8_t>{1, 2, 3}},
                                  .streams = {{0, NativeStream{std::vector<uint8_t>{4}, true}}}};
     std::vector<uint8_t> unnative = format::Write(loose);
     XSFLIB_CHECK(ChunkIds(unnative) == std::vector<std::string>({"ENGN", "SEQS", "NATV", "STRM"}));
     std::ranges::copy(std::string_view("XTRA"), unnative.begin() + 24 + 24 * 2);
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::Read(unnative); }) ==
-                 "The file is damaged: it contains streams, but no native archive.");
+    SEQLIB_CHECK_EQ(ErrorOf<xsflib::FormatError>([&] { format::Read(unnative); }),
+                    "The file is damaged: it contains streams, but no native archive.");
     XSFLIB_CHECK(format::ReadText(format::WriteText(loose)) == loose);
 
     // The text form refuses streams before the native archive, a second STRM chunk, group files after the streams, and
@@ -1040,8 +1040,8 @@ void TestStreams()
     XSFLIB_CHECK(
         TextError(kNativeOnly + kEmptyChunk + "chunk GRPF 4\n    AAAAAA==\n")
             .starts_with("Line 8: the GRPF chunk comes once, after the native archive and before its streams"));
-    XSFLIB_CHECK(TextError(kNativeOnly + "chunk STRM 4\n    AQAAAA==\n") ==
-                 "Line 6: The file is damaged: the STRM chunk ends early.");
+    SEQLIB_CHECK_EQ(TextError(kNativeOnly + "chunk STRM 4\n    AQAAAA==\n"),
+                    "Line 6: The file is damaged: the STRM chunk ends early.");
     XSFLIB_CHECK(TextError(kNativeOnly + kEmptyChunk).empty());
 
     // A chunk line refuses the ID of a chunk that Hokuto reads.

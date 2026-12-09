@@ -60,7 +60,7 @@ void App::TakeDonePreview()
         }
         else
         {
-            ShowMessage("Can't play the preview. " + format::AsSentence(work.error));
+            ShowMessage(format::CantText("play the preview", work.error));
         }
     }
 }
@@ -228,7 +228,7 @@ void App::ApplyGbaSoundFontChoice(ReplaceChoice choice)
             }
             catch (const std::exception& error)
             {
-                ShowMessage("Can't resample to that rate. " + format::AsSentence(error.what()));
+                ShowMessage(format::CantText("resample to that rate", error.what()));
             }
         }
         replace_.shown->view =
@@ -316,7 +316,7 @@ void App::ApplyDseChoice(ReplaceChoice choice)
         }
         catch (const std::exception& error)
         {
-            ShowMessage(std::string("Can't play the new wave. ") + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("play the new wave", error.what()));
         }
     }
     else if (choice == ReplaceChoice::kPlay && view.playable)
@@ -450,7 +450,7 @@ void App::PlayNewDsWave()
     }
     catch (const std::exception& error)
     {
-        ShowMessage(std::string("Can't play the new wave. ") + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("play the new wave", error.what()));
     }
 }
 
@@ -602,12 +602,12 @@ void App::PlayNewWiiStream()
         }
         else
         {
-            ShowMessage(std::string("Can't play the new stream. ") + format::AsSentence(replace_.shown->view.error));
+            ShowMessage(format::CantText("play the new stream", replace_.shown->view.error));
         }
     }
     catch (const std::exception& error)
     {
-        ShowMessage(std::string("Can't play the new stream. ") + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("play the new stream", error.what()));
     }
 }
 
@@ -629,7 +629,7 @@ void App::PlayNewSarStream()
     }
     catch (const std::exception& error)
     {
-        ShowMessage(std::string("Can't play the new stream. ") + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("play the new stream", error.what()));
     }
 }
 
@@ -691,7 +691,7 @@ bool App::ApplyArchiveWaveChoice(ReplaceChoice choice)
         }
         catch (const std::exception& error)
         {
-            ShowMessage(std::string("Can't play the new wave. ") + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("play the new wave", error.what()));
         }
         return true;
     }
@@ -708,7 +708,7 @@ bool App::ApplyArchiveWaveChoice(ReplaceChoice choice)
         }
         catch (const std::exception& error)
         {
-            ShowMessage(std::string("Can't play the new wave. ") + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("play the new wave", error.what()));
         }
         return true;
     }
@@ -1015,6 +1015,9 @@ void App::PlayMapping()
 namespace
 {
 
+// The texts that more than one place of this file writes.
+constexpr char kNothingToPlay[] = "The bank has no instruments. There's nothing to play.";
+
 // The preview of `target` in the GBA ROM that `version` builds, into `done`.
 void GbaPreviewWork(const format::File& version, const PreviewTarget& target, song::Mixing mixing, PreviewWork& done)
 {
@@ -1066,7 +1069,7 @@ void DsPreviewWork(const format::File& version, const PreviewTarget& target, con
         const std::vector<uint32_t> programs = song::DsBankPrograms(*archive, *target.bank);
         if (programs.empty())
         {
-            done.note = "The bank has no instruments. There's nothing to play.";
+            done.note = kNothingToPlay;
             return;
         }
         done.renderer =
@@ -1107,7 +1110,7 @@ void SarPreviewWork(const format::File& version, const PreviewTarget& target, co
         const std::vector<uint32_t> programs = song::ProgramsOf(*archive, *target.bank);
         if (programs.empty())
         {
-            done.note = "The bank has no instruments. There's nothing to play.";
+            done.note = kNothingToPlay;
             return;
         }
 

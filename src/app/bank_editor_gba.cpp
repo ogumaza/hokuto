@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "agblib/mp2k/song.h"
+#include "xsflib/text.h"
 
 #include "app/bank_editor.h"
 #include "app/bank_editor_parts.h"
@@ -54,6 +55,7 @@ using bank_editor_parts::kHighest;
 using bank_editor_parts::kKeyboardHeight;
 using bank_editor_parts::kListWidth;
 using bank_editor_parts::kMiddleC;
+using bank_editor_parts::kProgramButtons;
 using bank_editor_parts::kRowHeight;
 using bank_editor_parts::NeighbourProgram;
 using bank_editor_parts::NumberField;
@@ -234,20 +236,22 @@ void GbaRow(const GbaField& field, const agblib::mp2k::Voice& voice, const std::
 {
     FieldLabel(field.label, grey_tip != nullptr ? grey_tip : field.tooltip, grey_tip != nullptr);
     ImGui::BeginDisabled(grey_tip != nullptr);
-    const bool holding = state.gba_held && state.held_name == field.name;
+    ImGui::PushID(field.label);
+    const ImGuiID slider = ImGui::GetID("##value");
+    const bool holding = state.gba_held && state.held_slider == slider;
     agblib::mp2k::Voice changed = holding ? *state.gba_held : voice;
     auto shown = static_cast<float>(field.get(changed));
     const auto high = static_cast<float>(field.high);
     const SliderRange typed{0.0f, high};
-    ImGui::PushID(field.label);
     if (ValueSlider("##value", &shown, {0.0f, high}, static_cast<float>(field.reset), format.c_str(),
                     ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), &typed))
     {
         field.set(changed, static_cast<int>(std::lround(std::clamp(shown, 0.0f, high))));
         state.gba_held = changed;
+        state.held_slider = slider;
         state.held_name = field.name;
     }
-    *released = *released || (SliderReleased() && state.gba_held && state.held_name == field.name);
+    *released = *released || (SliderReleased() && state.gba_held && state.held_slider == slider);
     ImGui::PopID();
     ImGui::EndDisabled();
 }
@@ -372,8 +376,8 @@ void DrawGbaPrograms(const GbaBankView& view, BankEditorState& state, bool busy,
                      BankEdit& edit)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    DrawCaps(draw, pos, theme::kTextMuted, "PROGRAMS");
-    const float caps = CapsSize("PROGRAMS").y + Px(6.0f);
+    DrawCaps(draw, pos, theme::kTextMuted, kProgramsTitle);
+    const float caps = CapsSize(kProgramsTitle).y + Px(6.0f);
     const ImVec2 list_min(pos.x, pos.y + caps);
     const float buttons = ImGui::GetFrameHeight() + Px(kGap);
     const ImVec2 list_size(size.x, std::max(size.y - caps - buttons, Px(kRowHeight)));
@@ -384,7 +388,7 @@ void DrawGbaPrograms(const GbaBankView& view, BankEditorState& state, bool busy,
         std::string kind = program.voice.kind;
         if (program.voice.voice.IsSplit())
         {
-            kind += ", " + std::to_string(program.rows.size()) + (program.rows.size() == 1 ? " voice" : " voices");
+            kind += ", " + xsflib::Counted(program.rows.size(), "voice", "voices");
         }
         return kind;
     };
@@ -404,7 +408,7 @@ void DrawGbaPrograms(const GbaBankView& view, BankEditorState& state, bool busy,
         state.program ? std::ranges::find(view.programs, *state.program, &GbaProgram::program) : view.programs.end();
     const bool chosen = selected != view.programs.end();
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button("Add", ImVec2(width[0], 0.0f)))
+    if (ImGui::Button(kProgramButtons[0], ImVec2(width[0], 0.0f)))
     {
         GbaPlaceVoice(
             view, chosen, "Add Voice",
@@ -413,12 +417,12 @@ void DrawGbaPrograms(const GbaBankView& view, BankEditorState& state, bool busy,
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!chosen);
-    if (ImGui::Button("Duplicate", ImVec2(width[1], 0.0f)) && chosen)
+    if (ImGui::Button(kProgramButtons[1], ImVec2(width[1], 0.0f)) && chosen)
     {
         GbaPlaceVoice(view, chosen, "Duplicate Voice", selected->voice.voice, state, edit);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Delete", ImVec2(width[2], 0.0f)) && chosen)
+    if (ImGui::Button(kProgramButtons[2], ImVec2(width[2], 0.0f)) && chosen)
     {
         edit.gba_cleared = selected->voice.voice.address;
         edit.name = "Delete Voice";
@@ -577,19 +581,20 @@ void DrawGbaRows(const GbaBankView& view, const GbaProgram& program, BankEditorS
 std::optional<int> RowKeySlider(const char* label, const char* tooltip, int key, BankEditorState& state)
 {
     FieldLabel(label, tooltip);
-    const bool holding = state.gba_key_held && state.held_name == label;
+    ImGui::PushID(label);
+    const ImGuiID slider = ImGui::GetID("##value");
+    const bool holding = state.gba_key_held && state.held_slider == slider;
     auto shown = static_cast<float>(holding ? *state.gba_key_held : key);
     const SliderRange typed{0.0f, 127.0f};
     const std::string format = "%.0f  (" + KeyName(static_cast<int>(std::lround(shown))) + ")";
     std::optional<int> released;
-    ImGui::PushID(label);
     if (ValueSlider("##value", &shown, {0.0f, 127.0f}, static_cast<float>(key), format.c_str(),
                     ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), &typed))
     {
         state.gba_key_held = static_cast<int>(std::lround(std::clamp(shown, 0.0f, 127.0f)));
-        state.held_name = label;
+        state.held_slider = slider;
     }
-    if (SliderReleased() && state.gba_key_held && state.held_name == label)
+    if (SliderReleased() && state.gba_key_held && state.held_slider == slider)
     {
         released = *std::exchange(state.gba_key_held, std::nullopt);
     }
@@ -952,8 +957,7 @@ void DrawGbaFacts(const GbaBankView& view, const agblib::mp2k::Voice* voice, con
                   ImVec2 size, bool top)
 {
     BeginFacts(pos, size, top);
-    FactLine("Edits affect " + std::to_string(view.songs.size()) + (view.songs.size() == 1 ? " song: " : " songs: "),
-             view.songs);
+    FactLine("Edits affect " + xsflib::Counted(view.songs.size(), "song: ", "songs: "), view.songs);
     if (shown != nullptr && !shown->shared.empty())
     {
         FactLine("Editing the voice also changes it at ", shown->shared);
@@ -1074,7 +1078,7 @@ BankEdit DrawGbaBankEditor(const GbaBankView& view, BankEditorState& state, cons
                            bool* open)
 {
     // The window of a bank, with the same parts. WAV files drop on a voice and on the list of programs.
-    const std::string title = "Bank Editor - " + view.name + "###BankEditor";
+    const std::string title = BankEditorTitle(view.name);
     BankEdit edit;
     ForgetDropTargets(state);
     if (!BeginBankEditorWindow(title, state, open))

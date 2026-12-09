@@ -29,6 +29,8 @@
 #include "ntdlib/sound_build.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
+#include "edit/messages.h"
 #include "edit/new_items.h"
 #include "edit/other_console.h"
 #include "edit/other_console_parts.h"
@@ -41,12 +43,16 @@
 #include "song/archive.h"
 #include "song/biquads.h"
 #include "song/items.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
 
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kNoSequenceFile[] = "The archive has no sequence file for the sound.";
 
 namespace sar = ntdlib::sar;
 using other_console_parts::AddSharingWarning;
@@ -55,6 +61,7 @@ using other_console_parts::CopyParts;
 using other_console_parts::CopyValues;
 using other_console_parts::CountSkipped;
 using other_console_parts::DeadData;
+using other_console_parts::EmptySlotWarning;
 using other_console_parts::EncodedFile;
 using other_console_parts::GlobalsWarning;
 using other_console_parts::kWiiWaves;
@@ -94,7 +101,7 @@ WiiSequence WiiSequenceOf(const format::File& file, const ntdlib::rsar::SoundArc
     const std::optional<ntdlib::rsar::FileData> data = archive.File(file_id);
     if (!data)
     {
-        throw std::invalid_argument("The archive has no sequence file for the sound.");
+        throw std::invalid_argument(kNoSequenceFile);
     }
 
     ntdlib::rsar::SequenceFile read;
@@ -104,8 +111,7 @@ WiiSequence WiiSequenceOf(const format::File& file, const ntdlib::rsar::SoundArc
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the sound's sequence file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the sound's sequence file", error.what()));
     }
 
     std::vector<ntdlib::nwsnd::LabelOffset> labels;
@@ -134,8 +140,7 @@ WiiSequence WiiSequenceOf(const format::File& file, const ntdlib::rsar::SoundArc
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the commands in the sound's sequence file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the commands in the sound's sequence file", error.what()));
     }
 
     if (decoded.opaque)
@@ -177,8 +182,7 @@ uint32_t AddConvertedWiiBank(Song& song, const ntdlib::rsar::SoundArchive& archi
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back("Bank " + name + " is left out. Its slot is empty. " +
-                                       format::AsSentence(error.what()));
+        song.result.warnings.push_back(EmptySlotWarning(name, error.what()));
         return sar::kNoItem;
     }
 
@@ -197,16 +201,14 @@ format::NativeSound WiiUValuesOf(const format::NativeSound& source, const ntdlib
     format::NativeSound values = source;
     if (values.volume > 127)
     {
-        warnings.push_back("The sound's volume is lowered from " + std::to_string(values.volume) +
+        warnings.push_back(kVolumeLowered + std::to_string(values.volume) +
                            " to 127. The Wii plays volumes above 127 at 127.");
         values.volume = 127;
     }
 
     if (build.October2006() && (values.pan_mode != 0 || values.pan_curve != 0))
     {
-        warnings.push_back(
-            "The sound is set to the dual pan mode and the square-root pan curve. The October 2006 build of NW4R "
-            "SND supports only those.");
+        warnings.push_back(kDualPan + std::string(" The October 2006 build of NW4R SND supports only those."));
         values.pan_mode = 0;
         values.pan_curve = 0;
     }
@@ -252,7 +254,7 @@ OtherConsoleSong FromWii(const format::File& file, uint32_t sound)
     const format::NativeTables& tables = *file.native->tables;
     if (sound >= tables.sounds.size() || tables.sounds[sound].kind != sar::SoundType::kSequence)
     {
-        throw std::invalid_argument("Only a sequence sound can be sent to another console.");
+        throw std::invalid_argument(kOnlySequenceSounds);
     }
 
     const format::NativeSound& source = tables.sounds[sound];
@@ -310,7 +312,7 @@ OtherConsoleSong FromWii(const format::File& file, uint32_t sound)
     const ntdlib::rsar::SoundInfo& info = archive->Sounds()[sound];
     if (info.remote_filter != 0 || info.user_params[0] != 0 || info.user_params[1] != 0)
     {
-        song.result.warnings.push_back("The sound's remote filter and user parameters are left out.");
+        song.result.warnings.push_back(kRemoteFilterLeft);
     }
 
     Settle(song, added, std::nullopt);
@@ -338,7 +340,7 @@ ConvertedItem LaterSequenceFileOf(const ntdlib::rsar::SoundArchive& archive, uin
     const std::optional<ntdlib::rsar::FileData> data = archive.File(file_id);
     if (!data)
     {
-        throw std::invalid_argument("The archive has no sequence file for the sound.");
+        throw std::invalid_argument(kNoSequenceFile);
     }
 
     ntdlib::rsar::SequenceFile read;
@@ -348,7 +350,7 @@ ConvertedItem LaterSequenceFileOf(const ntdlib::rsar::SoundArchive& archive, uin
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the sequence file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the sequence file", error.what()));
     }
 
     std::vector<uint32_t> starts;
@@ -416,7 +418,7 @@ ConvertedItem LaterBankFilesOf(const ntdlib::rsar::SoundArchive& archive, uint32
     const std::optional<ntdlib::rsar::FileData> data = archive.File(file_id);
     if (!data)
     {
-        throw std::invalid_argument(song::WiiMissingNote(archive, file_id, "The archive has no file for the bank."));
+        throw std::invalid_argument(song::WiiMissingNote(archive, file_id, song::NoFileFor("the bank")));
     }
     if (archive.WaveDataMissing(file_id))
     {

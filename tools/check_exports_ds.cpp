@@ -188,13 +188,16 @@ int CheckDse(const std::vector<uint8_t>& bytes, const std::string& name, const s
         Side ours;
         try
         {
-            // ntdlib's converter plays each folder with the tick of the game's settings (ntdlib::dse::TickOf), and
-            // starts each song in its first state (ntdlib::dse::GameStarts).
+            // ntdlib's converter plays each folder with the tick of the game's settings (ntdlib::dse::TickOf) and the
+            // voices that the game leaves the driver (ntdlib::dse::HeldVoicesOf and VoiceCountOf), and starts each song
+            // in its first state (ntdlib::dse::GameStarts).
             const export_::dse::SequenceInput& input = theirs_set->sounds[sound];
             export_::dse::PerformOptions options;
             options.build = theirs_set->build;
             options.tick_microseconds = ntdlib::dse::TickOf(game_code, input.folder)
                                             .tick_microseconds.value_or(ntdlib::dse::Driver::kTickMicroseconds);
+            options.held_voices = ntdlib::dse::HeldVoicesOf(game_code);
+            options.voices = ntdlib::dse::VoiceCountOf(game_code);
             if (!input.ref.effect)
             {
                 options.song_start =

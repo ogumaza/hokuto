@@ -427,9 +427,9 @@ std::string JoinCheck(const format::File& added, const Choice& choice, std::span
         // The window shows the edit's refusal of a link to a file that only groups hold, and of a file that Hokuto
         // can't read in the group that the windows don't propose.
         const std::string reason = error.what();
-        const bool unreadable = !choice.extra.empty() && reason.starts_with("Group " + choice.extra + " would need") &&
-                                reason.ends_with("but Hokuto can't read that file.");
-        if (!unreadable && reason.find("Hokuto can't link to it") == std::string::npos)
+        const bool unreadable = !choice.extra.empty() && reason.starts_with("Group " + choice.extra + " ") &&
+                                reason.ends_with(edit::kUnreadableGroupFile);
+        if (!unreadable && !reason.ends_with(edit::kGroupLinksRefusal))
         {
             throw;
         }
@@ -575,9 +575,9 @@ std::string NewGroupCheck(const format::File& added, const sar::SoundArchive& ar
         // The window shows the edit's refusal of a file that Hokuto can't read, and of a name in an archive without
         // names.
         const std::string reason = error.what();
-        const bool unreadable = reason.starts_with("Group " + names.front() + " would need") &&
-                                reason.ends_with("but Hokuto can't read that file.");
-        if (!unreadable && reason != "The archive has no item names. Can't name a new group in it.")
+        const bool unreadable =
+            reason.starts_with("Group " + names.front() + " ") && reason.ends_with(edit::kUnreadableGroupFile);
+        if (!unreadable && reason != edit::NoNamesReason("group"))
         {
             throw;
         }

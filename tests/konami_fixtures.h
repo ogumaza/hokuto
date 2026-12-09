@@ -22,6 +22,7 @@
 #include "agblib/konami/archive_player.h"
 #include "agblib/konami/commands.h"
 #include "agblib/konami/layout.h"
+#include "agblib/konami/sequencer.h"
 #include "agblib/sequence_export/konami/convert.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
@@ -345,6 +346,20 @@ inline std::vector<int16_t> DirectStrict(const KonamiRom& rom, int song, std::si
         player.MuteTrack(muted, true);
     }
     return RunDirect<int16_t>(player, samples);
+}
+
+// What track `track` of song 0 of `rom` sends to its channel in each of the first `frames` frames, on agblib's model of
+// the driver.
+inline std::vector<konami::TrackOutput> TrackOutputsOf(const KonamiRom& rom, int track, int frames)
+{
+    const std::unique_ptr<konami::Sequencer> sequencer = konami::Sequencer::Create(rom.rom, rom.info, 0);
+    std::vector<konami::TrackOutput> outputs;
+    for (int frame = 0; frame < frames; frame++)
+    {
+        outputs.push_back(sequencer->Step()[static_cast<std::size_t>(track)]);
+    }
+
+    return outputs;
 }
 
 // Whether a track's notes start at `starts` first. A later pass of a loop can follow them.

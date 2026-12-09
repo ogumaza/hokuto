@@ -22,6 +22,7 @@
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
 #include "edit/konami.h"
+#include "edit/messages.h"
 #include "edit/mp2k.h"
 #include "song/archive.h"
 #include "song/driver.h"
@@ -37,6 +38,9 @@ using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Source;
 using song::Mix;
+
+// The texts that more than one place of this file writes.
+constexpr char kCommandsNotInMixer[] = "The track commands aren't where the mixer shows them.";
 
 // The bus that a send goes to, from 0 for A, or nothing for another setting.
 std::optional<uint8_t> BusOf(Mix setting)
@@ -182,7 +186,7 @@ Run RunOf(const ntdlib::commands::Sequence& sequence, const std::vector<uint32_t
         const std::optional<uint32_t> last = ItemAtOffset(offsets, stretch.last);
         if (!first || !last || *last < *first)
         {
-            throw std::invalid_argument("The track commands aren't where the mixer shows them.");
+            throw std::invalid_argument(kCommandsNotInMixer);
         }
 
         for (uint32_t i = *first; i <= *last; ++i)
@@ -330,11 +334,11 @@ void AddOpeningValue(const format::File& file, uint32_t sequence, int track, std
 {
     if (stretches.empty() || stretches.front().entry != ntdlib::sequence_export::Entry::kOpen)
     {
-        throw std::invalid_argument("The track commands aren't where the mixer shows them.");
+        throw std::invalid_argument(kCommandsNotInMixer);
     }
     if (KeepsPlaces(file, commands))
     {
-        throw std::invalid_argument("Can't add a command. Commands in this sequence must keep their positions.");
+        throw std::invalid_argument(kFixedPositions);
     }
 
     Command command;

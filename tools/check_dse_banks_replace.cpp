@@ -74,9 +74,9 @@ void BankRounds(const Game& game, Totals& totals)
                     continue;
                 }
                 const dse::WaveBank& now = *read->banks[i].bank;
-                right = hokuto::song::DseBankId(now) == hokuto::song::DseBankId(held) &&
-                        hokuto::song::DseBankName(now) == name && now.instruments == incoming.instruments &&
-                        now.waves == incoming.waves && now.samples == incoming.samples;
+                right = now.Id() == held.Id() && hokuto::song::DseBankName(now) == name &&
+                        now.instruments == incoming.instruments && now.waves == incoming.waves &&
+                        now.samples == incoming.samples;
             }
             if (right)
             {

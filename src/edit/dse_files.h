@@ -87,9 +87,13 @@ format::File ReplaceDseSound(const format::File& file, const song::DseSet& set, 
                              const DseIncomingSong& song, const ProgramMap& programs = {});
 
 // What a user should know about `song` in the place of sound `sound`'s tracks, with `programs`: the bank selects that
-// select another bank, and the programs that are missing from the sound's banks. Each line is a sentence.
+// select another bank, and the programs that are missing from the sound's banks. Each line is a sentence. The line of
+// the bank selects starts with kOtherBanksWarning.
 std::vector<std::string> DseSoundWarnings(const song::DseSet& set, uint32_t sound, const DseIncomingSong& song,
                                           const ProgramMap& programs = {});
+
+// The start of the warning of DseSoundWarnings for new tracks that select a bank that the sound doesn't play.
+inline constexpr char kOtherBanksWarning[] = "The new tracks select banks that this sound doesn't play.";
 
 // The sounds of `set` that play bank `bank`, in order.
 std::vector<uint32_t> DseSoundsOfBank(const song::DseSet& set, uint32_t bank);

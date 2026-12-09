@@ -18,8 +18,10 @@
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
 #include "ntdlib/ntr/snd/commands.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
+#include "edit/conversion_warnings.h"
 #include "edit/other_console_parts.h"
 #include "song/archive.h"
 #include "song/track_flow.h"
@@ -529,36 +531,32 @@ void AddDsCommandWarnings(const DsCommands& commands, const song::Console& from,
 
     if (commands.times > 0)
     {
-        warnings.push_back(commands.times == 1
-                               ? "The DS applies settings at once, without a ramp. The ramp time of 1 setting is "
-                                 "dropped."
-                               : "The DS applies settings at once, without a ramp. The ramp times of " +
-                                     std::to_string(commands.times) + " settings are dropped.");
+        warnings.push_back(commands.times == 1 ? kDsNoRamp + std::string(" The ramp time of 1 setting is dropped.")
+                                               : kDsNoRamp + std::string(" The ramp times of ") +
+                                                     std::to_string(commands.times) + " settings are dropped.");
     }
 
     if (commands.held_values > 0)
     {
-        warnings.push_back(
-            commands.held_values == 1
-                ? "1 value of the sequence is out of range for the DS. It is set to the nearest value in range."
-                : std::to_string(commands.held_values) +
-                      " values of the sequence are out of range for the DS. They are set to the nearest values in "
-                      "range.");
+        warnings.push_back(commands.held_values == 1
+                               ? "1 value of the sequence is" + std::string(kDsOutOfRange) +
+                                     " It is set to the nearest value in range."
+                               : std::to_string(commands.held_values) + " values of the sequence are" + kDsOutOfRange +
+                                     " They are set to the nearest values in range.");
     }
 
     if (commands.timebase_changes)
     {
         warnings.push_back(
-            "The sequence changes its ticks per quarter note during playback. The DS always uses 48. The tempos "
-            "follow the ticks per quarter note at the start. After a change, the song plays differently.");
+            kTicksChange +
+            std::string(" The DS always uses 48. The tempos follow the ticks per quarter note at the start. "
+                        "After a change, the song plays differently."));
     }
 
     if (commands.unscaled_tempos > 0)
     {
-        warnings.push_back(std::to_string(commands.unscaled_tempos) +
-                           (commands.unscaled_tempos == 1 ? " tempo comes" : " tempos come") +
-                           " from a variable. The DS uses 48 ticks per quarter note, but the song uses " +
-                           std::to_string(commands.timebase) +
+        warnings.push_back(xsflib::Counted(commands.unscaled_tempos, "tempo comes", "tempos come") +
+                           " from a variable. " + kDsTimebaseTempos + std::to_string(commands.timebase) +
                            (commands.unscaled_tempos == 1 ? ". That tempo plays at a different speed."
                                                           : ". Those tempos play at a different speed."));
     }
@@ -571,14 +569,13 @@ void AddDsCommandWarnings(const DsCommands& commands, const song::Console& from,
             moved.push_back(std::to_string(from_number) + " to " + std::to_string(to_number));
         }
 
-        warnings.push_back("The DS has no track variables. Sound variables replace them: " + ListOf(moved) +
+        warnings.push_back(kDsNoTrackVariables + std::string(" Sound variables replace them: ") + ListOf(moved) +
                            ". Tracks that used the same track variable now share one sound variable.");
     }
 
     if (commands.deepest_nest > kDsNestLimit)
     {
-        warnings.push_back("The calls and counted loops of the sequence nest more than " +
-                           std::to_string(kDsNestLimit) +
+        warnings.push_back(kDsDeepNests + std::to_string(kDsNestLimit) +
                            " deep. NITRO-Composer skips a deeper call or loop. The track plays differently there.");
     }
 }

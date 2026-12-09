@@ -19,13 +19,18 @@
 
 #include "edit/brownie_parts.h"
 #include "edit/bytecode.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "format/file.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kBrownieNoteByte[] = "A note of Brownie Brown's driver holds a byte from 0 to 127.";
 
 namespace brownie = agblib::brownie;
 using brownie_parts::BlockAt;
@@ -74,7 +79,7 @@ uint8_t Transposed(const Command& note, int transpose)
     const int key = note.key + transpose;
     if (key < 0 || key > 0x7F)
     {
-        throw std::invalid_argument("A note of Brownie Brown's driver holds a byte from 0 to 127.");
+        throw std::invalid_argument(kBrownieNoteByte);
     }
 
     return static_cast<uint8_t>(key);
@@ -112,8 +117,7 @@ std::map<std::size_t, std::vector<std::pair<uint32_t, const NoteEdit*>>> NamedEd
         }
         if (edit.velocity && *edit.velocity != 127)
         {
-            throw std::invalid_argument(
-                "A note of Brownie Brown's driver holds no velocity. Command F2 sets its channel's volume.");
+            throw std::invalid_argument(song::kBrownieNoVelocity);
         }
 
         if (named.insert(item).second)
@@ -209,8 +213,7 @@ void MoveNotes(const Code& code, Timeline& timeline, std::size_t block,
 
         if (!placing.moves && !own_end && end && *placing.end > StartOf(timeline, end))
         {
-            throw std::invalid_argument(
-                "A note sounds until the track's next note at most. Move that note, or remove it, first.");
+            throw std::invalid_argument(kNoteUntilNextNote);
         }
 
         if (placing.moves && !end)
@@ -240,7 +243,7 @@ void PlaceAdditions(const Code& code, std::span<const NewNote> additions, std::m
         const auto [block, start] = BlockAt(code, addition.stretch, addition.tick);
         if (addition.key < 0 || addition.key > 0x7F)
         {
-            throw std::invalid_argument("A note of Brownie Brown's driver holds a byte from 0 to 127.");
+            throw std::invalid_argument(kBrownieNoteByte);
         }
         if (addition.length == 0)
         {

@@ -26,6 +26,7 @@
 #include "edit/bytecode.h"
 #include "edit/commands.h"
 #include "edit/drivers.h"
+#include "edit/messages.h"
 #include "edit/notes.h"
 #include "edit/replace.h"
 #include "format/archive.h"
@@ -38,6 +39,9 @@ namespace hokuto::edit
 
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kNoChannelList[] = "The sound plays no list of channels that Hokuto can edit.";
 
 namespace brownie = agblib::brownie;
 using brownie_parts::Barrier;
@@ -242,7 +246,7 @@ ListPlace ListOf(const format::File& file, std::span<const std::optional<SoundPl
 {
     if (sound >= places.size() || !places[sound] || !places[sound]->start_field)
     {
-        throw std::invalid_argument("The sound plays no list of channels that Hokuto can edit.");
+        throw std::invalid_argument(kNoChannelList);
     }
 
     ListPlace place;
@@ -254,7 +258,7 @@ ListPlace ListOf(const format::File& file, std::span<const std::optional<SoundPl
     }
     catch (const std::invalid_argument&)
     {
-        throw std::invalid_argument("The sound plays no list of channels that Hokuto can edit.");
+        throw std::invalid_argument(kNoChannelList);
     }
 
     return place;
@@ -741,7 +745,7 @@ std::shared_ptr<const Tables> TablesOf(const format::File& file)
     std::string error;
     if (!brownie::DetectDriver(rom, {}, info, error))
     {
-        throw std::invalid_argument("Hokuto can't read the driver's tables of the ROM that the file builds.");
+        throw std::invalid_argument(kUnreadableBuiltTables);
     }
 
     auto tables = std::make_shared<Tables>();

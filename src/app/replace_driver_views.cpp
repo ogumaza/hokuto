@@ -21,9 +21,11 @@
 #include "agblib/mp2k/song.h"
 #include "ntdlib/dse/formats.h"
 #include "ntdlib/sequence_export/dse/sequence_input.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_view.h"
 #include "edit/bytecode.h"
@@ -201,16 +203,14 @@ void WarnPlacedPresets(ReplaceView& view, const GbaPresetPlaces& placed, uint32_
     }
     if (placed.without > 0)
     {
-        view.warnings.push_back(std::to_string(placed.without) + " " +
-                                (placed.without == 1 ? one + " is" : many + " are") +
+        view.warnings.push_back(xsflib::Counted(placed.without, one + " is", many + " are") +
                                 " left out because the songs use all the other programs of the voice group.");
     }
     if (placed.given_way > 0)
     {
-        view.warnings.push_back(placed.given_way == 1
-                                    ? std::string("1 program had a voice that no song uses. A new voice replaces it.")
-                                    : std::to_string(placed.given_way) +
-                                          " programs had voices that no song uses. New voices replace them.");
+        view.warnings.push_back(xsflib::Counted(placed.given_way,
+                                                "program had a voice that no song uses. A new voice replaces it.",
+                                                "programs had voices that no song uses. New voices replace them."));
     }
 }
 
@@ -226,9 +226,10 @@ ReplaceView MakeDseSoundReplaceView(const ReplaceSource& source)
     view.title = "Replace " + name;
     view.heading = source.midi.empty() ? "Song file" : "MIDI file";
     const std::size_t tracks = edit::DseSongTracks(song);
-    view.source = source.midi.empty() ? source.file_name + ": DSE song file, " + Grouped(tracks) +
-                                            (tracks == 1 ? " track, " : " tracks, ") + SizeText(source.incoming.size)
-                                      : MidiSource(source);
+    view.source = source.midi.empty()
+                      ? source.file_name + ": DSE song file, " + Grouped(tracks) + " " +
+                            xsflib::Plural(tracks, "track, ", "tracks, ") + SizeText(source.incoming.size)
+                      : MidiSource(source);
 
     // A row for each program that the tracks select, with the programs of the sound's first bank.
     const ntdlib::sequence_export::dse::SequenceInput& input = set.sounds.at(source.sound);
@@ -274,9 +275,9 @@ ReplaceView MakeDseBankReplaceView(const ReplaceSource& source)
     view.sequence = false;
     view.title = "Replace " + song::DseBankName(present);
     view.heading = "Bank file";
-    view.source = source.file_name + ": DSE wave bank file, " + Grouped(programs) +
-                  (programs == 1 ? " program, " : " programs, ") + Grouped(waves) + (waves == 1 ? " wave" : " waves") +
-                  (incoming.samples ? ", with samples" : "");
+    view.source = source.file_name + ": DSE wave bank file, " + Grouped(programs) + " " +
+                  xsflib::Plural(programs, "program, ", "programs, ") + Grouped(waves) + " " +
+                  xsflib::Plural(waves, "wave", "waves") + (incoming.samples ? ", with samples" : "");
 
     // The sounds that play the bank, what the new bank changes for them, and the sizes. Every file of the set that
     // contains the bank gets the new one.
@@ -288,7 +289,7 @@ ReplaceView MakeDseBankReplaceView(const ReplaceSource& source)
         {
             names.push_back(song::DseSoundName(set, sound));
         }
-        view.warnings.push_back(NameList(names) + (names.size() == 1 ? " uses" : " use") +
+        view.warnings.push_back(NameList(names) + xsflib::Plural(names.size(), " uses", " use") +
                                 " this bank and will play the new one.");
     }
     const std::vector<std::string> warnings = edit::DseBankWarnings(set, source.sound, incoming);
@@ -345,7 +346,7 @@ ReplaceView MakeDseWaveReplaceView(const ReplaceSource& source, uint32_t wave, c
     WavWarnings(incoming, view.warnings, false, true);
     if (incoming.channels == 2)
     {
-        view.warnings.push_back("The WAV file is stereo, but DS waves are mono. The two channels are mixed down.");
+        view.warnings.push_back(kDsMixedToMono);
     }
     if (changes.rate != incoming.rate)
     {
@@ -433,8 +434,8 @@ ReplaceView MakeGbaSoundFontImportView(const ReplaceSource& source, const edit::
     const std::string one = sfz ? "instrument" : "preset";
     const std::string many = one + "s";
     const std::size_t presets = voices.presets.size();
-    view.source = source.file_name + ": " + std::to_string(presets) + " " + (presets == 1 ? one : many) +
-                  ". Samples and tables take up " + SizeText(voices.bytes) + " of ROM.";
+    view.source = source.file_name + ": " + xsflib::Counted(presets, one, many) + ". Samples and tables take up " +
+                  SizeText(voices.bytes) + " of ROM.";
     view.sequence = false;
     for (const int number : songs)
     {

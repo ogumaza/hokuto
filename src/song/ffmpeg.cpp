@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "song/messages.h"
+
 namespace hokuto::song
 {
 namespace
@@ -70,7 +72,7 @@ ntdlib::wave::Pcm DecodeAdtsWithFfmpeg(std::span<const uint8_t> bytes)
     const uint32_t channels = configuration == 7 ? 8 : configuration;
     if (rate_index >= kRates.size() || channels == 0)
     {
-        throw std::runtime_error("The AAC stream header has a sample rate or channel count that Hokuto can't read.");
+        throw std::runtime_error(kUnreadableAacHeader);
     }
 
     const uint32_t rate = kRates[rate_index];

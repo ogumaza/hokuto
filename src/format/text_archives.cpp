@@ -20,6 +20,7 @@
 
 #include "format/codes.h"
 #include "format/file.h"
+#include "format/messages.h"
 #include "format/project.h"
 #include "format/text.h"
 #include "format/text_parts.h"
@@ -243,7 +244,7 @@ Project ReadTextProject(std::string_view text)
         File archive = ReadText(Section(lines, first, last));
         if (archive.mixing != values.mixing)
         {
-            FailAt(first, "an archive's mixing mode isn't the file's");
+            FailAt(first, kMixingModeMismatch);
         }
         if (archive.form != ArchiveForm::kNative)
         {

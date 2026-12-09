@@ -31,6 +31,7 @@
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/sar/layout.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
 #include "edit/engine_tracks.h"
@@ -60,6 +61,9 @@ using track_detail::SoundStart;
 using track_detail::StartOf;
 using track_detail::TrailingDataStart;
 
+// The texts that more than one place of this file writes.
+constexpr char kNoSongHeader[] = "Can't find the song header that starts the tracks.";
+
 // The header of a GBA song: the fields that start its tracks, in the order of the header, the run that contains it, and
 // the piece of the song (agblib/mp2k/layout.h).
 struct GbaHeader
@@ -77,7 +81,7 @@ GbaHeader GbaHeaderOf(const format::File& file, std::span<const std::optional<So
     const std::vector<uint32_t>& fields = places[sound]->track_fields;
     if (fields.empty())
     {
-        throw std::invalid_argument("Can't find the song header that starts the tracks.");
+        throw std::invalid_argument(kNoSongHeader);
     }
 
     const ntdlib::sar::Field& first = file.native->fields.at(fields.front());
@@ -90,7 +94,7 @@ uint32_t GbaVoicesOf(const format::File& file, const GbaHeader& header)
     const auto* run = std::get_if<std::vector<uint8_t>>(&file.native->pieces->at(header.run));
     if (run == nullptr || run->size() < kGbaHeaderSize)
     {
-        throw std::invalid_argument("Can't find the song header that starts the tracks.");
+        throw std::invalid_argument(kNoSongHeader);
     }
 
     return xsflib::LoadLe32(run->data() + kGbaHeaderVoices);
@@ -116,9 +120,9 @@ void CheckGbaRoom(std::span<const std::optional<SoundPlace>> places, uint32_t so
     }
     if (count >= most)
     {
-        throw std::invalid_argument("The song's music player plays only " + std::to_string(most) +
-                                    (most == 1 ? " track" : " tracks") + ", and the song already has " +
-                                    std::to_string(count) + ". A new track wouldn't play.");
+        throw std::invalid_argument("The song's music player plays only " + xsflib::Counted(most, "track", "tracks") +
+                                    ", and the song already has " + std::to_string(count) +
+                                    ". A new track wouldn't play.");
     }
 }
 

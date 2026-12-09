@@ -77,4 +77,7 @@ std::string NotOpenedText(const std::filesystem::path& file, std::span<const uin
 // one of Hokuto's messages, and stays as it is: it can start with a name in lowercase.
 std::string AsSentence(std::string text);
 
+// The message of a failed `action`, with `reason` as a sentence: "Can't import Song.mid. The file is empty."
+std::string CantText(const std::string& action, std::string reason);
+
 } // namespace hokuto::format

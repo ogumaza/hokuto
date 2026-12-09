@@ -31,6 +31,7 @@
 #include "format/codes.h"
 #include "format/drivers.h"
 #include "format/file.h"
+#include "format/messages.h"
 #include "format/model.h"
 #include "format/text_parts.h"
 
@@ -236,7 +237,7 @@ void WriteChunks(TextOut& out, const File& file, const NativeArchive* native)
     {
         if (native->engine != Engine::kDs && native->engine != Engine::kDse)
         {
-            throw std::invalid_argument("a cartridge image belongs to a sound archive or a set of files of the DS");
+            throw std::invalid_argument(kCartridgeOnDs);
         }
 
         write_chunk(kCartridgeChunk, CartridgeChunk(*native->cartridge));
@@ -273,14 +274,11 @@ std::string WriteText(const File& file)
 {
     if (const std::optional<std::size_t> sequence = UnfiledChoices(file))
     {
-        throw std::invalid_argument(
-            "sequence " + std::to_string(*sequence) +
-            " holds the encoder's choices, and no sequence file of the native archive or its group files names it");
+        throw std::invalid_argument("sequence " + std::to_string(*sequence) + kUnnamedChoices);
     }
     if (const std::optional<std::size_t> sequence = ForeignChoices(file))
     {
-        throw std::invalid_argument("sequence " + std::to_string(*sequence) +
-                                    " holds another console's choices of the encoder than the native archive's");
+        throw std::invalid_argument("sequence " + std::to_string(*sequence) + kOtherConsoleChoices);
     }
 
     TextOut out;

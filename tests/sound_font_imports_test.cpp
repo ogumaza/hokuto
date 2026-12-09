@@ -178,8 +178,8 @@ void TestNames()
     XSFLIB_CHECK(hokuto::edit::SoundFontBankNames("BANK_A", one) == std::vector<std::string>{"BANK_A"});
     XSFLIB_CHECK(
         (hokuto::edit::SoundFontBankNames("BANK_A", two) == std::vector<std::string>{"BANK_A_0", "BANK_A_128"}));
-    XSFLIB_CHECK(hokuto::edit::SoundFontWaveArchiveName("BANK_A_0") == "WARC_A_0");
-    XSFLIB_CHECK(hokuto::edit::SoundFontWaveArchiveName("Piano") == "WARC_Piano");
+    SEQLIB_CHECK_EQ(hokuto::edit::SoundFontWaveArchiveName("BANK_A_0"), "WARC_A_0");
+    SEQLIB_CHECK_EQ(hokuto::edit::SoundFontWaveArchiveName("Piano"), "WARC_Piano");
 }
 
 // In a file of `engine`, a SoundFont becomes a bank and a wave archive for each MIDI bank. Its note plays at `rate`.
@@ -191,9 +191,9 @@ void TestLaterConsole(hokuto::format::Engine engine, sar::Flavor flavor, double 
     const auto archive = hokuto::song::LoadArchive(hokuto::format::ExportArchive(file), "x");
     XSFLIB_CHECK(archive->Banks().size() == 2);
     XSFLIB_CHECK(archive->WaveArchives().size() == 2);
-    XSFLIB_CHECK(archive->Banks()[0].name == "BANK_S_0");
-    XSFLIB_CHECK(archive->Banks()[1].name == "BANK_S_128");
-    XSFLIB_CHECK(archive->WaveArchives()[1].name == "WARC_S_128");
+    SEQLIB_CHECK_EQ(archive->Banks()[0].name, "BANK_S_0");
+    SEQLIB_CHECK_EQ(archive->Banks()[1].name, "BANK_S_128");
+    SEQLIB_CHECK_EQ(archive->WaveArchives()[1].name, "WARC_S_128");
 
     // Each MIDI bank's presets keep their programs. The new wave archive contains the saw's points.
     const sar::BankFile bank = sar::BankFile::Read(archive->FileData(archive->Banks()[0].file_id));
@@ -296,7 +296,7 @@ void TestWii()
     const auto archive =
         hokuto::song::LoadWiiArchive(hokuto::format::ExportArchive(file), "x", ntdlib::rvl::snd::kRsarOptions);
     XSFLIB_CHECK(archive->Banks().size() == 2);
-    XSFLIB_CHECK(archive->Banks()[1].name == "BANK_S_128");
+    SEQLIB_CHECK_EQ(archive->Banks()[1].name, "BANK_S_128");
 
     hokuto::song::NotePreview note(archive, 0, 3);
     CheckNote(note, 32000);

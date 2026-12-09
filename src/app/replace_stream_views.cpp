@@ -22,9 +22,11 @@
 #include "ntdlib/sar/stream_file.h"
 #include "ntdlib/sound_build.h"
 #include "xsflib/files.h"
+#include "xsflib/text.h"
 
 #include "app/export_warnings.h"
 #include "app/item_views.h"
+#include "app/messages.h"
 #include "app/replace_common.h"
 #include "app/replace_view.h"
 #include "edit/files.h"
@@ -49,7 +51,8 @@ using replace_common::LengthText;
 using replace_common::LoopText;
 using replace_common::NameRefusal;
 using replace_common::NameTaken;
-using replace_common::Placed;
+using replace_common::NewSoundNumberWarning;
+using replace_common::NewStreamText;
 using replace_common::RateChangeText;
 using replace_common::Refused;
 using replace_common::SamplesText;
@@ -57,10 +60,16 @@ using replace_common::TakenNames;
 using replace_common::WavWarnings;
 using replace_common::WiiVersionText;
 
+// The texts that more than one place of this file writes.
+constexpr char kStreamBesideArchive[] = "Export writes the new stream next to the archive, at ";
+constexpr char kNewStreamLoops[] =
+    "The new stream loops, but the current one doesn't. The sound plays until the game stops it.";
+constexpr char kStreamsFromDisc[] = ". Streams load from disc in blocks and don't count against the sound heap.";
+
 // A count of tracks in words: "1 track", "4 tracks".
 std::string TracksText(std::size_t count)
 {
-    return std::to_string(count) + (count == 1 ? " track" : " tracks");
+    return xsflib::Counted(count, "track", "tracks");
 }
 
 // The line that names `file_name`, a WAV file or a stream file (`wav`) for an archive of `flavor`, and gives what its
@@ -146,7 +155,7 @@ void SharedStreamWarnings(const Archive& archive, const Changes& changes, const 
     }
     if (const std::optional<std::filesystem::path> path = song::StreamPath(archive, changes.file))
     {
-        warnings.push_back("Export writes the new stream next to the archive, at " + xsflib::Utf8(*path) + path_end);
+        warnings.push_back(kStreamBesideArchive + xsflib::Utf8(*path) + path_end);
     }
 }
 
@@ -197,9 +206,9 @@ void WarnStreamTracks(const edit::StreamChanges& changes, const edit::IncomingSt
     }
     if (incoming.channels > changes.table_channels)
     {
-        warnings.push_back("The sound entry specifies " + std::to_string(changes.table_channels) +
-                           (changes.table_channels == 1 ? " channel" : " channels") + ", but the new stream has " +
-                           std::to_string(incoming.channels) +
+        warnings.push_back("The sound entry specifies " +
+                           xsflib::Counted(changes.table_channels, "channel", "channels") +
+                           ", but the new stream has " + std::to_string(incoming.channels) +
                            ". The game allocates buffers only for the channels in the entry. Extra channels may "
                            "fail in the game.");
     }
@@ -219,13 +228,11 @@ void PresentStreamWarnings(const edit::StreamChanges& changes, const edit::Incom
     {
         if (changes.loop && !incoming.loop)
         {
-            warnings.push_back(
-                "The current stream loops, but the new one doesn't. The sound stops at the end of the stream.");
+            warnings.push_back(kNewStreamEnds);
         }
         else if (!changes.loop && incoming.loop)
         {
-            warnings.push_back(
-                "The new stream loops, but the current one doesn't. The sound plays until the game stops it.");
+            warnings.push_back(kNewStreamLoops);
         }
         if (changes.channels != incoming.channels)
         {
@@ -242,8 +249,7 @@ void PresentStreamWarnings(const edit::StreamChanges& changes, const edit::Incom
 // The warning with the sizes of the current stream and the new one.
 std::string StreamSizeWarning(const edit::StreamChanges& changes, const edit::IncomingStream& incoming)
 {
-    const std::string size = "The new stream is " + std::string(EncodingText(incoming.encoding)) + " (" +
-                             SizeText(incoming.bytes.size()) + ").";
+    const std::string size = NewStreamText(incoming.encoding, incoming.bytes.size()) + ".";
     return ((changes.present ? std::string("The current stream is ") + EncodingText(changes.encoding) + " (" +
                                    SizeText(changes.size) + "). "
                              : std::string()) +
@@ -318,8 +324,7 @@ void AacLoopWarnings(const edit::AacChanges& changes, const edit::IncomingAac& i
     else if (!changes.loop && incoming.loop)
     {
         warnings.push_back(changes.present
-                               ? "The new stream loops, but the current one doesn't. The sound plays until the "
-                                 "game stops it."
+                               ? kNewStreamLoops
                                : "The new stream loops, and its loop is written to the sound entry. The sound "
                                  "plays until the game stops it.");
     }
@@ -441,7 +446,7 @@ ReplaceView MakeAacStreamReplaceView(const ReplaceSource& source, const edit::In
     const auto [present, added] = SizeTexts(changes.size, incoming.bytes.size());
     view.warnings.push_back((changes.present ? "The current stream is " + present + ". The new one is "
                                              : std::string("The new stream is ")) +
-                            added + ". Streams load from disc in blocks and don't count against the sound heap.");
+                            added + kStreamsFromDisc);
 
     return view;
 }
@@ -493,9 +498,7 @@ ReplaceView MakeStreamImportView(const ReplaceSource& source, const edit::Incomi
 
     // The new sound's number, and what it copies.
     const ntdlib::sar::SoundInfo& model = archive.Sounds()[source.sound];
-    view.warnings.push_back("The new sound is number " + std::to_string(archive.Sounds().size()) +
-                            Placed(archive.Sounds().size(), "sounds") +
-                            ". The game plays it only if the game code requests that number or name.");
+    view.warnings.push_back(NewSoundNumberWarning(archive.Sounds().size()));
     if (model.type != ntdlib::sar::SoundType::kStream)
     {
         view.warnings.push_back(model.name +
@@ -504,14 +507,11 @@ ReplaceView MakeStreamImportView(const ReplaceSource& source, const edit::Incomi
     }
 
     view.warnings.push_back(NewStreamTracksWarning(*made));
-    view.warnings.push_back("Export writes the new stream next to the archive, at " + made->path +
-                            ". The game looks for it there.");
+    view.warnings.push_back(kStreamBesideArchive + made->path + ". The game looks for it there.");
 
     // A WAV file's samples, or a stream file of the other console, and the size.
     StreamFormatWarnings(incoming, wav, flavor, view.warnings);
-    view.warnings.push_back("The new stream is " + std::string(EncodingText(incoming.encoding)) + " (" +
-                            SizeText(incoming.bytes.size()) +
-                            "). Streams load from disc in blocks and don't count against the sound heap.");
+    view.warnings.push_back(NewStreamText(incoming.encoding, incoming.bytes.size()) + kStreamsFromDisc);
 
     return view;
 }
@@ -600,10 +600,9 @@ void WiiStreamTrackWarnings(const ntdlib::rsar::SoundArchive& archive, const ntd
     const int kept = StrmPlayer::ChannelsKept(build, info, archive.Version(), stream);
     if (kept >= 0 && static_cast<std::size_t>(kept) < stream.channels.size())
     {
-        warnings.push_back("The sound entry specifies " + std::to_string(kept) +
-                           (kept == 1 ? " channel" : " channels") + ". The game uses only the first " +
-                           std::to_string(kept) + " of the " + std::to_string(stream.channels.size()) +
-                           " channels in the new stream.");
+        warnings.push_back("The sound entry specifies " + xsflib::Counted(kept, "channel", "channels") +
+                           ". The game uses only the first " + std::to_string(kept) + " of the " +
+                           std::to_string(stream.channels.size()) + " channels in the new stream.");
     }
 }
 
@@ -729,9 +728,7 @@ ReplaceView MakeWiiStreamImportView(const ReplaceSource& source, const edit::Inc
 
     // The new sound's number, and what it copies.
     const ntdlib::rsar::SoundInfo& model = archive.Sounds()[source.sound];
-    view.warnings.push_back("The new sound is number " + std::to_string(archive.Sounds().size()) +
-                            Placed(archive.Sounds().size(), "sounds") +
-                            ". The game plays it only if the game code requests that number or name.");
+    view.warnings.push_back(NewSoundNumberWarning(archive.Sounds().size()));
     if (model.type != ntdlib::rsar::SoundType::kStream)
     {
         view.warnings.push_back(model.name +
@@ -743,21 +740,19 @@ ReplaceView MakeWiiStreamImportView(const ReplaceSource& source, const edit::Inc
     // stream file.
     const ntdlib::rsar::StreamFile stream = ntdlib::rsar::StreamFile::Read(made->bytes);
     const std::size_t channels = stream.channels.size();
-    view.warnings.push_back("The sound entry of the new sound lists all " + std::to_string(channels) +
-                            (channels == 1 ? " channel and " : " channels and ") + TracksText(stream.tracks.size()) +
-                            " of the stream." +
+    view.warnings.push_back("The sound entry of the new sound lists all " +
+                            xsflib::Counted(channels, "channel and ", "channels and ") +
+                            TracksText(stream.tracks.size()) + " of the stream." +
                             (made->file_tracks ? std::string(" The tracks come from the stream file.")
                                                : std::string(" The new stream gets one track per channel pair.")));
     WiiStreamTrackWarnings(archive, *made->wii_sound, format::BuildOfWiiArchive(*source.file->native), stream,
                            view.warnings);
-    view.warnings.push_back("Export writes the new stream next to the archive, at " + made->path +
+    view.warnings.push_back(kStreamBesideArchive + made->path +
                             ". The game looks for it there. The stream isn't in any group.");
 
     // A WAV file's samples, or a stream file of a later console, and the size.
     WiiStreamFormatWarnings(incoming, wav, view.warnings);
-    view.warnings.push_back("The new stream is " + std::string(EncodingText(incoming.encoding)) + " (" +
-                            SizeText(incoming.bytes.size()) +
-                            "). Streams load from disc in blocks and don't count against the sound heap.");
+    view.warnings.push_back(NewStreamText(incoming.encoding, incoming.bytes.size()) + kStreamsFromDisc);
 
     return Refused(source, std::move(view));
 }

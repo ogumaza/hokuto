@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "agblib/agb/layout.h"
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
 #include "xsflib/console.h"

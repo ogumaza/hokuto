@@ -12,6 +12,7 @@
 
 #include "app/item_views.h"
 #include "format/file.h"
+#include "song/messages.h"
 #include "song/streams.h"
 
 namespace hokuto::app
@@ -35,7 +36,7 @@ const std::vector<uint8_t>& StreamBytes(const format::File& file, const Archive&
 
     if (sound >= archive.Sounds().size())
     {
-        throw std::runtime_error("The archive has no sound " + std::to_string(sound) + ".");
+        throw std::runtime_error(song::NoArchiveSound(sound));
     }
 
     throw std::runtime_error(MissingStreamText(archive.Sounds()[sound].name, song::StreamFileName(archive, sound)));

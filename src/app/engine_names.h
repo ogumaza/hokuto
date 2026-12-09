@@ -18,6 +18,9 @@ const char* ConsoleName(format::Engine engine);
 // The sound library or driver of `engine`, such as "nn::atk", "NITRO-Composer" or "Konami's driver".
 const char* DriverName(format::Engine engine);
 
+// The library and the hardware whose rules `engine` follows, such as "nn::atk on the audio renderer".
+std::string LibraryName(format::Engine engine);
+
 // Whether `engine` is the first engine of its console in format::kEngineFacts, such as NITRO-Composer on the DS and
 // MusicPlayer2000 on the GBA. The text names the console alone for such an engine, and adds the driver for the others.
 bool IsConsoleEngine(format::Engine engine);

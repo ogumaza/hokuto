@@ -18,8 +18,8 @@
 #include "ntdlib/krawall/commands.h"
 #include "ntdlib/krawall/effects.h"
 #include "ntdlib/krawall/module.h"
-#include "ntdlib/mapped_bytes.h"
 #include "ntdlib/sar/layout.h"
+#include "xsflib/mapped_bytes.h"
 
 #include "edit/bytecode.h"
 #include "edit/krawall_parts.h"
@@ -366,7 +366,7 @@ std::optional<ModuleHeader> HeaderOf(const format::File& file, uint32_t sequence
             piece = field.at.piece;
             header = field.at.offset - krawall::kModulePatterns;
             module.emplace();
-            if (!krawall::ReadModuleHeader(ntdlib::MappedBytes(*run, 0), header, *module))
+            if (!krawall::ReadModuleHeader(xsflib::MappedBytes(*run, 0), header, *module))
             {
                 return std::nullopt;
             }

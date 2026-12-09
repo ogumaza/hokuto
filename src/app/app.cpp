@@ -68,8 +68,9 @@ constexpr bool kGpuDebug = false;
 constexpr bool kGpuDebug = true;
 #endif
 
-// The version of the default layout. A layout saved from an older one lacks zones, and the program rebuilds it.
-constexpr int kLayoutVersion = 4;
+// The version of the default layout. A layout saved from an older one lacks zones or names them by other IDs, and the
+// program rebuilds it. Version 5 gave the zones their IDs (views.h).
+constexpr int kLayoutVersion = 5;
 
 // Shows `message` in a box of the system with the icon of `flags` and one button, OK. Return and Escape choose OK. It
 // is the box of SDL_ShowSimpleMessageBox, shown through ShowSystemBox. `window` is the window that the box belongs to,

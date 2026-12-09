@@ -45,6 +45,7 @@
 #include "format/text.h"
 #include "song/archive.h"
 #include "song/driver.h"
+#include "song/messages.h"
 #include "song/streams.h"
 
 namespace hokuto::app
@@ -208,7 +209,7 @@ OpenWork App::Opened(const std::string& path, bool import)
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't read " + xsflib::Utf8(file.filename()) + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("read " + xsflib::Utf8(file.filename()), error.what())};
     }
 
     // A Hokuto file opens. A sound archive goes in as a new file. The message names the kind of any other file.
@@ -331,11 +332,11 @@ OpenWork App::OpenedFile(const std::string& name, std::span<const uint8_t> bytes
     }
     catch (const xsflib::FormatError& error)
     {
-        return {.error = "Can't open " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("open " + name, error.what())};
     }
     catch (const std::invalid_argument& error)
     {
-        return {.error = "Can't play " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("play " + name, error.what())};
     }
     catch (const std::runtime_error& error)
     {
@@ -343,7 +344,7 @@ OpenWork App::OpenedFile(const std::string& name, std::span<const uint8_t> bytes
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't open " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("open " + name, error.what())};
     }
 
     return work;
@@ -374,7 +375,7 @@ OpenWork App::ImportedArchive(const std::filesystem::path& file, std::vector<uin
     }
     catch (const xsflib::FormatError& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
     catch (const std::runtime_error& error)
     {
@@ -382,7 +383,7 @@ OpenWork App::ImportedArchive(const std::filesystem::path& file, std::vector<uin
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
 
     return work;
@@ -422,11 +423,11 @@ OpenWork App::ImportedWiiArchive(const std::filesystem::path& file, std::vector<
     }
     catch (const xsflib::FormatError& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
 
     return work;
@@ -472,7 +473,7 @@ OpenWork App::ImportedGbaRom(const std::filesystem::path& file, std::vector<uint
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
 
     return work;
@@ -509,7 +510,7 @@ OpenWork App::ImportedDs(const std::filesystem::path& file, std::vector<uint8_t>
     }
     catch (const std::exception& error)
     {
-        return {.error = "Can't import " + name + ". " + format::AsSentence(error.what())};
+        return {.error = format::CantText("import " + name, error.what())};
     }
 
     return work;
@@ -598,9 +599,10 @@ void App::DrawOpening()
         ImGui::AlignTextToFramePadding();
         MutedText("Opening the file…");
         ImGui::SameLine();
-        const float button = ImGui::CalcTextSize("Cancel").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        constexpr const char* kCancel = "Cancel";
+        const float button = ButtonsWidth({kCancel});
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(ImGui::GetContentRegionAvail().x - button, 0.0f));
-        cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        cancel = ImGui::Button(kCancel) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         if (cancel)
         {
             ImGui::CloseCurrentPopup();
@@ -757,7 +759,7 @@ void App::NewDocument(format::Engine engine)
     }
     catch (const std::exception& error)
     {
-        ShowMessage(std::string("Can't create a new file. ") + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("create a new file", error.what()));
         return;
     }
 
@@ -1107,7 +1109,7 @@ void App::SaveTo(const std::string& path)
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't save " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("save " + name, error.what()));
         return;
     }
 
@@ -1126,7 +1128,7 @@ void App::SaveTo(const std::string& path)
     }
     if (saved != SaveResult::kSaved)
     {
-        ShowMessage("Can't save " + name + ". The disk may be full, or the file or folder may be read-only.");
+        ShowMessage("Can't save " + name + song::kDiskFullOrReadOnly);
         return;
     }
 

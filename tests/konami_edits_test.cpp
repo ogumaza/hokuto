@@ -2,7 +2,10 @@
 
 // Tests the note and track edits of Konami's driver (src/edit/konami_notes.cpp and konami_tracks.cpp).
 
+#include <functional>
+
 #include "agblib/konami/sequencer.h"
+#include "agblib/testing/konami_cart.h"
 
 #include "konami_fixtures.h"
 
@@ -413,26 +416,21 @@ void TestNoteStartedAgain()
     XSFLIB_CHECK(StartsOf(with_second, 0) == (std::vector<uint32_t>{0, 6, 13, 17}));
     XSFLIB_CHECK(lengths(with_second) == (std::vector<uint32_t>{6, 4, 4, 5}));
 
-    // A new note at tick 16 is refused, with the key of note 26 too. The volume at tick 17 would start the new note
-    // again. The note at tick 17 would then name the new note's command and show its velocity.
-    const edit::NewNote added = edit::NewKonamiNote(file, 0, square, stretch, 16, 62, 100, 3);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, std::span(&added, 1)); }) ==
-                 "Can't add a note there. It would change another note on the track.");
+    // Each note that a volume starts again names its volume command, shows its volume and takes the key of the note
+    // command before it. Volume 2 at tick 6 shows velocity 17, where note 24 plays at volume 3.
+    const song::Note& again = square.notes[1];
+    XSFLIB_CHECK(again.command == 4 && again.velocity == 17 && again.key == first.key);
+    XSFLIB_CHECK(square.notes[3].command == 13 && square.notes[3].velocity == 25 && square.notes[3].key == second.key);
 
-    // The song with such a note written into its bytes: DC 1A at tick 16, a note of key 26 at volume 12. In the read,
-    // the note at tick 17 names the new note's command and shows its velocity. Before, it named the command of note 26.
-    std::vector<uint8_t> written = song;
-    written.insert(written.begin() + 12, {0x00, 0xDC, 0x1A});
-    std::ranges::copy(written, cart.begin() + kSong0);
-    PutEntry(cart, 0, kSong0, 21, 0, 0);
-    const Sequence with_written = ReadOf(format::ImportKonamiRom(cart), 0);
-    SEQLIB_REQUIRE(StartsOf(with_written, 0) == (std::vector<uint32_t>{0, 6, 12, 16, 17}));
-    const song::Track& written_square = *TrackOf(with_written, 0);
-    XSFLIB_CHECK(square.notes[3].command == square.notes[2].command);
-    XSFLIB_CHECK(square.notes[3].velocity == 25);
-    XSFLIB_CHECK(written_square.notes[4].command == written_square.notes[3].command);
-    XSFLIB_CHECK(written_square.notes[4].command != written_square.notes[2].command);
-    XSFLIB_CHECK(written_square.notes[4].velocity == 102);
+    // A new note of the key of note 26 at tick 16 goes in. The note at tick 17 still names its volume command, at its
+    // volume and its key.
+    const edit::NewNote added = edit::NewKonamiNote(file, 0, square, stretch, 16, second.key, 100, 1);
+    const File with_new = edit::EditNotes(file, 0, {}, std::span(&added, 1)).file;
+    const Sequence read_new = ReadOf(with_new, 0);
+    SEQLIB_REQUIRE(StartsOf(read_new, 0) == (std::vector<uint32_t>{0, 6, 12, 16, 17}));
+    const song::Note& kept = TrackOf(read_new, 0)->notes[4];
+    XSFLIB_CHECK(kept.velocity == 25 && kept.key == second.key);
+    XSFLIB_CHECK(edit::CommandAt(with_new, 0, kept.command).kind == ntdlib::commands::Kind::kVolume);
 }
 
 // A frame in which the driver starts or stops a channel: the frame, the volume and the note. A rest stops the channel,
@@ -440,7 +438,7 @@ void TestNoteStartedAgain()
 using ChannelStart = std::array<int, 3>;
 constexpr int kRest = -1;
 
-// The frames in which ntdlib's model of the driver starts or stops the channel of track 0 of song 0 of `file`, among
+// The frames in which agblib's model of the driver starts or stops the channel of track 0 of song 0 of `file`, among
 // its first `frames` frames.
 std::vector<ChannelStart> ChannelStartsOf(const File& file, int frames)
 {
@@ -452,17 +450,25 @@ std::vector<ChannelStart> ChannelStartsOf(const File& file, int frames)
         return starts;
     }
 
-    const std::unique_ptr<konami::Sequencer> sequencer = konami::Sequencer::Create(rom->rom, rom->info, 0);
-    for (int frame = 0; frame < frames; frame++)
+    int frame = 0;
+    for (const konami::TrackOutput& output : TrackOutputsOf(*rom, 0, frames))
     {
-        const konami::TrackOutput output = sequencer->Step()[0];
         if (output.trig)
         {
             starts.push_back({frame, (output.flags & konami::kOutStop) != 0 ? kRest : output.vol, output.pitch / 32});
         }
+        ++frame;
     }
 
     return starts;
+}
+
+// Track 0 of `song`, where it plays three notes and the second is the note that the volume command at offset 4 starts
+// again. Nothing otherwise.
+const song::Track* SquareWithRestart(const Sequence& song)
+{
+    const song::Track* square = TrackOf(song, 0);
+    return square != nullptr && square->notes.size() == 3 && square->notes[1].command == 4 ? square : nullptr;
 }
 
 // The later revision's song 0 with `song` as its bytes. Every track but track 0 runs the bytes at `others`.
@@ -521,7 +527,7 @@ std::string RefusalOf(const File& file, const edit::NoteEdit& edit)
 }
 
 // A PSG note command at volume 0 starts no note. A volume command after it starts the note, at the note command's key
-// and the volume command's volume (ntdlib src/konami/sequencer_wct2004.cpp, Op::kPsgNote and Op::kVolume). The
+// and the volume command's volume (agblib src/konami/sequencer_wct2004.cpp, Op::kPsgNote and Op::kVolume). The
 // arrangement's note names the volume command, and the edits change the two commands. The later revision's song 0 with
 // track 0 playing a square wave:
 //
@@ -598,11 +604,11 @@ void TestNoteStartedByVolume()
     XSFLIB_CHECK(StartsOf(ReadOf(moved, 0), 0) == (std::vector<uint32_t>{0, 7, 12}));
     XSFLIB_CHECK(LengthsOf(ReadOf(moved, 0)) == (std::vector<uint32_t>{5, 4, 4}));
 
-    // The note command stops at the start of its section. It can't reach the tick of note 24: that note would end at
-    // once. The volume command can't reach the tick of note 28: note 28 would end the moved note at once.
+    // The note command stops a tick after note 24. At the tick of note 24, that note would end at once. The volume
+    // command can't reach the tick of note 28: note 28 would end the moved note at once.
     const std::optional<edit::ShiftRange> range = edit::ShiftRangeOf(file, 0, note.command, stretch);
     SEQLIB_REQUIRE(range);
-    XSFLIB_CHECK(range->earlier == 4);
+    XSFLIB_CHECK(range->earlier == 3 && range->later == 5);
     const std::string past =
         "Can't move this note past another note or a rest on the track. Move or remove that one "
         "first.";
@@ -649,7 +655,8 @@ void TestNoteStartedByVolume()
 
 // The two commands can run in one tick. The note then starts at the note command's tick, and a move keeps both
 // commands in one tick. No note command follows the two here. A volume command of another part of the track could
-// start a note at the note command's key, and a new key is refused:
+// start a note at the note command's key. A new key changes the note command, and an emitted key would keep such a
+// note (KeepKonamiVolumeStarts):
 //
 //     +0: 00          wait 0
 //     +1: D3 18       note 24 at volume 3, at tick 0
@@ -686,12 +693,12 @@ void TestNoteStartedByVolumeInOneTick()
     XSFLIB_CHECK(StartsOf(ReadOf(moved, 0), 0) == (std::vector<uint32_t>{0, 6}));
     XSFLIB_CHECK(LengthsOf(ReadOf(moved, 0)) == (std::vector<uint32_t>{6, 4}));
 
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .transpose = 2}) ==
-                 "Another section of the track can take its key from this note's command. Can't transpose it.");
+    const edit::NoteEdit higher{.command = note.command, .stretch = stretch, .transpose = 2};
+    XSFLIB_CHECK(ChannelStartsOf(edit::EditNotes(file, 0, std::span(&higher, 1)).file, 16) ==
+                 (Starts{{0, 3, 24}, {4, 2, 28}, {8, kRest, 28}}));
     XSFLIB_CHECK(edit::LimitsOf(file, 0, std::vector<edit::NotePlace>{{.command = note.command, .stretch = stretch}})
                      .front()
-                     .fixed_key ==
-                 "Another section of the track can take its key from this note's command. Can't transpose it.");
+                     .fixed_key.empty());
 }
 
 // A rest between the two commands stays when the note moves. The volume command can't move to before the rest: the
@@ -734,12 +741,184 @@ void TestNoteStartedByVolumeAfterRest()
     XSFLIB_CHECK(StartsOf(ReadOf(moved, 0), 0) == (std::vector<uint32_t>{0, 7}));
     XSFLIB_CHECK(LengthsOf(ReadOf(moved, 0)) == (std::vector<uint32_t>{3, 4}));
 
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .shift = -4}) ==
-                 "Can't move this note past another note or a rest on the track. Move or remove that one first.");
+    SEQLIB_CHECK_EQ(RefusalOf(file, {.command = note.command, .stretch = stretch, .shift = -4}),
+                    "Can't move this note past another note or a rest on the track. Move or remove that one first.");
 }
 
-// Two volume commands after one note command at volume 0 start two notes at its key. A new velocity, a removal and a
-// new length change one note. A move or a new key would change the other note too, and is refused.
+// A new length of a note that a volume command starts moves its rest. Up to the next volume command, the rest goes in
+// before that command in its tick, and the volume command still starts its note.
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 24 starts again
+//     +5: 02          wait 2
+//     +6: E0          rest, at tick 4
+//     +7: 02          wait 2
+//     +8: C3          volume 3, at tick 6: note 24 starts again
+//     +9: 04          wait 4
+//    +10: E0          rest, at tick 10
+//    +11: 00          wait 0
+//    +12: FF          stop the song, at tick 10
+//
+// Every other track shares the bytes at +13: 00 FD.
+void TestRestBeforeVolumeStart()
+{
+    const std::vector<uint8_t> song = {0x00, 0xD3, 0x18, 0x02, 0xC2, 0x02, 0xE0, 0x02,
+                                       0xC3, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD};
+    const File file = FileWithSong(song, 13);
+    using Starts = std::vector<ChannelStart>;
+    XSFLIB_CHECK(ChannelStartsOf(file, 12) ==
+                 (Starts{{0, 3, 24}, {2, 2, 24}, {4, kRest, 24}, {6, 3, 24}, {10, kRest, 24}}));
+
+    const Sequence song0 = ReadOf(file, 0);
+    SEQLIB_REQUIRE(StartsOf(song0, 0) == (std::vector<uint32_t>{0, 2, 6}));
+    const song::Track& square = *TrackOf(song0, 0);
+    const song::Note& note = square.notes[1];
+    XSFLIB_CHECK(note.command == 4);
+    const edit::NoteEdit longer{.command = note.command, .stretch = square.stretches.at(note.stretch), .length = 4u};
+    const File edited = edit::EditNotes(file, 0, std::span(&longer, 1)).file;
+    XSFLIB_CHECK(ChannelStartsOf(edited, 12) == (Starts{{0, 3, 24}, {2, 2, 24}, {6, 3, 24}, {10, kRest, 24}}));
+    XSFLIB_CHECK(StartsOf(ReadOf(edited, 0), 0) == (std::vector<uint32_t>{0, 2, 6}));
+}
+
+// A volume command that runs before a note command in one frame starts no note that plays: the note command starts
+// its note there (agblib src/konami/sequencer.cpp, Op::kVolume and Op::kPsgNote). A note that a volume command starts
+// therefore can't move to the tick of a note command, and a note command can't move to its tick. Their limits stop
+// before, and such an edit is refused:
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 24 starts again
+//     +5: 01          wait 1
+//     +6: D4 1A       note 26 at volume 4, at tick 3
+//     +8: 04          wait 4
+//     +9: E0          rest, at tick 7
+//    +10: 00          wait 0
+//    +11: FF          stop the song, at tick 7
+//
+// Every other track shares the bytes at +12: 00 FD.
+void TestVolumeStartBeforeNoteInFrame()
+{
+    using Starts = std::vector<ChannelStart>;
+
+    // The model: with the volume command in the frame of note 26, before it, only note 26 starts.
+    const File together =
+        FileWithSong({0x00, 0xD3, 0x18, 0x03, 0xC2, 0x00, 0xD4, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12);
+    XSFLIB_CHECK(ChannelStartsOf(together, 12) == (Starts{{0, 3, 24}, {3, 4, 26}, {7, kRest, 26}}));
+
+    const File file =
+        FileWithSong({0x00, 0xD3, 0x18, 0x02, 0xC2, 0x01, 0xD4, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12);
+    XSFLIB_CHECK(ChannelStartsOf(file, 12) == (Starts{{0, 3, 24}, {2, 2, 24}, {3, 4, 26}, {7, kRest, 26}}));
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track* square = SquareWithRestart(song0);
+    SEQLIB_REQUIRE(square != nullptr);
+    const song::Note& restart = square->notes[1];
+    const song::Stretch& stretch = square->stretches.at(restart.stretch);
+    const edit::NoteLimits limits =
+        edit::LimitsOf(file, 0, std::vector<edit::NotePlace>{{.command = restart.command, .stretch = stretch}}).front();
+    SEQLIB_REQUIRE(limits.shift.has_value());
+    XSFLIB_CHECK(limits.shift->later == 0);
+    XSFLIB_CHECK(RefusalOf(file, {.command = restart.command, .stretch = stretch, .shift = 1})
+                     .find("It would change another note") != std::string::npos);
+
+    // Note 26 can't move to the tick of the volume command either: it would run after it there.
+    const song::Note& next = square->notes[2];
+    XSFLIB_CHECK(next.command == 6);
+    const edit::NoteLimits next_limits =
+        edit::LimitsOf(file, 0,
+                       std::vector<edit::NotePlace>{{.command = next.command, .stretch = stretch, .note = true}})
+            .front();
+    SEQLIB_REQUIRE(next_limits.shift.has_value());
+    XSFLIB_CHECK(next_limits.shift->earlier == 0);
+    XSFLIB_CHECK(RefusalOf(file, {.command = next.command, .stretch = stretch, .shift = -1}) ==
+                 "Can't move this note there. It would change another note on the track.");
+}
+
+// A note command at the start of the commands of a call runs in the frame of the call. A volume command before the call
+// in that frame starts no note that plays: the call's note command starts its note there. A move of the note that the
+// volume command starts to the call's tick is refused:
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 24 starts again
+//     +5: 01          wait 1
+//     +6: 9F 10 00 01 call of 1 command from +16, at tick 3: note 26 at volume 4 at once
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 7
+//    +12: 00          wait 0
+//    +13: FF          stop the song, at tick 7
+//    +14: 00 FD       every other track
+//    +16: 00          wait 0
+//    +17: D4 1A       note 26 at volume 4
+void TestVolumeStartBeforeCalledNote()
+{
+    using Starts = std::vector<ChannelStart>;
+
+    // The model: with the volume command in the frame of the call, before it, only note 26 starts.
+    const File together = FileWithSong({0x00, 0xD3, 0x18, 0x03, 0xC2, 0x00, 0x9F, 0x10, 0x00, 0x01, 0x04, 0xE0, 0x00,
+                                        0xFF, 0x00, 0xFD, 0x00, 0xD4, 0x1A},
+                                       14);
+    XSFLIB_CHECK(ChannelStartsOf(together, 12) == (Starts{{0, 3, 24}, {3, 4, 26}, {7, kRest, 26}}));
+
+    const File file = FileWithSong({0x00, 0xD3, 0x18, 0x02, 0xC2, 0x01, 0x9F, 0x10, 0x00, 0x01, 0x04, 0xE0, 0x00, 0xFF,
+                                    0x00, 0xFD, 0x00, 0xD4, 0x1A},
+                                   14);
+    XSFLIB_CHECK(ChannelStartsOf(file, 12) == (Starts{{0, 3, 24}, {2, 2, 24}, {3, 4, 26}, {7, kRest, 26}}));
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track* square = SquareWithRestart(song0);
+    SEQLIB_REQUIRE(square != nullptr);
+    const song::Note& restart = square->notes[1];
+
+    const std::string refusal =
+        RefusalOf(file, {.command = restart.command, .stretch = square->stretches.at(restart.stretch), .shift = 1});
+
+    XSFLIB_CHECK(refusal == edit::kKonamiVolumeStartsNote);
+}
+
+// On a track of samples, a volume command starts no note (KonamiStartsNoteAgain). A note moves to its tick. The first
+// revision's song 0 with track 4 playing, before the loop's start:
+//
+//     +0: 00          wait 0
+//     +1: A8 40 00    note of sample 0 at volume 64, at tick 0
+//     +4: 02          wait 2
+//     +5: C5          volume 5, at tick 2
+//     +6: 01          wait 1
+//     +7: E0          rest, at tick 3
+//     +8: 02          wait 2
+//     +9: F3 00 00    the loop's start, at tick 5
+//    +12: 18          wait 24
+//    +13: FF 01       loop the song, at tick 29
+//    +15: 00          not reached
+void TestNoteOntoVolumeOfSamples()
+{
+    std::vector<uint8_t> cart = FirstCart();
+    const std::vector<uint8_t> voice = {0x00, 0xA8, 0x40, 0x00, 0x02, 0xC5, 0x01, 0xE0,
+                                        0x02, 0xF3, 0x00, 0x00, 0x18, 0xFF, 0x01, 0x00};
+    std::ranges::copy(voice, cart.begin() + kSong0 + kFirstVoice);
+    const File file = format::ImportKonamiRom(cart);
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track& voice_track = *TrackOf(song0, 4);
+    SEQLIB_REQUIRE(voice_track.notes.size() == 1);
+    const song::Note& note = voice_track.notes[0];
+    const song::Stretch& stretch = voice_track.stretches.at(note.stretch);
+    const edit::NoteLimits limits =
+        edit::LimitsOf(file, 0,
+                       std::vector<edit::NotePlace>{{.command = note.command, .stretch = stretch, .note = true}})
+            .front();
+    SEQLIB_REQUIRE(limits.shift.has_value());
+    XSFLIB_CHECK(limits.shift->later >= 2);
+    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .shift = 2}).empty());
+    const edit::NoteEdit moved{.command = note.command, .stretch = stretch, .shift = 2};
+    XSFLIB_CHECK(StartsOf(ReadOf(edit::EditNotes(file, 0, std::span(&moved, 1)).file, 0), 4) ==
+                 (std::vector<uint32_t>{2}));
+}
+
+// Two volume commands after one note command at volume 0 start two notes at its key. A new velocity, a removal, a new
+// length and a move inside its gap change one note. So does a new key: a key emitted before the volume command sets
+// it, and another one keeps the key of the other note (KeepKonamiVolumeStarts).
 //
 //     +0: 00          wait 0
 //     +1: D0 1A       note 26 at volume 0, at tick 0
@@ -791,15 +970,33 @@ void TestNotesOfOneSilentCommand()
         XSFLIB_CHECK(format::ExportArchive(edit::EditNotes(file, 0, std::span(&louder, 1)).file) == expected);
     }
 
-    // A move of either note, in either direction, and a new key are refused.
-    const std::string move = "This note takes its key from the same command as another note. Can't move it.";
-    for (const song::Note* note : {&first, &second})
+    // A move of either note, in either direction, moves its volume command alone. The note command stays, and so does
+    // the other note. A new key of either note leaves the other at note 26.
+    const auto moved = [&](const song::Note& note, int32_t shift)
     {
-        XSFLIB_CHECK(RefusalOf(file, {.command = note->command, .stretch = stretch, .shift = 1}) == move);
-        XSFLIB_CHECK(RefusalOf(file, {.command = note->command, .stretch = stretch, .shift = -1}) == move);
-        XSFLIB_CHECK(RefusalOf(file, {.command = note->command, .stretch = stretch, .transpose = 1}) ==
-                     "This note takes its key from the same command as another note. Can't transpose it.");
-    }
+        const edit::NoteEdit edit{.command = note.command, .stretch = stretch, .shift = shift};
+        return ChannelStartsOf(edit::EditNotes(file, 0, std::span(&edit, 1)).file, 17);
+    };
+    XSFLIB_CHECK(moved(first, 1) == with_last({{0, 0, 26}, {3, 2, 26}, {6, 3, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(moved(first, -1) == with_last({{0, 0, 26}, {1, 2, 26}, {6, 3, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(moved(second, 1) == with_last({{0, 0, 26}, {2, 2, 26}, {7, 3, 26}, {11, kRest, 26}}));
+    XSFLIB_CHECK(moved(second, -1) == with_last({{0, 0, 26}, {2, 2, 26}, {5, 3, 26}, {9, kRest, 26}}));
+    const auto transposed = [&](const song::Note& note)
+    {
+        const edit::NoteEdit edit{.command = note.command, .stretch = stretch, .transpose = 1};
+        return ChannelStartsOf(edit::EditNotes(file, 0, std::span(&edit, 1)).file, 17);
+    };
+    XSFLIB_CHECK(transposed(first) == with_last({{0, 0, 26}, {2, 2, 27}, {6, 3, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(transposed(second) == with_last({{0, 0, 26}, {2, 2, 26}, {6, 3, 27}, {10, kRest, 27}}));
+
+    // The first note moves between the note command and the second volume command, and the second between the first
+    // volume command and note 28.
+    const std::vector<edit::NoteLimits> limits =
+        edit::LimitsOf(file, 0,
+                       std::vector<edit::NotePlace>{{.command = first.command, .stretch = stretch, .note = true},
+                                                    {.command = second.command, .stretch = stretch, .note = true}});
+    XSFLIB_CHECK(limits[0].shift == (edit::ShiftRange{1, 3}));
+    XSFLIB_CHECK(limits[1].shift == (edit::ShiftRange{3, 5}));
 
     // A removal of the first note leaves the second at its key and its tick.
     const edit::NoteEdit first_gone{.command = first.command, .stretch = stretch, .remove = true};
@@ -820,10 +1017,514 @@ void TestNotesOfOneSilentCommand()
                  with_last({{0, 0, 26}, {2, 2, 26}, {4, kRest, 26}, {6, 3, 26}, {10, kRest, 26}}));
     XSFLIB_CHECK(LengthsOf(ReadOf(shortened, 0)) == (std::vector<uint32_t>{2, 4, 4}));
     XSFLIB_CHECK(!RefusalOf(file, {.command = first.command, .stretch = stretch, .length = 5u}).empty());
+
+    // An edit that moves or transposes both notes as one, as a part's new start or transposition does, changes the note
+    // command with them. No key is written. A rest takes the place that the note command leaves.
+    const auto both = [&](int32_t shift, int transpose)
+    {
+        const std::vector<edit::NoteEdit> edits = {
+            {.command = first.command, .stretch = stretch, .shift = shift, .transpose = transpose},
+            {.command = second.command, .stretch = stretch, .shift = shift, .transpose = transpose}};
+        return edit::EditNotes(file, 0, edits).file;
+    };
+    const auto note_commands = [](const File& edited)
+    {
+        return std::ranges::count(edited.sequences.at(0)->items, ntdlib::commands::Kind::kNote,
+                                  &ntdlib::commands::Command::kind);
+    };
+    const File later = both(1, 0);
+    XSFLIB_CHECK(ChannelStartsOf(later, 17) ==
+                 with_last({{0, kRest, 0}, {1, 0, 26}, {3, 2, 26}, {7, 3, 26}, {11, kRest, 26}}));
+    XSFLIB_CHECK(note_commands(later) == note_commands(file));
+    const File higher = both(0, 1);
+    XSFLIB_CHECK(ChannelStartsOf(higher, 17) == with_last({{0, 0, 27}, {2, 2, 27}, {6, 3, 27}, {10, kRest, 27}}));
+    XSFLIB_CHECK(note_commands(higher) == note_commands(file));
 }
 
-// The loop's start comes between the note command at volume 0 and the volume command. Another pass can reach the
-// volume command after another note command, and the note takes no edit:
+// The notes of track 0 of song 0 of `file` after `edits`: the start and the length of each.
+std::vector<std::pair<uint32_t, uint32_t>> NotesAfter(const File& file, std::span<const edit::NoteEdit> edits)
+{
+    const Sequence song0 = ReadOf(edit::EditNotes(file, 0, edits).file, 0);
+    std::vector<std::pair<uint32_t, uint32_t>> notes;
+    for (const song::Note& note : TrackOf(song0, 0)->notes)
+    {
+        notes.emplace_back(note.start, note.length);
+    }
+
+    return notes;
+}
+
+// The edit of note `index` of track 0 of song 0 of `file` by `shift` ticks, or to `length` ticks.
+edit::NoteEdit EditOfNote(const File& file, std::size_t index, int32_t shift, std::optional<uint32_t> length = {})
+{
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track& square = *TrackOf(song0, 0);
+    const song::Note& note = square.notes.at(index);
+    return {.command = note.command, .stretch = square.stretches.at(note.stretch), .shift = shift, .length = length};
+}
+
+// The limits of note `index` of track 0 of song 0 of `file`.
+edit::NoteLimits LimitsOfNote(const File& file, std::size_t index)
+{
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track& square = *TrackOf(song0, 0);
+    std::vector<edit::NotePlace> places;
+    for (const song::Note& note : square.notes)
+    {
+        places.push_back({.command = note.command, .stretch = square.stretches.at(note.stretch), .note = true});
+    }
+
+    return edit::LimitsOf(file, 0, places).at(index);
+}
+
+// A volume command of volume 0 ends a PSG note and starts no note that sounds. It moves with the note that it ends,
+// as a rest does, and so does the rest after it. The note keeps its length. After a new length, the two move to the
+// note's new end:
+//
+//     +0: 02          wait 2
+//     +1: D3 18       note 24 at volume 3, at tick 2
+//     +3: 05          wait 5
+//     +4: C0          volume 0, at tick 7: note 24 ends
+//     +5: 05          wait 5
+//     +6: E0          rest, at tick 12
+//     +7: 05          wait 5
+//     +8: D3 1A       note 26 at volume 3, at tick 17
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 21
+//    +12: 00          wait 0
+//    +13: FF          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD.
+void TestVolumeZeroMovesWithNote()
+{
+    const File file = FileWithSong(
+        {0x02, 0xD3, 0x18, 0x05, 0xC0, 0x05, 0xE0, 0x05, 0xD3, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 14);
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 5}, {17, 4}}));
+    const auto edited = [&file](int32_t shift, std::optional<uint32_t> length = {})
+    {
+        const edit::NoteEdit edit = EditOfNote(file, 0, shift, length);
+        return NotesAfter(file, std::span(&edit, 1));
+    };
+    XSFLIB_CHECK(edited(1) == (Notes{{3, 5}, {17, 4}}));
+    XSFLIB_CHECK(edited(-2) == (Notes{{0, 5}, {17, 4}}));
+    XSFLIB_CHECK(edited(0, 7) == (Notes{{2, 7}, {17, 4}}));
+    XSFLIB_CHECK(edited(0, 3) == (Notes{{2, 3}, {17, 4}}));
+
+    // Past note 26's start, the volume command and the rest would cut note 26. Both are removed, and note 26 cuts note 24.
+    XSFLIB_CHECK(edited(12) == (Notes{{14, 3}, {17, 4}}));
+
+    // Every move that the limits allow goes in.
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.shift);
+    for (int32_t shift = -static_cast<int32_t>(limits.shift->earlier);
+         shift <= static_cast<int32_t>(limits.shift->later); ++shift)
+    {
+        XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, shift)).empty());
+    }
+}
+
+// A PSG note command at volume 0 that sets the key of no note that sounds ends the note before it, and moves with it.
+// It can't pass the next note: there it would set a key.
+//
+//     +0: 02          wait 2
+//     +1: D3 18       note 24 at volume 3, at tick 2
+//     +3: 05          wait 5
+//     +4: D0 1C       note 28 at volume 0, at tick 7: note 24 ends
+//     +6: 05          wait 5
+//     +7: D3 1A       note 26 at volume 3, at tick 12
+//     +9: 04          wait 4
+//    +10: E0          rest, at tick 16
+//    +11: 00          wait 0
+//    +12: FF          the track's end
+//
+// Every other track shares the bytes at +13: 00 FD.
+void TestSilentNoteMovesWithNote()
+{
+    const File file =
+        FileWithSong({0x02, 0xD3, 0x18, 0x05, 0xD0, 0x1C, 0x05, 0xD3, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 13);
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 5}, {12, 4}}));
+    const edit::NoteEdit later = EditOfNote(file, 0, 4);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&later, 1)) == (Notes{{6, 5}, {12, 4}}));
+    const edit::NoteEdit earlier = EditOfNote(file, 0, -2);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&earlier, 1)) == (Notes{{0, 5}, {12, 4}}));
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 5)) ==
+                 "Can't move this note there. It would change another note on the track.");
+
+    // The limits stop the move a tick before the note command would reach note 26.
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.shift);
+    XSFLIB_CHECK(limits.shift->later == 4 && limits.stops.later == edit::ShiftStop::kNote);
+}
+
+// A PSG note command at volume 0 that sets the key of the notes after it can't move with the note before it. That
+// note can move later only while its rest stays before the note command, or reaches its tick: the rest then runs
+// first. Further on, the note command would end it early. Without a rest, the note can't move later. A move earlier
+// puts a rest at its new end.
+//
+//     +0: 02          wait 2
+//     +1: D3 18       note 24 at volume 3, at tick 2
+//     +3: 03          wait 3
+//     +4: E0          rest, at tick 5
+//     +5: 02          wait 2
+//     +6: D0 1C       note 28 at volume 0, at tick 7
+//     +8: 02          wait 2
+//     +9: C2          volume 2, at tick 9: note 28 starts
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 13
+//    +12: 00          wait 0
+//    +13: FF          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD. The second song leaves out the rest at +4.
+void TestKeyCommandEndsNote()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    constexpr std::string_view kEndsEarly =
+        "Can't move this note there. The command that sets the key of the next notes on the track would end it early.";
+    const File file = FileWithSong(
+        {0x02, 0xD3, 0x18, 0x03, 0xE0, 0x02, 0xD0, 0x1C, 0x02, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 14);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 3}, {9, 4}}));
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.shift);
+    XSFLIB_CHECK(limits.shift->later == 2 && limits.stops.later == edit::ShiftStop::kKeyCommand);
+    const edit::NoteEdit later = EditOfNote(file, 0, 1);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&later, 1)) == (Notes{{3, 3}, {9, 4}}));
+    const edit::NoteEdit onto = EditOfNote(file, 0, 2);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&onto, 1)) == (Notes{{4, 3}, {9, 4}}));
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 3)) == kEndsEarly);
+    const edit::NoteEdit longest = EditOfNote(file, 0, 0, 5);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&longest, 1)) == (Notes{{2, 5}, {9, 4}}));
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 0, 6)) ==
+                 "A note can't last past the command that sets the key of the next notes on the track.");
+
+    const File no_rest =
+        FileWithSong({0x02, 0xD3, 0x18, 0x05, 0xD0, 0x1C, 0x02, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12);
+    SEQLIB_REQUIRE(NotesAfter(no_rest, {}) == (Notes{{2, 5}, {9, 4}}));
+    const edit::NoteLimits fixed = LimitsOfNote(no_rest, 0);
+    SEQLIB_REQUIRE(fixed.shift);
+    XSFLIB_CHECK(fixed.shift->later == 0 && fixed.stops.later == edit::ShiftStop::kKeyCommand);
+    XSFLIB_CHECK(RefusalOf(no_rest, EditOfNote(no_rest, 0, 1)) == kEndsEarly);
+    const edit::NoteEdit earlier = EditOfNote(no_rest, 0, -1);
+    XSFLIB_CHECK(NotesAfter(no_rest, std::span(&earlier, 1)) == (Notes{{1, 5}, {9, 4}}));
+}
+
+// A note that moves earlier past the rest of the note before it would end at that rest. The rest is removed: the moved
+// note cuts the note before it, and keeps its length.
+//
+//     +0: 02          wait 2
+//     +1: D3 18       note 24 at volume 3, at tick 2
+//     +3: 03          wait 3
+//     +4: E0          rest, at tick 5
+//     +5: 02          wait 2
+//     +6: D3 1A       note 26 at volume 3, at tick 7
+//     +8: 04          wait 4
+//     +9: E0          rest, at tick 11
+//    +10: 00          wait 0
+//    +11: FF          the track's end
+//
+// Every other track shares the bytes at +12: 00 FD.
+void TestMoveEarlierPastRest()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file =
+        FileWithSong({0x02, 0xD3, 0x18, 0x03, 0xE0, 0x02, 0xD3, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 3}, {7, 4}}));
+    const edit::NoteEdit earlier = EditOfNote(file, 1, -3);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&earlier, 1)) == (Notes{{2, 2}, {4, 4}}));
+}
+
+// A group of notes of one note command at volume 0 moves as one, as a part's new start moves it. The volume command of
+// volume 0 that ends the last note moves with it. The group stops a tick before the last note would reach note 28:
+//
+//     +0: 00          wait 0
+//     +1: D0 1A       note 26 at volume 0, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 26 starts
+//     +5: 04          wait 4
+//     +6: C3          volume 3, at tick 6: note 26 starts again
+//     +7: 04          wait 4
+//     +8: C0          volume 0, at tick 10: note 26 ends
+//     +9: 02          wait 2
+//    +10: D3 1C       note 28 at volume 3, at tick 12
+//    +12: 04          wait 4
+//    +13: E0          rest, at tick 16
+//    +14: 00          wait 0
+//    +15: FF          the track's end
+//
+// Every other track shares the bytes at +16: 00 FD.
+void TestGroupMovesWithItsEnd()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong(
+        {0x00, 0xD0, 0x1A, 0x02, 0xC2, 0x04, 0xC3, 0x04, 0xC0, 0x02, 0xD3, 0x1C, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD},
+        16);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 4}, {6, 4}, {12, 4}}));
+    const auto group = [&file](int32_t shift)
+    {
+        return std::vector<edit::NoteEdit>{EditOfNote(file, 0, shift), EditOfNote(file, 1, shift)};
+    };
+    XSFLIB_CHECK(NotesAfter(file, group(1)) == (Notes{{3, 4}, {7, 4}, {12, 4}}));
+
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.group && limits.group->shift);
+    XSFLIB_CHECK(limits.group->shift == (edit::ShiftRange{0, 5}));
+    XSFLIB_CHECK(limits.group->stops.later == edit::ShiftStop::kNote);
+    XSFLIB_CHECK(LimitsOfNote(file, 1).group == limits.group);
+    for (int32_t shift = 0; shift <= 5; ++shift)
+    {
+        XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, group(shift)); }).empty());
+    }
+}
+
+// Whether the length that the limits give each note of track 0 of song 0 of `file` is the length of the read. The Key
+// Editor adds a drag of a note's end to that length (app::BaseLengths).
+bool LengthsAgree(const File& file)
+{
+    const Sequence song0 = ReadOf(file, 0);
+    const std::vector<song::Note>& notes = TrackOf(song0, 0)->notes;
+    for (std::size_t index = 0; index < notes.size(); ++index)
+    {
+        if (LimitsOfNote(file, index).length != notes[index].length)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Two notes that volume commands start, each after its note command at volume 0 and before its rest, move together
+// by one shift, as a part's new start moves them. Each rest moves with its note, and the first rest doesn't stop the
+// second note:
+//
+//     +0: 08          wait 8
+//     +1: D0 1A       note 26 at volume 0, at tick 8
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 10: note 26 starts
+//     +5: 04          wait 4
+//     +6: E0          rest, at tick 14
+//     +7: 02          wait 2
+//     +8: D0 1C       note 28 at volume 0, at tick 16
+//    +10: 02          wait 2
+//    +11: C3          volume 3, at tick 18: note 28 starts
+//    +12: 04          wait 4
+//    +13: E0          rest, at tick 22
+//    +14: 02          wait 2
+//    +15: FF          the track's end, at tick 24
+//
+// Every other track shares the bytes at +16: 00 FD. The second song plays a note, then a note command that sounds and
+// a volume command that starts it again. The order of the edits doesn't change the result.
+void TestNotesMoveWithTheirRests()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong(
+        {0x08, 0xD0, 0x1A, 0x02, 0xC2, 0x04, 0xE0, 0x02, 0xD0, 0x1C, 0x02, 0xC3, 0x04, 0xE0, 0x02, 0xFF, 0x00, 0xFD},
+        16);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{10, 4}, {18, 4}}));
+    XSFLIB_CHECK(LengthsAgree(file));
+    for (int32_t shift = -8; shift <= 2; ++shift)
+    {
+        const std::vector<edit::NoteEdit> both{EditOfNote(file, 0, shift), EditOfNote(file, 1, shift)};
+        const std::vector<edit::NoteEdit> reversed{both[1], both[0]};
+        const auto at = [shift](uint32_t tick)
+        {
+            return static_cast<uint32_t>(static_cast<int32_t>(tick) + shift);
+        };
+        XSFLIB_CHECK(NotesAfter(file, both) == (Notes{{at(10), 4}, {at(18), 4}}));
+        XSFLIB_CHECK(NotesAfter(file, reversed) == NotesAfter(file, both));
+    }
+
+    // Each note alone stops at the commands around it: the first a tick before its rest reaches note 28's command,
+    // the second at the first note's rest.
+    const edit::NoteLimits first = LimitsOfNote(file, 0);
+    const edit::NoteLimits second = LimitsOfNote(file, 1);
+    SEQLIB_REQUIRE(first.shift && second.shift);
+    XSFLIB_CHECK(first.shift->later == 2 && first.stops.later == edit::ShiftStop::kKeyCommand);
+    XSFLIB_CHECK(second.shift->earlier == 4 && second.stops.earlier == edit::ShiftStop::kRest);
+
+    const File again = FileWithSong(
+        {0x08, 0xD3, 0x18, 0x04, 0xE0, 0x02, 0xD3, 0x1A, 0x02, 0xC2, 0x04, 0xE0, 0x02, 0xFF, 0x00, 0xFD}, 14);
+    SEQLIB_REQUIRE(NotesAfter(again, {}) == (Notes{{8, 4}, {14, 2}, {16, 4}}));
+    XSFLIB_CHECK(LengthsAgree(again));
+    for (int32_t shift = -8; shift <= 2; ++shift)
+    {
+        const std::vector<edit::NoteEdit> all{EditOfNote(again, 0, shift), EditOfNote(again, 1, shift),
+                                              EditOfNote(again, 2, shift)};
+        const std::vector<edit::NoteEdit> reversed{all[2], all[1], all[0]};
+        const auto at = [shift](uint32_t tick)
+        {
+            return static_cast<uint32_t>(static_cast<int32_t>(tick) + shift);
+        };
+        XSFLIB_CHECK(NotesAfter(again, all) == (Notes{{at(8), 4}, {at(14), 2}, {at(16), 4}}));
+        XSFLIB_CHECK(NotesAfter(again, reversed) == NotesAfter(again, all));
+    }
+}
+
+// A group of a note command that sounds and the volume command after it that starts it again moves past the rest of
+// the note before. The note command takes the rest along, and cuts the note before. Every move in the group's range
+// goes in. Later, the track's end cuts the last note:
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 06          wait 6
+//     +4: E0          rest, at tick 6
+//     +5: 02          wait 2
+//     +6: D3 1A       note 26 at volume 3, at tick 8
+//     +8: 02          wait 2
+//     +9: C2          volume 2, at tick 10: note 26 starts again
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 14
+//    +12: 00          wait 0
+//    +13: FF          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD.
+void TestGroupPassesRest()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong(
+        {0x00, 0xD3, 0x18, 0x06, 0xE0, 0x02, 0xD3, 0x1A, 0x02, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 14);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{0, 6}, {8, 2}, {10, 4}}));
+    XSFLIB_CHECK(LengthsAgree(file));
+    const edit::NoteLimits limits = LimitsOfNote(file, 1);
+    SEQLIB_REQUIRE(limits.group && limits.group->shift);
+    XSFLIB_CHECK(limits.group->shift == (edit::ShiftRange{7, 3}));
+    for (int32_t shift = -7; shift <= 3; ++shift)
+    {
+        const std::vector<edit::NoteEdit> group{EditOfNote(file, 1, shift), EditOfNote(file, 2, shift)};
+        const std::vector<edit::NoteEdit> reversed{group[1], group[0]};
+        const uint32_t start = static_cast<uint32_t>(8 + shift);
+        XSFLIB_CHECK(NotesAfter(file, group) ==
+                     (Notes{{0, std::min(start, 6u)}, {start, 2}, {start + 2, std::min(4u, 12u - start)}}));
+        XSFLIB_CHECK(NotesAfter(file, reversed) == NotesAfter(file, group));
+    }
+}
+
+// The limits of a note whose note command at volume 0 sets its key alone take in the commands around the two. Here
+// the note command of note 28 ends note 26 at once, and sets the key of the note after it. Note 26 therefore can't
+// move later. Every move in the limits goes in:
+//
+//     +0: 00          wait 0
+//     +1: D0 1A       note 26 at volume 0, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 26 starts
+//     +5: 04          wait 4
+//     +6: D0 1C       note 28 at volume 0, at tick 6: note 26 ends
+//     +8: 02          wait 2
+//     +9: C3          volume 3, at tick 8: note 28 starts
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 12
+//    +12: 00          wait 0
+//    +13: FF          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD.
+void TestLimitsOfAPair()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong(
+        {0x00, 0xD0, 0x1A, 0x02, 0xC2, 0x04, 0xD0, 0x1C, 0x02, 0xC3, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 14);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{2, 4}, {8, 4}}));
+    XSFLIB_CHECK(LengthsAgree(file));
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.shift);
+    XSFLIB_CHECK(limits.shift->later == 0 && limits.stops.later == edit::ShiftStop::kKeyCommand);
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 1)) ==
+                 "Can't move this note there. The command that sets the key of the next notes on the track would end "
+                 "it early.");
+    for (std::size_t index = 0; index < 2; ++index)
+    {
+        const edit::NoteLimits each = LimitsOfNote(file, index);
+        SEQLIB_REQUIRE(each.shift);
+        for (int32_t shift = -static_cast<int32_t>(each.shift->earlier);
+             shift <= static_cast<int32_t>(each.shift->later); ++shift)
+        {
+            XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, index, shift)).empty());
+        }
+    }
+}
+
+// A new length of one note and a move of the next one in one edit: the new length counts the next note's new start,
+// and a rest ends the longer note there.
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 0A          wait 10
+//     +4: D3 1A       note 26 at volume 3, at tick 10
+//     +6: 0A          wait 10
+//     +7: E0          rest, at tick 20
+//     +8: 0A          wait 10
+//     +9: FF          the track's end
+//
+// Every other track shares the bytes at +10: 00 FD.
+void TestLengthAndMoveOfNextNote()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong({0x00, 0xD3, 0x18, 0x0A, 0xD3, 0x1A, 0x0A, 0xE0, 0x0A, 0xFF, 0x00, 0xFD}, 10);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{0, 10}, {10, 10}}));
+    XSFLIB_CHECK(LengthsAgree(file));
+    const std::vector<edit::NoteEdit> edits{EditOfNote(file, 0, 0, 12), EditOfNote(file, 1, 5)};
+    XSFLIB_CHECK(NotesAfter(file, edits) == (Notes{{0, 12}, {15, 10}}));
+}
+
+// A note that moves later past the next note keeps its length. The rest of the next note is removed, and the moved
+// note cuts that note. Without a rest of its own, the moved note takes that rest along to its new end.
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 04          wait 4
+//     +4: E0          rest, at tick 4
+//     +5: 04          wait 4
+//     +6: D3 1A       note 26 at volume 3, at tick 8
+//     +8: 04          wait 4
+//     +9: E0          rest, at tick 12
+//    +10: 08          wait 8
+//    +11: E0          rest, at tick 20
+//    +12: 00          wait 0
+//    +13: FF          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD. The second song leaves out the rest at +4.
+void TestMoveLaterPastNote()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    const File file = FileWithSong(
+        {0x00, 0xD3, 0x18, 0x04, 0xE0, 0x04, 0xD3, 0x1A, 0x04, 0xE0, 0x08, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 14);
+    SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{0, 4}, {8, 4}}));
+    const edit::NoteEdit later = EditOfNote(file, 0, 10);
+    XSFLIB_CHECK(NotesAfter(file, std::span(&later, 1)) == (Notes{{8, 2}, {10, 4}}));
+
+    const File legato =
+        FileWithSong({0x00, 0xD3, 0x18, 0x08, 0xD3, 0x1A, 0x04, 0xE0, 0x08, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12);
+    SEQLIB_REQUIRE(NotesAfter(legato, {}) == (Notes{{0, 8}, {8, 4}}));
+    const edit::NoteEdit past = EditOfNote(legato, 0, 9);
+    XSFLIB_CHECK(NotesAfter(legato, std::span(&past, 1)) == (Notes{{8, 1}, {9, 8}}));
+}
+
+// A note that a volume command starts can't move onto the tick where its track ends. It wouldn't sound.
+//
+//     +0: 00          wait 0
+//     +1: D0 1A       note 26 at volume 0, at tick 0
+//     +3: 02          wait 2
+//     +4: C2          volume 2, at tick 2: note 26 starts
+//     +5: 04          wait 4
+//     +6: E0          rest, at tick 6
+//     +7: 00          wait 0
+//     +8: FF          the track's end, at tick 6
+//
+// Every other track shares the bytes at +9: 00 FD.
+void TestVolumeStartBeforeTrackEnd()
+{
+    const File file = FileWithSong({0x00, 0xD0, 0x1A, 0x02, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 9);
+    const edit::NoteLimits limits = LimitsOfNote(file, 0);
+    SEQLIB_REQUIRE(limits.shift);
+    XSFLIB_CHECK(limits.shift->later == 3);
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 3)).empty());
+    XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 4)) ==
+                 "A note can't start on the tick where the track ends. It wouldn't sound.");
+}
+
+// The loop's start comes between the note command at volume 0 and the volume command. Another pass could reach the
+// volume command after another note command. Here the track ends, and every pass reaches it after note 26. A new key is
+// emitted before the volume command. The other edits change the volume command alone:
 //
 //     +0: 00          wait 0
 //     +1: D3 18       note 24 at volume 3, at tick 0
@@ -856,18 +1557,26 @@ void TestNoteStartedByVolumeAfterLoopStart()
     XSFLIB_CHECK(note.velocity == 17);
     XSFLIB_CHECK(note.key == edit::kKonamiLowestPsgKey + 26);
 
-    const std::string far =
-        "This note's key comes from a command in another section of the track. Edit its commands "
-        "in the List Editor.";
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .velocity = 42}) == far);
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .transpose = 1}) == far);
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .shift = 1}) == far);
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .remove = true}) == far);
-    XSFLIB_CHECK(RefusalOf(file, {.command = note.command, .stretch = stretch, .length = 3u}) == far);
+    const auto starts_after = [&](const edit::NoteEdit& edit)
+    {
+        return ChannelStartsOf(edit::EditNotes(file, 0, std::span(&edit, 1)).file, 16);
+    };
+    XSFLIB_CHECK(starts_after({.command = note.command, .stretch = stretch, .transpose = 1}) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {6, 2, 27}, {10, kRest, 27}}));
+    XSFLIB_CHECK(starts_after({.command = note.command, .stretch = stretch, .velocity = 42}) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {6, 5, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(starts_after({.command = note.command, .stretch = stretch, .shift = 1}) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {7, 2, 26}, {11, kRest, 26}}));
+    XSFLIB_CHECK(starts_after({.command = note.command, .stretch = stretch, .remove = true}) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(starts_after({.command = note.command, .stretch = stretch, .length = 3u}) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {6, 2, 26}, {9, kRest, 26}}));
     const edit::NoteLimits limits =
-        edit::LimitsOf(file, 0, std::vector<edit::NotePlace>{{.command = note.command, .stretch = stretch}}).front();
-    XSFLIB_CHECK(!limits.length);
-    XSFLIB_CHECK(limits.fixed_length == far);
+        edit::LimitsOf(file, 0,
+                       std::vector<edit::NotePlace>{{.command = note.command, .stretch = stretch, .note = true}})
+            .front();
+    XSFLIB_CHECK(limits.length == 4u);
+    XSFLIB_CHECK(limits.fixed_length.empty() && limits.fixed_key.empty());
 
     // The audition finds the note command in the stretch that ran the volume command.
     const std::shared_ptr<const KonamiRom> rom = song::LoadKonamiRom(format::ExportArchive(file));
@@ -879,22 +1588,16 @@ void TestNoteStartedByVolumeAfterLoopStart()
 }
 
 // A volume command starts a PSG note at the key of the last note command that the track ran. An edit that puts another
-// note command there would change the key of a note that it doesn't name, and is refused: a new note, a moved note, a
-// note command moved past its volume command, and a removed note command. A new command of the same key is refused too:
-// the note of the volume command would name it. An edit right outside the two commands goes in. The songs are those of
-// TestNoteStartedByVolume, where the note command at tick 4 is silent and the volume command runs at tick 6, of
-// TestNoteStartedAgain, where the volume command at tick 6 starts note 24 again, and of
+// note command there would change the key of a note that it doesn't name: a new note, a moved note, a note command
+// moved past its volume command, and a removed note command. A key emitted before the volume command keeps the note
+// (KeepKonamiVolumeStarts). A new command of the same key needs none: the note of the volume command keeps its key, its
+// volume and its duty. An edit right outside the two commands changes nothing either.
+// The songs are those of TestNoteStartedByVolume, where the note command at tick 4 is silent and the volume command
+// runs at tick 6, of TestNoteStartedAgain, where the volume command at tick 6 starts note 24 again, and of
 // TestNoteStartedByVolumeAfterLoopStart, where the loop's start lies between the two commands.
 void TestVolumeStartsKeepTheirKeys()
 {
     using Starts = std::vector<ChannelStart>;
-    const std::string add = "Can't add a note there. It would change another note on the track.";
-    const std::string move = "Can't move this note there. It would change another note on the track.";
-    const std::string remove = "Can't remove this note. A volume after it starts it again. Remove that volume first.";
-    const auto refusal_of = [](const File& file, std::span<const edit::NewNote> added)
-    {
-        return ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, added); });
-    };
     const auto starts_with = [](const File& file, std::span<const edit::NewNote> added)
     {
         return ChannelStartsOf(edit::EditNotes(file, 0, {}, added).file, 16);
@@ -916,12 +1619,14 @@ void TestVolumeStartsKeepTheirKeys()
     {
         return std::vector<edit::NewNote>{edit::NewKonamiNote(silent, 0, square, stretch, tick, at_key, 100, length)};
     };
-    XSFLIB_CHECK(refusal_of(silent, new_note(4, key, 1)) == add);
-    XSFLIB_CHECK(refusal_of(silent, new_note(5, key, 1)) == add);
+    XSFLIB_CHECK(starts_with(silent, new_note(4, key, 1)) ==
+                 (Starts{{0, 3, 24}, {4, 12, 30}, {5, kRest, 30}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
+    XSFLIB_CHECK(starts_with(silent, new_note(5, key, 1)) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {5, 12, 30}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
 
-    // A new note of key 26 is refused too. The note of the volume command would name the new note's command, and show
-    // its velocity.
-    XSFLIB_CHECK(refusal_of(silent, new_note(5, edit::kKonamiLowestPsgKey + 26, 1)) == add);
+    // A new note of key 26 goes in. It takes no rest: the volume command starts its key again.
+    XSFLIB_CHECK(starts_with(silent, new_note(5, edit::kKonamiLowestPsgKey + 26, 1)) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {5, 12, 26}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
     XSFLIB_CHECK(starts_with(silent, new_note(3, key, 1)) ==
                  (Starts{{0, 3, 24}, {3, 12, 30}, {4, 0, 26}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
 
@@ -931,21 +1636,28 @@ void TestVolumeStartsKeepTheirKeys()
     XSFLIB_CHECK(starts_with(silent, new_note(8, key, 2)) ==
                  (Starts{{0, 3, 24}, {4, 0, 26}, {6, 2, 26}, {8, 12, 30}, {10, kRest, 30}, {12, 3, 28}}));
 
-    // Note 24 and note 28 can't move to between the two commands. Right outside them, the moves go in.
+    // Note 24 and note 28 move to between the two commands, and right outside them.
     const song::Note& first = square.notes.front();
     const song::Note& last = square.notes.back();
     const auto moved = [&](const song::Note& note, int32_t shift)
     {
         return edit::NoteEdit{.command = note.command, .stretch = square.stretches.at(note.stretch), .shift = shift};
     };
-    XSFLIB_CHECK(RefusalOf(silent, moved(first, 4)) == move);
-    XSFLIB_CHECK(RefusalOf(silent, moved(first, 5)) == move);
-    XSFLIB_CHECK(RefusalOf(silent, moved(last, -7)) == move);
-    XSFLIB_CHECK(RefusalOf(silent, moved(last, -8)) == move);
-    XSFLIB_CHECK(starts_after(silent, moved(first, 3)) ==
-                 (Starts{{0, kRest, 0}, {3, 3, 24}, {4, 0, 26}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
+    XSFLIB_CHECK(starts_after(silent, moved(first, 4)) ==
+                 (Starts{{0, kRest, 0}, {4, 3, 24}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
+    XSFLIB_CHECK(starts_after(silent, moved(first, 5)) ==
+                 (Starts{{0, kRest, 0}, {4, 0, 26}, {5, 3, 24}, {6, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
+    XSFLIB_CHECK(starts_after(silent, moved(last, -7)) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {5, 3, 28}, {6, 2, 26}, {10, kRest, 26}}));
+    XSFLIB_CHECK(starts_after(silent, moved(last, -8)) ==
+                 (Starts{{0, 3, 24}, {4, 3, 28}, {6, 2, 26}, {10, kRest, 26}}));
+    // Right before the silent note command, note 24 would end at it, a tick after its start: the move is refused.
+    // Note 28 cuts the note of the volume command, and the rest of that note is removed: note 28 keeps its length.
+    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { starts_after(silent, moved(first, 3)); }) ==
+                 "Can't move this note there. The command that sets the key of the next notes on the track would end "
+                 "it early.");
     XSFLIB_CHECK(starts_after(silent, moved(last, -5)) ==
-                 (Starts{{0, 3, 24}, {4, 0, 26}, {6, 2, 26}, {7, 3, 28}, {10, kRest, 28}, {11, kRest, 28}}));
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {6, 2, 26}, {7, 3, 28}, {11, kRest, 28}}));
 
     // Without note 24, the volume command still follows the silent note command.
     XSFLIB_CHECK(starts_after(silent, {.command = first.command, .stretch = stretch, .remove = true}) ==
@@ -963,19 +1675,23 @@ void TestVolumeStartsKeepTheirKeys()
         return edit::NewKonamiNote(again, 0, again_square, again_stretch, tick, at_key, 100, length);
     };
     XSFLIB_CHECK(ChannelStartsOf(again, 16) == (Starts{{0, 3, 24}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
-    XSFLIB_CHECK(refusal_of(again, std::vector{again_note(3, key, 1)}) == add);
+    XSFLIB_CHECK(starts_with(again, std::vector{again_note(3, key, 1)}) ==
+                 (Starts{{0, 3, 24}, {3, 12, 30}, {4, kRest, 30}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
 
-    // A new note with the key of note 24 is refused too: the volume command would start the new note again.
-    XSFLIB_CHECK(refusal_of(again, std::vector{again_note(3, edit::kKonamiLowestPsgKey + 24, 1)}) == add);
+    // A new note with the key of note 24 goes in.
+    XSFLIB_CHECK(starts_with(again, std::vector{again_note(3, edit::kKonamiLowestPsgKey + 24, 1)}) ==
+                 (Starts{{0, 3, 24}, {3, 12, 24}, {4, kRest, 24}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
     XSFLIB_CHECK(starts_with(again, std::vector{again_note(8, key, 2)}) ==
                  (Starts{{0, 3, 24}, {6, 2, 24}, {8, 12, 30}, {10, kRest, 30}, {12, 3, 26}}));
 
-    // So are two new notes where the second one has the key of note 24.
+    // So do two new notes where the second one has the key of note 24.
     XSFLIB_CHECK(
-        refusal_of(again, std::vector{again_note(3, key, 1), again_note(4, edit::kKonamiLowestPsgKey + 24, 1)}) == add);
+        starts_with(again, std::vector{again_note(3, key, 1), again_note(4, edit::kKonamiLowestPsgKey + 24, 1)}) ==
+        (Starts{{0, 3, 24}, {3, 12, 30}, {4, 12, 24}, {5, kRest, 24}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
 
-    // Note 24 can't move past the volume command that starts it again, and note 26 can't move to before it. Neither
-    // note can go: its volume command would start the key of another note.
+    // Note 24 moves past the volume command that starts it again, and note 26 to before it. Either note can go. The
+    // volume command keeps note 24 each time, and the one after note 26 keeps note 26. Past the volume command, note 24
+    // cuts the note that the volume command starts, and the rest of that note is removed. Note 26 then cuts note 24.
     const song::Note& held = again_square.notes[0];
     const song::Note& other = again_square.notes[2];
     const auto again_moved = [&](const song::Note& note, int32_t shift)
@@ -983,14 +1699,19 @@ void TestVolumeStartsKeepTheirKeys()
         return edit::NoteEdit{
             .command = note.command, .stretch = again_square.stretches.at(note.stretch), .shift = shift};
     };
-    XSFLIB_CHECK(RefusalOf(again, again_moved(held, 7)) == move);
-    XSFLIB_CHECK(RefusalOf(again, again_moved(other, -7)) == move);
+    XSFLIB_CHECK(starts_after(again, again_moved(held, 7)) ==
+                 (Starts{{0, kRest, 0}, {6, 2, 24}, {7, 3, 24}, {12, 3, 26}}));
+    XSFLIB_CHECK(starts_after(again, again_moved(other, -7)) ==
+                 (Starts{{0, 3, 24}, {5, 3, 26}, {6, 2, 24}, {10, kRest, 24}}));
     XSFLIB_CHECK(starts_after(again, again_moved(held, 5)) ==
                  (Starts{{0, kRest, 0}, {5, 3, 24}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
-    XSFLIB_CHECK(RefusalOf(again, {.command = held.command, .stretch = again_stretch, .remove = true}) == remove);
-    XSFLIB_CHECK(RefusalOf(again, {.command = other.command, .stretch = again_stretch, .remove = true}) == remove);
+    XSFLIB_CHECK(starts_after(again, {.command = held.command, .stretch = again_stretch, .remove = true}) ==
+                 (Starts{{0, kRest, 0}, {6, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
+    const edit::NoteEdit other_gone{.command = other.command, .stretch = again_stretch, .remove = true};
+    XSFLIB_CHECK(ChannelStartsOf(edit::EditNotes(again, 0, std::span(&other_gone, 1)).file, 24) ==
+                 (Starts{{0, 3, 24}, {6, 2, 24}, {10, kRest, 24}, {16, kRest, 24}, {17, 3, 26}, {22, kRest, 26}}));
 
-    // The loop's start between the two commands: the new note would be the last note command before the loop.
+    // The loop's start between the two commands: the new note is the last note command before the loop.
     const File looped = FileWithSong(
         {0x00, 0xD3, 0x18, 0x04, 0xD0, 0x1A, 0x02, 0xF3, 0x00, 0xC2, 0x04, 0xE0, 0x06, 0xFD, 0x00, 0xFD}, 14);
     const Sequence looped_song = ReadOf(looped, 0);
@@ -1000,13 +1721,18 @@ void TestVolumeStartsKeepTheirKeys()
     {
         return std::vector{edit::NewKonamiNote(looped, 0, looped_square, looped_stretch, tick, at_key, 100, 1)};
     };
-    XSFLIB_CHECK(refusal_of(looped, looped_note(5, key)) == add);
+    XSFLIB_CHECK(starts_with(looped, looped_note(5, key)) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {5, 12, 30}, {6, 2, 26}, {10, kRest, 26}}));
 
-    XSFLIB_CHECK(refusal_of(looped, looped_note(5, edit::kKonamiLowestPsgKey + 26)) == add);
+    // A new note of the same key ends at the loop's start. A rest there would go in behind the volume command and end
+    // that command's note. The new note takes no rest.
+    XSFLIB_CHECK(starts_with(looped, looped_note(5, edit::kKonamiLowestPsgKey + 26)) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {5, 12, 26}, {6, 2, 26}, {10, kRest, 26}}));
     XSFLIB_CHECK(starts_with(looped, looped_note(2, key)) ==
                  (Starts{{0, 3, 24}, {2, 12, 30}, {3, kRest, 30}, {4, 0, 26}, {6, 2, 26}, {10, kRest, 26}}));
     XSFLIB_CHECK(
-        RefusalOf(looped, {.command = looped_square.notes[0].command, .stretch = looped_stretch, .shift = 5}) == move);
+        starts_after(looped, {.command = looped_square.notes[0].command, .stretch = looped_stretch, .shift = 5}) ==
+        (Starts{{0, kRest, 0}, {4, 0, 26}, {5, 3, 24}, {6, 2, 26}, {10, kRest, 26}}));
 }
 
 // A call plays a volume command again. In the call, the volume command starts a note at the key of the last note
@@ -1113,16 +1839,25 @@ void TestVolumeStartsAcrossBlocks()
                                    edit::kKonamiLowestPsgKey + key, 100, 1);
     };
 
-    // The call: a new note after note 28 would be the note that the volume command starts again in the call, whatever
-    // its key. So would one before the volume command, where the track first runs it. A new note after the call goes
-    // in: no volume command follows.
+    // The call: a new note of another key after note 28 would change the note that the volume command starts in the
+    // call. So would one before the volume command, where the track first runs it. A new note of key 28 goes in, and
+    // so does one of another key after the call, where no volume command follows.
     const File called = FileWithSong(kCalledVolume, 24);
     const Starts called_starts = {{0, 3, 24},  {4, 2, 24},      {8, kRest, 24}, {10, 3, 28},    {12, kRest, 28},
                                   {16, 2, 28}, {20, kRest, 28}, {24, 3, 29},    {28, kRest, 29}};
     XSFLIB_CHECK(ChannelStartsOf(called, 32) == called_starts);
     XSFLIB_CHECK(refusal_of(called, new_note(called, 0, 2, 30)) == add);
     XSFLIB_CHECK(refusal_of(called, new_note(called, 2, 11, 30)) == add);
-    XSFLIB_CHECK(refusal_of(called, new_note(called, 2, 11, 28)) == add);
+    XSFLIB_CHECK(starts_with(called, new_note(called, 2, 11, 28), 32) == (Starts{{0, 3, 24},
+                                                                                 {4, 2, 24},
+                                                                                 {8, kRest, 24},
+                                                                                 {10, 3, 28},
+                                                                                 {11, 12, 28},
+                                                                                 {12, kRest, 28},
+                                                                                 {16, 2, 28},
+                                                                                 {20, kRest, 28},
+                                                                                 {24, 3, 29},
+                                                                                 {28, kRest, 29}}));
     XSFLIB_CHECK(starts_with(called, new_note(called, 4, 26, 30), 32) == (Starts{{0, 3, 24},
                                                                                  {4, 2, 24},
                                                                                  {8, kRest, 24},
@@ -1155,14 +1890,23 @@ void TestVolumeStartsAcrossBlocks()
     XSFLIB_CHECK(refusal_of(shared, new_note(shared, 0, 2, 30)) == add);
     XSFLIB_CHECK(refusal_of(shared, new_note(shared, 0, 2, 24)) == add);
 
-    // The loop: on the second pass, the volume command starts note 26 again. A new note after note 26 would take that
-    // place, whatever its key. A new note before note 26 changes nothing on either pass.
+    // The loop: on the second pass, the volume command starts note 26 again. A new note of another key after note 26
+    // would change that. A new note of key 26 there goes in, and so does a new note before note 26.
     const File looped = FileWithSong(kLoopedVolume, 14);
     XSFLIB_CHECK(
         ChannelStartsOf(looped, 26) ==
         (Starts{{0, 3, 24}, {4, 2, 24}, {8, 3, 26}, {12, kRest, 26}, {16, 2, 26}, {20, 3, 26}, {24, kRest, 26}}));
     XSFLIB_CHECK(refusal_of(looped, new_note(looped, 2, 13, 30)) == add);
-    XSFLIB_CHECK(refusal_of(looped, new_note(looped, 2, 13, 26)) == add);
+    XSFLIB_CHECK(starts_with(looped, new_note(looped, 2, 13, 26), 26) == (Starts{{0, 3, 24},
+                                                                                 {4, 2, 24},
+                                                                                 {8, 3, 26},
+                                                                                 {12, kRest, 26},
+                                                                                 {13, 12, 26},
+                                                                                 {14, kRest, 26},
+                                                                                 {16, 2, 26},
+                                                                                 {20, 3, 26},
+                                                                                 {24, kRest, 26},
+                                                                                 {25, 12, 26}}));
     XSFLIB_CHECK(starts_with(looped, new_note(looped, 2, 5, 30), 26) == (Starts{{0, 3, 24},
                                                                                 {4, 2, 24},
                                                                                 {5, 12, 30},
@@ -1240,8 +1984,8 @@ void TestVolumeStartsAcrossBlocks()
     const File nested = FileWithSong(kNestedCall, 21);
     XSFLIB_CHECK(ChannelStartsOf(nested, 20) ==
                  (Starts{{0, 3, 24}, {4, 2, 24}, {8, kRest, 24}, {12, 2, 24}, {16, kRest, 24}}));
-    XSFLIB_CHECK(
-        refusal_of(nested, new_note(nested, 0, 2, 24)) ==
+    SEQLIB_CHECK_EQ(
+        refusal_of(nested, new_note(nested, 0, 2, 24)),
         "Can't edit this song here. One of its tracks calls inside a call. Edit its commands in the List Editor.");
     XSFLIB_CHECK(edit::KonamiWalkOf(nested, 0).stopped.has_value());
     const Sequence nested_song = ReadOf(nested, 0);
@@ -1282,8 +2026,8 @@ void TestLoopCutsTrack()
     const song::Stretch& stretch = square.stretches.at(square.notes[0].stretch);
     const edit::NewNote added =
         edit::NewKonamiNote(file, 0, square, stretch, 5, edit::kKonamiLowestPsgKey + 30, 100, 1);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, std::span(&added, 1)); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, std::span(&added, 1)); }),
         "Can't edit this song here. The song loops before one of its tracks has played all its notes. Edit its "
         "commands in the List Editor.");
     const edit::KonamiWalked walked = edit::KonamiWalkOf(file, 0);
@@ -1334,10 +2078,10 @@ void TestLoopCutsTrack()
     const song::Stretch& tail_stretch = tail_square.stretches.at(last.stretch);
     const edit::NewNote late =
         edit::NewKonamiNote(tail, 0, tail_square, tail_stretch, 9, edit::kKonamiLowestPsgKey + 30, 100, 1);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(tail, 0, {}, std::span(&late, 1)); }) ==
-                 "Can't add a note there. The song loops before it would play.");
-    XSFLIB_CHECK(RefusalOf(tail, {.command = last.command, .stretch = tail_stretch, .shift = 5}) ==
-                 "Can't move this note there. The song loops before it would play.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(tail, 0, {}, std::span(&late, 1)); }),
+                    "Can't add a note there. The song loops before it would play.");
+    SEQLIB_CHECK_EQ(RefusalOf(tail, {.command = last.command, .stretch = tail_stretch, .shift = 5}),
+                    "Can't move this note there. The song loops before it would play.");
 }
 
 // What the refusal of a cut track prevents, and where the rule ends. In each song, the other tracks loop the song at
@@ -1511,8 +2255,8 @@ void TestLaterLoopCutsTrack()
     const song::Track& square = *TrackOf(song, 0);
     const edit::NewNote added = edit::NewKonamiNote(file, 0, square, square.stretches.at(square.notes[1].stretch), 5,
                                                     edit::kKonamiLowestPsgKey + 30, 100, 1);
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, std::span(&added, 1)); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { edit::EditNotes(file, 0, {}, std::span(&added, 1)); }),
         "Can't edit this song here. The song loops before one of its tracks has played all its notes. Edit its "
         "commands in the List Editor.");
 
@@ -1558,12 +2302,12 @@ void TestLaterLoopCutsTrack()
     const song::Note& second = early_square.notes[2];
     const song::Stretch& stretch = early_square.stretches.at(second.stretch);
     XSFLIB_CHECK(second.start == 7 && second.key == edit::kKonamiLowestPsgKey + 26);
-    XSFLIB_CHECK(RefusalOf(early, {.command = second.command, .stretch = stretch, .shift = 2}) ==
-                 "Can't move this note there. It wouldn't play after the song loops.");
+    SEQLIB_CHECK_EQ(RefusalOf(early, {.command = second.command, .stretch = stretch, .shift = 2}),
+                    "Can't move this note there. It wouldn't play after the song loops.");
     const edit::NewNote late =
         edit::NewKonamiNote(early, 0, early_square, stretch, 9, edit::kKonamiLowestPsgKey + 30, 100, 1);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(early, 0, {}, std::span(&late, 1)); }) ==
-                 "Can't add a note there. It wouldn't play after the song loops.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { edit::EditNotes(early, 0, {}, std::span(&late, 1)); }),
+                    "Can't add a note there. It wouldn't play after the song loops.");
     const File moved = FileWithVoice(
         {0x00, 0xC2, 0x02, 0xD3, 0x18, 0x07, 0xD3, 0x1A, 0x03, 0xFD, 0x08, 0xF3, 0x00, 0x00, 0x08, 0xFE, 0x00, 0xFD},
         16, 10);
@@ -1574,7 +2318,7 @@ void TestLaterLoopCutsTrack()
 }
 
 // On the builds that store a volume in a byte, a PSG channel starts at the low 4 bits of the volume of its track. The
-// volume is stored in bits 12 to 15 of the 16-bit register of the channel (ntdlib src/konami/output_stages.cpp,
+// volume is stored in bits 12 to 15 of the 16-bit register of the channel (agblib src/konami/output_stages.cpp,
 // StorePsg). A volume of a PSG track therefore ends at 15, and a volume of a sampled track at 127. Song 0 of the first
 // revision with track 0 playing a square wave:
 //
@@ -1673,16 +2417,14 @@ void TestWalkAgreesWithReader()
 }
 
 // The volume lane moves a volume command as a setting. A volume command of a PSG track that would run before its note
-// command, or after the next one, would start a note at another key. Such a move is refused. A move that keeps the
-// volume command after its note command goes in. The songs are those of TestVolumeStartsKeepTheirKeys.
+// command, or after the next one, would start a note at another key. A key emitted before it keeps its note
+// (KeepKonamiVolumeStarts). The songs are those of TestVolumeStartsKeepTheirKeys.
 void TestMovedVolumeKeepsItsKey()
 {
     using Starts = std::vector<ChannelStart>;
-    const std::string refusal = "Can't move this volume there. It would start another note again.";
-    const auto refusal_of = [](const File& file, const song::Track& track, const edit::SettingMove& move)
+    const auto starts_after = [](const File& file, const song::Track& track, const edit::SettingMove& move, int frames)
     {
-        return ErrorOf<std::invalid_argument>([&]
-                                              { edit::MoveSettings(file, 0, std::span(&move, 1), track.stretches); });
+        return ChannelStartsOf(edit::MoveSettings(file, 0, std::span(&move, 1), track.stretches).file, frames);
     };
 
     // The volume command at +7 runs at tick 6, after the silent note command at tick 4.
@@ -1692,8 +2434,12 @@ void TestMovedVolumeKeepsItsKey()
     const Sequence silent_song = ReadOf(silent, 0);
     const song::Track& square = *TrackOf(silent_song, 0);
     const song::Stretch& stretch = square.stretches.at(0);
-    XSFLIB_CHECK(refusal_of(silent, square, {.command = 7, .stretch = stretch, .shift = -4}) == refusal);
-    XSFLIB_CHECK(refusal_of(silent, square, {.command = 7, .stretch = stretch, .shift = -2}) == refusal);
+    // Before the silent note command, the note ends there. In its tick, the volume command runs before it, and the
+    // note command ends the note at once.
+    XSFLIB_CHECK(starts_after(silent, square, {.command = 7, .stretch = stretch, .shift = -4}, 16) ==
+                 (Starts{{0, 3, 24}, {2, 2, 26}, {4, 0, 26}, {10, kRest, 26}, {12, 3, 28}}));
+    XSFLIB_CHECK(starts_after(silent, square, {.command = 7, .stretch = stretch, .shift = -2}, 16) ==
+                 (Starts{{0, 3, 24}, {4, 0, 26}, {10, kRest, 26}, {12, 3, 28}}));
     const edit::SettingMove earlier{.command = 7, .stretch = stretch, .shift = -1};
     XSFLIB_CHECK(ChannelStartsOf(edit::MoveSettings(silent, 0, std::span(&earlier, 1), square.stretches).file, 16) ==
                  (Starts{{0, 3, 24}, {4, 0, 26}, {5, 2, 26}, {10, kRest, 26}, {12, 3, 28}}));
@@ -1705,10 +2451,245 @@ void TestMovedVolumeKeepsItsKey()
     const Sequence again_song = ReadOf(again, 0);
     const song::Track& again_square = *TrackOf(again_song, 0);
     const song::Stretch& again_stretch = again_square.stretches.at(0);
-    XSFLIB_CHECK(refusal_of(again, again_square, {.command = 4, .stretch = again_stretch, .shift = 7}) == refusal);
+    // After note 26, the volume command still starts note 24 again. The volume command after note 26 keeps note 26.
+    XSFLIB_CHECK(
+        starts_after(again, again_square, {.command = 4, .stretch = again_stretch, .shift = 7}, 24) ==
+        (Starts{{0, 3, 24}, {10, kRest, 24}, {12, 3, 26}, {13, 2, 24}, {16, kRest, 24}, {17, 3, 26}, {22, kRest, 26}}));
     const edit::SettingMove later{.command = 4, .stretch = again_stretch, .shift = 2};
     XSFLIB_CHECK(ChannelStartsOf(edit::MoveSettings(again, 0, std::span(&later, 1), again_square.stretches).file, 16) ==
                  (Starts{{0, 3, 24}, {8, 2, 24}, {10, kRest, 24}, {12, 3, 26}}));
+}
+
+// What a track sends its channel in a frame: whether it starts the channel, the volume, the pitch, the duty or wave,
+// and the flags.
+using TrackFrame = std::array<int, 5>;
+
+// What track `track` of song 0 of `file` sends its channel in each of the first `frames` frames, in agblib's model of
+// the driver.
+std::vector<TrackFrame> TrackFramesOf(const File& file, int track, int frames)
+{
+    std::vector<TrackFrame> found;
+    const std::shared_ptr<const KonamiRom> rom = song::LoadKonamiRom(format::ExportArchive(file));
+    XSFLIB_CHECK(rom != nullptr);
+    if (!rom)
+    {
+        return found;
+    }
+
+    for (const konami::TrackOutput& output : TrackOutputsOf(*rom, track, frames))
+    {
+        found.push_back({output.trig, output.vol, output.pitch, output.b2, output.flags});
+    }
+
+    return found;
+}
+
+// The later revision's cart as the Eternal Duelist revision's, with `song` as song 0. Track 0 runs the bytes from the
+// start and every other track from `others`. Song 1 is the same song. The command reader compares F3 fifth, and the
+// code that loads the tables is the revision's. An entry of the song table contains 10 tracks.
+File EternalDuelistFileWithSong(const std::vector<uint8_t>& song, uint32_t others)
+{
+    std::vector<uint8_t> cart = LaterCart();
+    std::ranges::fill_n(cart.begin() + kSongTable,
+                        static_cast<std::ptrdiff_t>(kSong0 + kLaterSong0.size() - kSongTable), uint8_t{0});
+    std::ranges::copy(song, cart.begin() + kSong0);
+    constexpr uint32_t kEntry = 4 + 2 * 10;
+    for (uint32_t entry = 0; entry < 2; entry++)
+    {
+        Put32(cart, kSongTable + entry * kEntry, kRomBase + kSong0);
+        for (uint32_t track = 0; track < 10; track++)
+        {
+            Put16(cart, kSongTable + entry * kEntry + 4 + 2 * track, track == 0 ? 0 : others);
+        }
+    }
+
+    // Song start: lsls r0,r4,#1 / adds r0,r0,r4 / lsls r0,r0,#3, then the later revision's. Note start:
+    // ldr r1,=sample_table / lsls r0,r4,#2 / adds / ldr r2,[r0] / lsls r0,r3,#1 / ldr r1,=pitch_table / adds /
+    // ldrh r1,[r0] / ldr r0,[r2] / muls r0,r1. Square 1 output: ldr r0,=freq_table / movs r3,#0 / ldrsh r1,[r7,r3] /
+    // lsls / adds / ldrh. Noise output: ldr r1,=noise_table / movs r3,#0x18 / ldrsh r0,[r7,r3] / lsls / adds / ldrh.
+    PutCode(cart, kCode, {0x0060, 0x1900, 0x00C0, 0x4904, 0x1842, 0x8811, 0x8850, 0x0400, 0x4301}, 0x18, kSongTable);
+    PutCode(cart, kCode + 0x20, {0x4904, 0x00A0, 0x1840, 0x6802, 0x0058, 0x4903, 0x1840, 0x8801, 0x6810, 0x4348}, 0x14,
+            kSampleTable);
+    Put32(cart, kCode + 0x38, kRomBase + kPitches);
+    PutCode(cart, kCode + 0x50, {0x4802, 0x2300, 0x5EF9, 0x0049, 0x1809, 0x880D}, 0x0C, kFrequencies);
+    PutCode(cart, kCode + 0x60, {0x4902, 0x2318, 0x5EF8, 0x0040, 0x1840, 0x8800}, 0x0C, kNoises);
+    Put16(cart, kCode + 0xA0 + 2 * 6, 0x28F3);
+
+    return format::ImportKonamiRom(cart);
+}
+
+// agblib's Dungeon Dice Monsters cart, with `bytes` as song 0. Track 4 runs them from the start, and plays samples.
+// Every other track runs them from `others`.
+File DungeonDiceFileWithVoice(const std::vector<uint8_t>& bytes, uint32_t others)
+{
+    namespace cart = agblib::testing::konami_cart;
+    cart::Image image = cart::DungeonDiceImage();
+    image.PutBytes(cart::kDdmBase, std::vector<uint8_t>(0x80));
+    image.PutBytes(cart::kDdmBase, bytes);
+    image.Song(cart::kDdmTable, 0, cart::kDdmBase, static_cast<uint16_t>(others), {{4, 0}},
+               konami::Revision::kDungeonDiceMonsters);
+    const agblib::agb::Rom rom = image.ToRom();
+    std::vector<uint8_t> cart_bytes(rom.Ptr(kRomBase), rom.Ptr(kRomBase) + rom.Size());
+    cart_bytes[0xB2] = 0x96; // the header's fixed value
+
+    return format::ImportKonamiRom(cart_bytes);
+}
+
+// In the Eternal Duelist revision, a PSG note command at the track's volume only moves the pitch of the note that
+// plays, and a rest or a volume command of volume 0 sets the track's volume to 0 (agblib
+// src/konami/sequencer_wct2004.cpp, Op::kPsgNote). The command that ends a moved note stops at the next note command,
+// and runs first there. The next note still starts:
+//
+//     +0: 00          wait 0
+//     +1: 82 00       the song's tempo
+//     +3: D3 18       note 24 at volume 3, at tick 0
+//     +5: 04          wait 4
+//     +6: C0          volume 0, at tick 4: note 24 ends
+//     +7: 02          wait 2
+//     +8: D3 1A       note 26 at volume 3, at tick 6
+//    +10: 04          wait 4
+//    +11: E0          rest, at tick 10
+//    +12: 00          wait 0
+//    +13: FD          the track's end
+//
+// Every other track shares the bytes at +14: 00 FD. The second song has a rest in place of the volume command. A note
+// that moves later past note 26 would follow it with no command between, and is refused.
+void TestEternalDuelistEndStopsAtNextNote()
+{
+    using Notes = std::vector<std::pair<uint32_t, uint32_t>>;
+    using Starts = std::vector<ChannelStart>;
+    const std::vector<uint8_t> volume_end = {0x00, 0x82, 0x00, 0xD3, 0x18, 0x04, 0xC0, 0x02,
+                                             0xD3, 0x1A, 0x04, 0xE0, 0x00, 0xFD, 0x00, 0xFD};
+    std::vector<uint8_t> rest_end = volume_end;
+    rest_end[6] = 0xE0;
+    for (const std::vector<uint8_t>& song : {volume_end, rest_end})
+    {
+        const File file = EternalDuelistFileWithSong(song, 14);
+        SEQLIB_REQUIRE(NotesAfter(file, {}) == (Notes{{0, 4}, {6, 4}}));
+        XSFLIB_CHECK(LengthsAgree(file));
+        const edit::NoteEdit onto = EditOfNote(file, 0, 2);
+        const File moved = edit::EditNotes(file, 0, std::span(&onto, 1)).file;
+        XSFLIB_CHECK(NotesAfter(file, std::span(&onto, 1)) == (Notes{{2, 4}, {6, 4}}));
+        XSFLIB_CHECK(ChannelStartsOf(moved, 11) == (Starts{{0, kRest, 0}, {2, 3, 24}, {6, 3, 26}, {10, kRest, 26}}));
+        const edit::NoteEdit past = EditOfNote(file, 0, 3);
+        XSFLIB_CHECK(NotesAfter(file, std::span(&past, 1)) == (Notes{{3, 3}, {6, 4}}));
+        XSFLIB_CHECK(RefusalOf(file, EditOfNote(file, 0, 7)) ==
+                     "Can't move this note past another note or a rest on the track. Move or remove that one first.");
+    }
+}
+
+// A volume command that starts a note again, after another note of the same command. A transposition of the note that
+// the volume command starts writes a note command at volume 0 directly before the volume command, at the new key. Each
+// revision then plays what it plays with the key of the note command raised: the frames from the volume command on are
+// those of that song, and the frames before it those of the original. Where the driver resets an attack or a decay at
+// the note command, the transposition is refused. agblib's model of each revision gives the frames.
+void TestEmittedKeysOnEachRevision()
+{
+    // `make` makes a file of song 0 from bytes and the offset of the bytes of the other tracks. The key of the note
+    // command is the byte at `key`, and the volume command runs at tick `volume_tick` on track `track`.
+    using Make = std::function<File(const std::vector<uint8_t>&, uint32_t)>;
+    const auto check = [](const Make& make, const std::vector<uint8_t>& song, uint32_t others, std::size_t key,
+                          int track, uint32_t volume_tick, const std::string& refusal)
+    {
+        constexpr int kFrames = 16;
+        const File file = make(song, others);
+        const Sequence song0 = ReadOf(file, 0);
+        const song::Track* played = TrackOf(song0, track);
+        SEQLIB_REQUIRE(played != nullptr && !played->notes.empty());
+        const song::Note& again = played->notes.back();
+        SEQLIB_REQUIRE(again.start == volume_tick);
+        const edit::NoteEdit higher{
+            .command = again.command, .stretch = played->stretches.at(again.stretch), .transpose = 1};
+        XSFLIB_CHECK(RefusalOf(file, higher) == refusal);
+        if (!refusal.empty())
+        {
+            return;
+        }
+
+        std::vector<uint8_t> raised = song;
+        raised[key]++;
+        std::vector<TrackFrame> expected = TrackFramesOf(file, track, kFrames);
+        const std::vector<TrackFrame> after = TrackFramesOf(make(raised, others), track, kFrames);
+        std::copy(after.begin() + volume_tick, after.end(), expected.begin() + volume_tick);
+        XSFLIB_CHECK(expected != TrackFramesOf(file, track, kFrames));
+
+        const File edited = edit::EditNotes(file, 0, std::span(&higher, 1)).file;
+        XSFLIB_CHECK(TrackFramesOf(edited, track, kFrames) == expected);
+        XSFLIB_CHECK(TrackOf(ReadOf(edited, 0), track)->notes.back().key == again.key + 1);
+    };
+    const std::string changes = "Can't transpose this note. It would change another note on the track.";
+
+    // The first revision: duty 50%, note 24 at volume 3, wait 4, volume 2, wait 4, rest, wait 0, end.
+    check(FirstFileWithSong, {0x00, 0x82, 0x00, 0xD3, 0x18, 0x04, 0xC2, 0x04, 0xE0, 0x00, 0xFD, 0x00, 0xFD}, 11, 4, 0,
+          4, "");
+    // The WCT 2004 revision: the same, with a stop of the song in place of the end. With a decay rate (F5) in force,
+    // the transposition is refused. The note is at volume 15, where the decay keeps its level for the frames here.
+    check(FileWithSong, {0x00, 0x82, 0x00, 0xD3, 0x18, 0x04, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 11, 4, 0, 4,
+          "");
+    check(FileWithSong, {0x00, 0xF5, 0x01, 0x00, 0xDF, 0x18, 0x04, 0xC2, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 12, 5, 0,
+          4, changes);
+    // The Eternal Duelist revision: the emitted note command changes the volume to 0. It starts the channel silently,
+    // and the volume command starts it again.
+    check(EternalDuelistFileWithSong, {0x00, 0x82, 0x00, 0xD3, 0x18, 0x04, 0xC2, 0x04, 0xE0, 0x00, 0xFD, 0x00, 0xFD},
+          11, 4, 0, 4, "");
+    // The Dungeon Dice Monsters revision, on a track of samples: map entry 5 at volume 8, which sets sample 3, wait 4,
+    // note 28 of the track's sample at volume 10, wait 4, volume 3, wait 4, rest, wait 0, stop the song.
+    check(DungeonDiceFileWithVoice,
+          {0x00, 0xB8, 0x05, 0x04, 0x9A, 0x1C, 0x04, 0xC3, 0x04, 0xFC, 0x00, 0xFF, 0x00, 0xFD}, 12, 5, 4, 8, "");
+}
+
+// The limits of a move stop where the edit would need a written key that can't go in. With a decay rate in force, a
+// note command would start the decay again (KonamiKeyedVolumes). The WCT 2004 revision's song 0, track 0:
+//
+//     +0: 00          wait 0
+//     +1: F5 01       decay rate 1, at tick 0
+//     +3: 00          wait 0
+//     +4: DF 18       note 24 at volume 15, at tick 0
+//     +6: 04          wait 4
+//     +7: C2          volume 2, at tick 4: note 24 starts again
+//     +8: 04          wait 4
+//     +9: DF 1A       note 26 at volume 15, at tick 8
+//    +11: 04          wait 4
+//    +12: E0          rest, at tick 12
+//    +13: 00          wait 0
+//    +14: FF          stop the song, at tick 12
+//
+// Every other track shares the bytes at +15: 00 FD. Note 24 stays before the volume command, and note 26 after it. The
+// volume command stays between the two note commands (VolumeGap). Each move inside the limits goes in, and a move past
+// them is refused.
+void TestLimitsStopWithoutWrittenKey()
+{
+    const File file = FileWithSong(
+        {0x00, 0xF5, 0x01, 0x00, 0xDF, 0x18, 0x04, 0xC2, 0x04, 0xDF, 0x1A, 0x04, 0xE0, 0x00, 0xFF, 0x00, 0xFD}, 15);
+    const Sequence song0 = ReadOf(file, 0);
+    const song::Track& square = *TrackOf(song0, 0);
+    SEQLIB_REQUIRE(StartsOf(song0, 0) == (std::vector<uint32_t>{0, 4, 8}));
+    const song::Stretch& stretch = square.stretches.at(0);
+    std::vector<edit::NotePlace> places;
+    for (const song::Note& note : square.notes)
+    {
+        places.push_back({.command = note.command, .stretch = stretch, .note = true});
+    }
+    const std::vector<edit::NoteLimits> limits = edit::LimitsOf(file, 0, places);
+    XSFLIB_CHECK(limits[0].shift == (edit::ShiftRange{0, 3}));
+    XSFLIB_CHECK(limits[1].shift == (edit::ShiftRange{3, 3}));
+    XSFLIB_CHECK(limits[2].shift == (edit::ShiftRange{3, 3}));
+    XSFLIB_CHECK(limits[1].fixed_key == edit::kKonamiKeyChangesNote);
+
+    for (std::size_t i = 0; i < places.size(); i++)
+    {
+        const edit::ShiftRange range = limits[i].shift.value_or(edit::ShiftRange{});
+        for (const int32_t shift : {-static_cast<int32_t>(range.earlier), static_cast<int32_t>(range.later)})
+        {
+            const edit::NoteEdit inside{.command = places[i].command, .stretch = stretch, .shift = shift};
+            XSFLIB_CHECK(RefusalOf(file, inside).empty());
+        }
+    }
+    const edit::NoteEdit past_volume{.command = places[0].command, .stretch = stretch, .shift = 4};
+    XSFLIB_CHECK(RefusalOf(file, past_volume) ==
+                 "Can't move this note there. It would change another note on the track.");
+    const edit::NoteEdit past_note{.command = places[1].command, .stretch = stretch, .shift = 4};
+    XSFLIB_CHECK(!RefusalOf(file, past_note).empty());
 }
 
 // A song whose loop takes no time hangs the driver: after the song loop, its frame never ends.
@@ -1933,7 +2914,8 @@ void TestNotesOnTheNextTrack()
 }
 
 // A setting at the start of a block runs after a note that the commands before the block run in that tick. A volume
-// there can take the place of the note's start. The setting therefore stops a tick later.
+// there can take the place of the note's start. The setting therefore stops a tick later. A volume in the note's block
+// starts the note again, at the key of the note command. It stops a tick after that command too (VolumeGap).
 void TestSettingAfterNote()
 {
     using ntdlib::commands::Kind;
@@ -1966,7 +2948,7 @@ void TestSettingAfterNote()
     XSFLIB_CHECK(items[wait].kind == Kind::kWait);
 
     const song::Stretch stretch = TrackOf(ReadOf(with_volume, 0), 0)->stretches.at(0);
-    XSFLIB_CHECK(edit::ShiftRangeOf(with_volume, 0, offsets[volume], stretch)->earlier == 6);
+    XSFLIB_CHECK(edit::ShiftRangeOf(with_volume, 0, offsets[volume], stretch)->earlier == 5);
 
     const File labelled = edit::AddLabel(with_volume, 0, offsets[wait], "after_the_note").file;
     XSFLIB_CHECK(edit::ShiftRangeOf(labelled, 0, offsets[volume], stretch)->earlier == 5);
@@ -2036,7 +3018,22 @@ int main()
                                         TestNoteStartedByVolume();
                                         TestNoteStartedByVolumeInOneTick();
                                         TestNoteStartedByVolumeAfterRest();
+                                        TestRestBeforeVolumeStart();
+                                        TestVolumeStartBeforeNoteInFrame();
+                                        TestVolumeStartBeforeCalledNote();
+                                        TestNoteOntoVolumeOfSamples();
                                         TestNotesOfOneSilentCommand();
+                                        TestVolumeZeroMovesWithNote();
+                                        TestSilentNoteMovesWithNote();
+                                        TestKeyCommandEndsNote();
+                                        TestMoveEarlierPastRest();
+                                        TestGroupMovesWithItsEnd();
+                                        TestNotesMoveWithTheirRests();
+                                        TestGroupPassesRest();
+                                        TestLimitsOfAPair();
+                                        TestLengthAndMoveOfNextNote();
+                                        TestMoveLaterPastNote();
+                                        TestVolumeStartBeforeTrackEnd();
                                         TestNoteStartedByVolumeAfterLoopStart();
                                         TestVolumeStartsKeepTheirKeys();
                                         TestVolumeStartsAcrossBlocks();
@@ -2046,6 +3043,9 @@ int main()
                                         TestPsgVolumeRange();
                                         TestWalkAgreesWithReader();
                                         TestMovedVolumeKeepsItsKey();
+                                        TestEternalDuelistEndStopsAtNextNote();
+                                        TestEmittedKeysOnEachRevision();
+                                        TestLimitsStopWithoutWrittenKey();
                                         TestLoopWithoutWait();
                                         TestMix();
                                         TestEmptyTracks();

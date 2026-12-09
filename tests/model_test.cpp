@@ -323,9 +323,9 @@ void TestSwitchSettings()
 
     // ITMS: the kind of archive, the player's flags, then its sequence sound countdown.
     const std::vector<uint8_t> binary = format::Write(model);
-    XSFLIB_CHECK(Patched(binary, "ITMS", 1, 3) ==
-                 "The file contains a flag of the archive's player that this version of Hokuto doesn't support. A "
-                 "later version of Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, "ITMS", 1, 3),
+                    "The file contains a flag of the archive's player that this version of Hokuto doesn't support. A "
+                    "later version of Hokuto saved it.");
     const std::vector<uint8_t> wii_u =
         format::Write(format::InModelForm(format::ImportArchive(WiiUArchive(), Flavor::kCafe, {}, {{2, kStream}})));
     const std::string other_console =
@@ -426,9 +426,10 @@ void TestWii()
     XSFLIB_CHECK(held.wii->sounds.at(0).pan_mode == 1 && held.wii->sounds.at(0).pan_curve == 2);
     XSFLIB_CHECK(held.wii->sounds.at(1).start_offset == 0 && held.wii->groups.size() == 1);
     XSFLIB_CHECK(format::ReadModel(format::SoundsChunk(held), format::ItemsChunk(held)) == held);
-    XSFLIB_CHECK(Patched(binary, "ITMS", 1, 0x80) ==
-                 "The file contains a Wii archive flag that this version of Hokuto doesn't support. A later version of "
-                 "Hokuto saved it.");
+    SEQLIB_CHECK_EQ(
+        Patched(binary, "ITMS", 1, 0x80),
+        "The file contains a Wii archive flag that this version of Hokuto doesn't support. A later version of "
+        "Hokuto saved it.");
 
     // Without the game's build, the archive's version gives it, and the file keeps none.
     const File plain = format::InModelForm(format::ImportWiiArchive(archive));
@@ -649,26 +650,27 @@ void TestDamaged()
 
     // SNDS: the count, then the first sound's name of 9 bytes, its kind and its flags.
     const std::vector<uint8_t> binary = format::Write(model);
-    XSFLIB_CHECK(Patched(binary, "SNDS", 17, 9) ==
-                 "The file contains a sound type (9) that this version of Hokuto doesn't support. A later version of "
-                 "Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, "SNDS", 18, 0x80) ==
-                 "The file contains a sound flag that this version of Hokuto doesn't support. A later version of "
-                 "Hokuto saved it.");
-    XSFLIB_CHECK(
-        Patched(binary, "ITMS", 0, 7) ==
+    SEQLIB_CHECK_EQ(
+        Patched(binary, "SNDS", 17, 9),
+        "The file contains a sound type (9) that this version of Hokuto doesn't support. A later version of "
+        "Hokuto saved it.");
+    SEQLIB_CHECK_EQ(Patched(binary, "SNDS", 18, 0x80),
+                    "The file contains a sound flag that this version of Hokuto doesn't support. A later version of "
+                    "Hokuto saved it.");
+    SEQLIB_CHECK_EQ(
+        Patched(binary, "ITMS", 0, 7),
         "The file contains an archive type (7) that this version of Hokuto doesn't support. A later version of "
         "Hokuto saved it.");
-    XSFLIB_CHECK(Patched(binary, "SNDS", 0, 9) == "The file is damaged: the SNDS chunk ends early.");
+    SEQLIB_CHECK_EQ(Patched(binary, "SNDS", 0, 9), "The file is damaged: the SNDS chunk ends early.");
 
     Model past = held;
     past.starts[1] = 4;
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::WithModel(model, past); }) ==
-                 "The file is damaged: sound 1 of the model starts past the end of its sequence.");
+    SEQLIB_CHECK_EQ(ErrorOf<xsflib::FormatError>([&] { format::WithModel(model, past); }),
+                    "The file is damaged: sound 1 of the model starts past the end of its sequence.");
     Model unnamed = held;
     unnamed.sequences.at(0).sequence = 5;
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::WithModel(model, unnamed); }) ==
-                 "The file is damaged: file 0 of the model names no file or no sequence.");
+    SEQLIB_CHECK_EQ(ErrorOf<xsflib::FormatError>([&] { format::WithModel(model, unnamed); }),
+                    "The file is damaged: file 0 of the model names no file or no sequence.");
 
     // The text form holds both chunks, in a file without a native archive.
     const std::string text = format::WriteText(model);

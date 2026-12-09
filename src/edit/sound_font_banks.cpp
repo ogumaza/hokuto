@@ -23,8 +23,10 @@
 #include "ntdlib/sequence_export/consoles.h"
 #include "ntdlib/sequence_export/envelope.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/banks.h"
+#include "edit/conversion_warnings.h"
 #include "edit/sound_font_voices.h"
 #include "song/items.h"
 #include "synth/sound_font.h"
@@ -488,13 +490,13 @@ std::vector<std::string> SoundFontWarnings(std::size_t layered, const std::map<s
     std::vector<std::string> warnings;
     if (layered > 0)
     {
-        warnings.push_back("The SoundFont layers several voices at " + std::to_string(layered) +
-                           (layered == 1 ? " key" : " keys") + ". Only the first voice is used.");
+        warnings.push_back("The SoundFont layers several voices at " + xsflib::Counted(layered, "key", "keys") +
+                           ". Only the first voice is used.");
     }
 
     for (const auto& [what, count] : left_out)
     {
-        warnings.push_back("Ignored at " + std::to_string(count) + (count == 1 ? " key: " : " keys: ") + what + ".");
+        warnings.push_back(kIgnoredAt + xsflib::Counted(count, "key: ", "keys: ") + what + ".");
     }
 
     return warnings;

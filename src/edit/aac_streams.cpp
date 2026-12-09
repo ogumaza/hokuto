@@ -354,8 +354,7 @@ format::File ReplaceAacStream(const format::File& file, const AacChanges& change
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't lay out the archive with the new stream. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("lay out the archive with the new stream", error.what()));
     }
 }
 

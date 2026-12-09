@@ -23,12 +23,14 @@
 
 #include "ntdlib/sar/bank_file.h"
 #include "ntdlib/sar/formats.h"
+#include "xsflib/text.h"
 
 #include "app/bank_editor.h"
 #include "app/bank_editor_parts.h"
 #include "app/browser.h"
 #include "app/item_views.h"
 #include "app/key_edits.h"
+#include "app/messages.h"
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "edit/banks.h"
@@ -63,6 +65,7 @@ using bank_editor_parts::kKeyboardHeight;
 using bank_editor_parts::kKeys;
 using bank_editor_parts::kListWidth;
 using bank_editor_parts::kMiddleC;
+using bank_editor_parts::kProgramButtons;
 using bank_editor_parts::kRowHeight;
 using bank_editor_parts::MapGeometry;
 using bank_editor_parts::PanOf;
@@ -105,9 +108,9 @@ const char* const kKeyGroupTip =
 const char* const kAttackTip = "Attack rate, 0–127. Higher values rise faster. At 127 the note starts at full level.";
 const char* const kHoldTip =
     "Hold time at full level after the attack, 0–127. The time grows with the square of the value, up to about 4 s.";
-const char* const kDecayTip = "Decay rate, 0–127. Higher values decay faster.";
+const char* const kDecayTip = kDecayRateTip;
 const char* const kSustainTip = "Sustain level while the key is held, 0–127. 127 is full level.";
-const char* const kReleaseTip = "Release rate, 0–127. Higher values fade out faster after the key is released.";
+const char* const kReleaseTip = kReleaseRateTip;
 const char* const kInterpolationTip = "How the console mixer interpolates between the samples of the wave.";
 const char* const kSwitchInterpolationTip =
     "The Switch audio renderer ignores interpolation. Every region sounds the same, whatever the value.";
@@ -332,7 +335,7 @@ void DrawSarProgramList(const BankView& view, const std::vector<uint32_t>& progr
             }
             std::array<char, 8> number{};
             std::snprintf(number.data(), number.size(), "%03u", program);
-            const std::string count = std::to_string(regions) + (regions == 1 ? " region" : " regions");
+            const std::string count = xsflib::Counted(regions, "region", "regions");
             const float top = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f -
                               TextSize(text, theme::kTextSize, count).y * 0.5f;
             const float baseline = top + Ascent(text, theme::kTextSize);
@@ -376,7 +379,7 @@ void SarDuplicateInstrument(const BankView& view, BankEditorState& state, BankEd
     }
     else
     {
-        edit.refused = "The bank has no free program after the selected one.";
+        edit.refused = kNoFreeProgramAfter;
     }
 }
 
@@ -435,8 +438,8 @@ void DrawPrograms(const BankView& view, BankEditorState& state, const ShownItem&
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const std::vector<uint32_t> programs = ProgramsOf(view.model);
-    DrawCaps(draw, pos, theme::kTextMuted, "PROGRAMS");
-    const float caps = CapsSize("PROGRAMS").y + Px(6.0f);
+    DrawCaps(draw, pos, theme::kTextMuted, kProgramsTitle);
+    const float caps = CapsSize(kProgramsTitle).y + Px(6.0f);
     const float controls = ImGui::GetFrameHeight() * 2.0f + Px(kGap);
     const ImVec2 list_min(pos.x, pos.y + caps);
     const ImVec2 list_size(size.x, std::max(size.y - caps - controls - Px(kGap), Px(kRowHeight)));
@@ -463,18 +466,18 @@ void DrawPrograms(const BankView& view, BankEditorState& state, const ShownItem&
         state.waiting_press.reset();
     }
     ImGui::BeginDisabled(busy);
-    if (DrawProgramButton("Add", ProgramButton::kAdd, width[0], true, busy, state))
+    if (DrawProgramButton(kProgramButtons[0], ProgramButton::kAdd, width[0], true, busy, state))
     {
         SarAddInstrument(view, chosen, state, edit);
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!chosen);
-    if (DrawProgramButton("Duplicate", ProgramButton::kDuplicate, width[1], chosen, busy, state) && chosen)
+    if (DrawProgramButton(kProgramButtons[1], ProgramButton::kDuplicate, width[1], chosen, busy, state) && chosen)
     {
         SarDuplicateInstrument(view, state, edit);
     }
     ImGui::SameLine();
-    if (DrawProgramButton("Delete", ProgramButton::kDelete, width[2], chosen, busy, state) && chosen)
+    if (DrawProgramButton(kProgramButtons[2], ProgramButton::kDelete, width[2], chosen, busy, state) && chosen)
     {
         SarDeleteInstrument(view, programs, state, edit);
     }
@@ -764,20 +767,22 @@ void ByteRow(const ByteField& field, const Region& region, const std::string& fo
 {
     FieldLabel(field.label, grey_tip != nullptr ? grey_tip : field.tooltip, grey_tip != nullptr);
     ImGui::BeginDisabled(grey_tip != nullptr);
-    const bool holding = state.held && state.held_name == field.name;
+    ImGui::PushID(field.label);
+    const ImGuiID slider = ImGui::GetID("##value");
+    const bool holding = state.held && state.held_slider == slider;
     Region changed = holding ? *state.held : region;
     auto shown = static_cast<float>(ByteOf(changed.values, field.field));
     const SliderRange typed{0.0f, field.typed_high};
-    ImGui::PushID(field.label);
     if (ValueSlider("##value", &shown, {0.0f, field.high}, field.reset, format.c_str(),
                     ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), &typed))
     {
         ByteOf(changed.values, field.field) =
             static_cast<uint8_t>(std::lround(std::clamp(shown, 0.0f, field.typed_high)));
         state.held = changed;
+        state.held_slider = slider;
         state.held_name = field.name;
     }
-    *released = *released || (SliderReleased() && state.held && state.held_name == field.name);
+    *released = *released || (SliderReleased() && state.held && state.held_slider == slider);
     ImGui::PopID();
     ImGui::EndDisabled();
 }
@@ -786,7 +791,8 @@ void ByteRow(const ByteField& field, const Region& region, const std::string& fo
 void TuningRow(const Region& region, BankEditorState& state, bool* released)
 {
     FieldLabel("Tuning", kTuningTip);
-    const bool holding = state.held && state.held_name == "Tuning";
+    const ImGuiID slider = ImGui::GetID("##tuning");
+    const bool holding = state.held && state.held_slider == slider;
     Region changed = holding ? *state.held : region;
     const double pitch = std::max(static_cast<double>(changed.values.pitch), 1e-6);
     auto cents = static_cast<float>(1200.0 * std::log2(pitch));
@@ -796,9 +802,10 @@ void TuningRow(const Region& region, BankEditorState& state, bool* released)
     {
         changed.values.pitch = static_cast<float>(std::exp2(std::round(cents) / 1200.0));
         state.held = changed;
+        state.held_slider = slider;
         state.held_name = "Tuning";
     }
-    *released = *released || (SliderReleased() && state.held && state.held_name == "Tuning");
+    *released = *released || (SliderReleased() && state.held && state.held_slider == slider);
 }
 
 // The row of the wave of region `place` of `regions`, from a menu of the archive's waves.
@@ -968,8 +975,9 @@ void DrawFacts(const BankView& view, ImVec2 pos, ImVec2 size, bool top)
     }
     else
     {
-        ImGui::TextColored(kMuted, "Edits affect %zu sequence sound%s: %s.", view.sounds.size(),
-                           view.sounds.size() == 1 ? "" : "s", sounds.c_str());
+        ImGui::TextColored(kMuted, "Edits affect %s: %s.",
+                           xsflib::Counted(view.sounds.size(), "sequence sound", "sequence sounds").c_str(),
+                           sounds.c_str());
         if (ImGui::IsItemHovered() && view.sounds.size() > 4)
         {
             std::string all;
@@ -1000,7 +1008,7 @@ void DrawFacts(const BankView& view, ImVec2 pos, ImVec2 size, bool top)
 BankEdit DrawBankEditor(const BankView& view, BankEditorState& state, const ShownItem& bank, bool busy, bool* open)
 {
     // A window over the middle of the main window, in the style of the effects' windows. The user can make it larger.
-    const std::string title = "Bank Editor - " + view.name + "###BankEditor";
+    const std::string title = BankEditorTitle(view.name);
     BankEdit edit;
     if (!BeginBankEditorWindow(title, state, open))
     {

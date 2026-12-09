@@ -79,6 +79,7 @@
 
 #include "checked_archive.h"
 #include "checked_saves.h"
+#include "edit/converted_song.h"
 #include "edit/converter.h"
 #include "edit/timelines.h"
 #include "format/archive.h"
@@ -148,7 +149,9 @@ namespace
 {
 
 namespace commands = ntdlib::commands;
+namespace edit = hokuto::edit;
 namespace nwsnd = ntdlib::nwsnd;
+using hokuto::edit::converter_detail::kLabelPrefix;
 using hokuto::tools::CheckedArchive;
 using hokuto::tools::converter::CheckEdits;
 using hokuto::tools::converter::NotesOf;
@@ -174,9 +177,11 @@ std::string SongName(const commands::Sequence& sequence)
 {
     for (const commands::Label& label : sequence.labels)
     {
-        if (label.item == 0 && label.name.starts_with("SMF_") && label.name.ends_with("_Begin"))
+        constexpr std::string_view kBegin = "_Begin";
+        if (label.item == 0 && label.name.starts_with(kLabelPrefix) && label.name.ends_with(kBegin) &&
+            label.name.size() >= kLabelPrefix.size() + kBegin.size())
         {
-            return label.name.substr(4, label.name.size() - 10);
+            return label.name.substr(kLabelPrefix.size(), label.name.size() - kLabelPrefix.size() - kBegin.size());
         }
     }
 
@@ -202,7 +207,7 @@ uint32_t TimebaseOf(const commands::Sequence& sequence)
 // by hand can hold code of its own before them.
 std::pair<std::size_t, std::size_t> TracksOf(const commands::Sequence& layout, const std::string& name)
 {
-    const std::string track = "SMF_" + name + "_Track_";
+    const std::string track = std::string(kLabelPrefix) + name + "_" + edit::kTrackLabel;
     std::size_t first = layout.items.size();
     std::size_t end = layout.items.size();
     for (const commands::Label& label : layout.labels)

@@ -24,12 +24,15 @@
 #include "ntdlib/sar/bank_file.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/wave_file.h"
+#include "xsflib/text.h"
 
+#include "edit/conversion_warnings.h"
 #include "edit/other_console.h"
 #include "edit/other_console_parts.h"
 #include "edit/wii_programs.h"
 #include "format/kinds.h"
 #include "song/items.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -161,7 +164,7 @@ std::span<const uint8_t> BankBytesOf(const sar::SoundArchive& archive, uint32_t 
         song::ItemFile(archive, {.kind = song::ItemKind::kBank, .index = static_cast<uint32_t>(*index)});
     if (file.empty())
     {
-        throw std::invalid_argument("The archive has no file for the bank.");
+        throw std::invalid_argument(song::NoFileFor("the bank"));
     }
 
     return file;
@@ -213,11 +216,11 @@ sar::BankFile WithOnlyInstruments(sar::BankFile bank, const std::set<uint32_t>& 
 // The warning about `left` waves of bank `name` that the Wii doesn't play.
 std::string LeftWavesWarning(std::size_t left, const std::string& name)
 {
-    return std::to_string(left) + (left == 1 ? " wave of bank " : " waves of bank ") + name +
-           (left == 1 ? " is left out because it uses an encoding that the Wii can't play, such as IMA-ADPCM. Its "
-                        "regions are silent."
-                      : " are left out because they use an encoding that the Wii can't play, such as IMA-ADPCM. Their "
-                        "regions are silent.");
+    return xsflib::Counted(left, "wave of bank ", "waves of bank ") + name +
+           (left == 1 ? " is left out because it uses " + std::string(kWiiCantPlay) +
+                            ", such as IMA-ADPCM. Its regions are silent."
+                      : " are left out because they use " + std::string(kWiiCantPlay) +
+                            ", such as IMA-ADPCM. Their regions are silent.");
 }
 
 // Bank `id` of `archive` as a bank of the Wii with an RWAR of its waves (ntdlib::rsar::WiiBankOf and WiiWaveOf). The
@@ -241,7 +244,7 @@ WiiBank WiiBankFrom(Song& song, const sar::SoundArchive& archive, uint32_t id, W
     }
     catch (const std::exception& error)
     {
-        song.result.warnings.push_back("Bank " + bank.name + " is left out. " + format::AsSentence(error.what()) +
+        song.result.warnings.push_back(kBankStart + bank.name + kLeftOut + " " + format::AsSentence(error.what()) +
                                        " The sound uses an empty bank instead.");
         bank.files = ntdlib::rsar::BankFile::FromInstruments(kWiiBankVersion, {}, {}).Write();
     }
@@ -278,7 +281,7 @@ WiiBank MergedWiiBank(Song& song, const sar::SoundArchive& archive, std::span<co
 {
     MergedBank<ntdlib::rsar::WaveFile> merged = MergedBankOf<ntdlib::rsar::WaveFile>(
         song, archive, banks, programs, read, trim, ntdlib::rsar::WiiWaveOf,
-        "A Wii sound can use only one bank because NW4R SND has no bank select. ", LeftWavesWarning);
+        "A Wii" + std::string(kOneBankOnly) + "NW4R SND has no bank select. ", LeftWavesWarning);
 
     return WiiBank{.name = std::move(merged.name),
                    .files = ntdlib::rsar::WiiBankOf(merged.file, kWiiBankVersion, merged.waves).Write()};
@@ -308,17 +311,16 @@ void AddOneBankWarnings(Song& song, const sar::SoundArchive& archive, std::span<
         if (!programs)
         {
             stays += " A " + console +
-                     " sound can use only one bank. Notes that select another slot use the bank in the first slot. "
-                     "Hokuto can't follow the bank selects of the sequence.";
+                     " sound can use only one bank. Notes that select another slot use the bank in the first slot. " +
+                     kCantFollowSelects;
         }
         else if (programs->unknown_slots)
         {
-            stays += one ? " Only a variable or a random number selects its slot."
-                         : " Only a variable or a random number selects their slots.";
+            stays += kOnlyVariableSelects + std::string(one ? "its slot." : "their slots.");
         }
         else
         {
-            stays += one ? " None of the notes use it." : " None of the notes use them.";
+            stays += kNoNotesUse + std::string(one ? "it." : "them.");
         }
 
         song.result.warnings.push_back(stays);
@@ -328,10 +330,9 @@ void AddOneBankWarnings(Song& song, const sar::SoundArchive& archive, std::span<
     {
         const bool one = programs->unsure_notes == 1;
         song.result.warnings.push_back(
-            std::to_string(programs->unsure_notes) +
-            (one ? " note command may play a different instrument on the "
-                 : " note commands may play different instruments on the ") +
-            console + " than on the " + song::ConsoleName(from) +
+            std::to_string(programs->unsure_notes) + kNoteCommand +
+            (one ? " may play a different instrument on the " : "s may play different instruments on the ") + console +
+            " than on the " + song::ConsoleName(from) +
             (one ? ". Its bank slot or program comes from a variable or a random number, or differs between the "
                    "paths that reach it."
                  : ". Their bank slots or programs come from a variable or a random number, or differ between the "
@@ -351,7 +352,7 @@ ntdlib::rsar::BankFile WiiBankOfFile(std::span<const uint8_t> bytes, sar::Flavor
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the bank. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the bank", error.what()));
     }
 
     return ntdlib::rsar::WiiBankOf(BankFileOfRegions(bank), version, waves);

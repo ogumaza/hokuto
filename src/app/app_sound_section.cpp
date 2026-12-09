@@ -18,6 +18,7 @@
 #include "edit/tables.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::app
 {
@@ -48,7 +49,7 @@ ActionNames SoundChangeNames(const SoundView& view, const edit::SoundChange& cha
             {
                 const int track = std::countr_zero(turned);
                 return {"Change Tracks",
-                        where + "Track " + std::to_string(track) + ((change.to & turned) != 0 ? " on" : " off")};
+                        where + format::TrackName(track) + ((change.to & turned) != 0 ? " on" : " off")};
             }
             break;
         }

@@ -104,6 +104,13 @@ std::vector<GroupOption> GroupOptions(std::span<const Group> groups, std::span<c
 format::File JoinGroups(const format::File& file, std::span<const uint32_t> groups, std::span<const uint32_t> items,
                         std::span<const uint32_t> before, std::span<const std::string> new_groups = {});
 
+// The ends of two refusals of JoinGroups, after "Group" and the group's name: a link to a file that only groups hold,
+// and a file that Hokuto can't read, after the file's ID. A group option that names such a file ends the same way.
+inline constexpr char kGroupLinksRefusal[] =
+    " contains links to archive files. A file that it would require exists only inside groups. Hokuto can't link to "
+    "it.";
+inline constexpr char kUnreadableGroupFile[] = ", but Hokuto can't read that file.";
+
 // The files of `needed` that a group with the files `held` gains: those missing from `held`, each once. A group that
 // loads the old item or the model, the first file of `before`, gains only those missing from `before`.
 std::vector<uint32_t> Taken(std::span<const uint32_t> needed, std::span<const uint32_t> held,

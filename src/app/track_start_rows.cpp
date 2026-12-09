@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "app/theme.h"
@@ -91,8 +92,9 @@ float DrawTrackStart(ImDrawList* draw, ImVec2 pos, float width, const TrackView&
     ImGui::PushID("track start");
 
     // The rows' heading, in capitals as the Sound section's.
-    const ImVec2 caps = CapsSize("Start");
-    DrawCaps(draw, ImVec2(pos.x, pos.y + height - caps.y - Px(6.0f)), theme::kTextMuted, "Start");
+    constexpr std::string_view kTitle = "Start";
+    const ImVec2 caps = CapsSize(kTitle);
+    DrawCaps(draw, ImVec2(pos.x, pos.y + height - caps.y - Px(6.0f)), theme::kTextMuted, kTitle);
     pos.y += height;
 
     // Mute at Start: the 3DS mutes the track, and the Wii U and the Switch turn it down to a volume of 0.

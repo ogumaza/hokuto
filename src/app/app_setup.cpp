@@ -220,9 +220,7 @@ void App::DrawControlBar()
 
 void App::DrawAudioSection()
 {
-    const ImVec2 heading = ImGui::GetCursorScreenPos();
-    DrawCaps(ImGui::GetWindowDrawList(), heading, theme::kTextMuted, "Audio System");
-    ImGui::Dummy(CapsSize("Audio System"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "Audio System");
     ImGui::Spacing();
     if (ImGui::BeginTable("##audio", 2))
     {
@@ -258,9 +256,7 @@ void App::DrawAudioSection()
 
 void App::DrawDsKeySection()
 {
-    const ImVec2 ds = ImGui::GetCursorScreenPos();
-    DrawCaps(ImGui::GetWindowDrawList(), ds, theme::kTextMuted, "DS");
-    ImGui::Dummy(CapsSize("DS"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "DS");
     ImGui::Spacing();
     if (ImGui::BeginTable("##ds", 2))
     {
@@ -410,16 +406,14 @@ void App::DrawProjectSetup()
     // switch plays the shown sound on another console's engine. A choice of a mixing mode gives it to every sound. The
     // mixer's switch gives the shown sound another. A mode that Hokuto doesn't play on the file's console shows grey,
     // and its tooltip says why.
-    DrawCaps(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), theme::kTextMuted, "Project");
-    ImGui::Dummy(CapsSize("Project"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "Project");
     ImGui::Spacing();
     const std::optional<format::Mixing> mixing = DrawProjectSection(document);
 
     // The file's tags, a box of text for each key that the program offers. A box that the user empties removes its tag.
     ImGui::Spacing();
     ImGui::Spacing();
-    DrawCaps(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), theme::kTextMuted, "Tags");
-    ImGui::Dummy(CapsSize("Tags"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "Tags");
     ImGui::Spacing();
     const std::optional<std::pair<std::string, std::string>> change = DrawTagsSection(document);
     ImGui::End();
@@ -439,8 +433,7 @@ void App::DrawProjectSetup()
 void App::DrawNewProjectEngine()
 {
     // The console whose rules the new file plays by. Project Setup shows it as the console.
-    DrawCaps(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), theme::kTextMuted, "Project");
-    ImGui::Dummy(CapsSize("Project"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "Project");
     ImGui::Spacing();
     if (ImGui::BeginTable("##new", 2))
     {
@@ -502,19 +495,18 @@ void App::DrawNewProject()
     // Cancel and Create sit at the right. The Import window's buttons sit there too.
     ImGui::Spacing();
     ImGui::Spacing();
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float buttons = ImGui::CalcTextSize("Cancel").x + ImGui::CalcTextSize("Create").x +
-                          style.FramePadding.x * 4.0f + style.ItemSpacing.x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttons);
+    constexpr const char* kCancel = "Cancel";
+    constexpr const char* kCreate = "Create";
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ButtonsWidth({kCancel, kCreate}));
     bool create = false;
-    if (ImGui::Button("Cancel"))
+    if (ImGui::Button(kCancel))
     {
         new_project_open_ = false;
     }
     ImGui::SameLine();
     // Create waits for the exports of the Audio Mixdown window, as New Project does. The new file would stop them.
     ImGui::BeginDisabled(MixdownRunning());
-    if (PrimaryButton("Create"))
+    if (PrimaryButton(kCreate))
     {
         create = true;
     }
@@ -563,9 +555,7 @@ void App::DrawPreferences()
     }
 
     // The tracks' colours.
-    const ImVec2 heading = ImGui::GetCursorScreenPos();
-    DrawCaps(ImGui::GetWindowDrawList(), heading, theme::kTextMuted, "Tracks");
-    ImGui::Dummy(CapsSize("Tracks"));
+    DrawDialogHeading(ImGui::GetWindowDrawList(), "Tracks");
     ImGui::Spacing();
     if (ImGui::BeginTable("##tracks", 2))
     {

@@ -17,6 +17,7 @@
 
 #include <cmath>
 
+#include "agblib/konami/seqformat.h"
 #include "agblib/konami/sequencer.h"
 #include "xsflib/wav.h"
 
@@ -86,11 +87,11 @@ void TestSongsAndSamples()
     XSFLIB_CHECK(rom->info.song_count == 2);
     XSFLIB_CHECK(rom->info.sample_table == kRomBase + kSampleTable);
     XSFLIB_CHECK(song::KonamiSounds(*rom) == (std::vector<uint32_t>{0, 1}));
-    XSFLIB_CHECK(song::KonamiSoundName(*rom, 0) == "Song 00");
-    XSFLIB_CHECK(song::KonamiSoundName(*rom, 1) == "Song 01");
+    SEQLIB_CHECK_EQ(song::KonamiSoundName(*rom, 0), "Song 00");
+    SEQLIB_CHECK_EQ(song::KonamiSoundName(*rom, 1), "Song 01");
     XSFLIB_CHECK(song::KonamiRate(*rom) == 65536);
     XSFLIB_CHECK(song::KonamiSamples(*rom) == (std::vector<int>{0, 1}));
-    XSFLIB_CHECK(song::KonamiSampleName(1) == "Sample 0001");
+    SEQLIB_CHECK_EQ(song::KonamiSampleName(1), "Sample 0001");
     XSFLIB_CHECK(song::KonamiTrackPrograms(*rom, 0) == (std::vector<uint32_t>{0x40}));
     XSFLIB_CHECK(song::KonamiTrackPrograms(*rom, 1).empty());
 
@@ -219,13 +220,8 @@ void TestReadsVolumeStart()
     const std::shared_ptr<const KonamiRom> rom = song::LoadKonamiRom(cart);
     SEQLIB_REQUIRE(rom);
 
-    // ntdlib's model of the driver: in the frame of the volume command, the track starts its channel at note 26.
-    const std::unique_ptr<konami::Sequencer> sequencer = konami::Sequencer::Create(rom->rom, rom->info, 0);
-    konami::TrackOutput at_volume;
-    for (int frame = 0; frame <= 8; frame++)
-    {
-        at_volume = sequencer->Step()[0];
-    }
+    // agblib's model of the driver: in the frame of the volume command, the track starts its channel at note 26.
+    const konami::TrackOutput at_volume = TrackOutputsOf(*rom, 0, 9).back();
     XSFLIB_CHECK(at_volume.trig == 1);
     XSFLIB_CHECK(at_volume.vol == 2);
     XSFLIB_CHECK(at_volume.pitch == 26 * 32);
@@ -245,6 +241,94 @@ void TestReadsVolumeStart()
     XSFLIB_CHECK(notes[1].velocity == 17);
     XSFLIB_CHECK(notes[1].command == kTrack + 7);
     XSFLIB_CHECK(notes[1].stretch == notes[0].stretch);
+}
+
+// The first cart with `track` as track 0 of song 0, at 0x200, and the ROM that it makes.
+std::shared_ptr<const KonamiRom> RomWithTrack(const std::vector<uint8_t>& track)
+{
+    constexpr uint32_t kTrackAt = 0x200;
+    std::vector<uint8_t> cart = FirstCart();
+    std::ranges::copy(track, cart.begin() + kTrackAt);
+    Put16(cart, kSongTable + 4, kTrackAt - kSong0);
+    return song::LoadKonamiRom(cart);
+}
+
+// What track 0 of `rom` sends to its channel in frame `frame` of song 0 on agblib's model of the driver.
+konami::TrackOutput OutputAt(const KonamiRom& rom, int frame)
+{
+    return TrackOutputsOf(rom, 0, frame + 1).back();
+}
+
+// A volume command starts the channel again after a note command that sounds too. The arrangement shows a second note,
+// which names the volume command and shows its volume, at the key of the note command. A duty command between the two
+// sets the duty of the second note. Track 0 of the first cart's song 0 takes these bytes:
+//
+//     +0: 00          wait 0
+//     +1: D3 18       note 24 at volume 3, at tick 0
+//     +3: 04          wait 4
+//     +4: 81          duty 1, at tick 4
+//     +5: 00          wait 0
+//     +6: C5          volume 5, at tick 4: the channel starts again, at note 24
+//     +7: 04          wait 4
+//     +8: E0          rest, at tick 8
+//     +9: 00          wait 0
+//    +10: F3          the loop's start, at tick 8
+//    +11: 00          wait 0
+//    +12: E0          rest, at tick 8
+//    +13: 18          wait 24
+//    +14: FE          end until the song loops, at tick 32
+//
+// A volume command before any note command starts the channel too, at the pitch that the track starts with. The note
+// names the volume command and shows its volume:
+//
+//     +0: 00          wait 0
+//     +1: C5          volume 5, at tick 0
+//     +2: 04          wait 4
+//     +3: E0          rest, at tick 4
+//     +4: 00          wait 0
+//     +5: F3          the loop's start, at tick 4
+//     +6: 00          wait 0
+//     +7: E0          rest, at tick 4
+//     +8: 18          wait 24
+//     +9: FE          end until the song loops, at tick 28
+void TestReadsVolumeStartAfterNote()
+{
+    constexpr uint32_t kTrack = 0x200 - kSong0;
+    const std::shared_ptr<const KonamiRom> rom =
+        RomWithTrack({0x00, 0xD3, 0x18, 0x04, 0x81, 0x00, 0xC5, 0x04, 0xE0, 0x00, 0xF3, 0x00, 0xE0, 0x18, 0xFE});
+    SEQLIB_REQUIRE(rom);
+    const konami::TrackOutput at_volume = OutputAt(*rom, 4);
+    XSFLIB_CHECK(at_volume.trig == 1);
+    XSFLIB_CHECK(at_volume.vol == 5);
+    XSFLIB_CHECK(at_volume.pitch == 24 * 32);
+    XSFLIB_CHECK(at_volume.b2 == konami::DutyByteFor(0x81));
+
+    const Sequence read = song::ReadSequence(*rom, 0);
+    SEQLIB_REQUIRE(TrackOf(read, 0));
+    const std::vector<song::Note>& notes = TrackOf(read, 0)->notes;
+    SEQLIB_REQUIRE(notes.size() == 2);
+    XSFLIB_CHECK(notes[0].start == 0 && notes[0].length == 4);
+    XSFLIB_CHECK(notes[0].velocity == 25);
+    XSFLIB_CHECK(notes[0].command == kTrack + 1);
+    XSFLIB_CHECK(notes[1].start == 4 && notes[1].length == 4);
+    XSFLIB_CHECK(notes[1].key == notes[0].key);
+    XSFLIB_CHECK(notes[1].velocity == 42);
+    XSFLIB_CHECK(notes[1].command == kTrack + 6);
+    XSFLIB_CHECK(notes[1].program != notes[0].program);
+
+    const std::shared_ptr<const KonamiRom> bare =
+        RomWithTrack({0x00, 0xC5, 0x04, 0xE0, 0x00, 0xF3, 0x00, 0xE0, 0x18, 0xFE});
+    SEQLIB_REQUIRE(bare);
+    const konami::TrackOutput first = OutputAt(*bare, 0);
+    XSFLIB_CHECK(first.trig == 1);
+    XSFLIB_CHECK(first.vol == 5);
+    const Sequence bare_read = song::ReadSequence(*bare, 0);
+    SEQLIB_REQUIRE(TrackOf(bare_read, 0));
+    const std::vector<song::Note>& bare_notes = TrackOf(bare_read, 0)->notes;
+    SEQLIB_REQUIRE(bare_notes.size() == 1);
+    XSFLIB_CHECK(bare_notes[0].start == 0 && bare_notes[0].length == 4);
+    XSFLIB_CHECK(bare_notes[0].velocity == 42);
+    XSFLIB_CHECK(bare_notes[0].command == kTrack + 1);
 }
 
 // A sound of a Konami cart, loaded for the model.
@@ -676,6 +760,7 @@ int main()
                                         TestSongsAndSamples();
                                         TestRead();
                                         TestReadsVolumeStart();
+                                        TestReadsVolumeStartAfterNote();
                                         for (const std::vector<uint8_t>& cart : {FirstCart(), LaterCart()})
                                         {
                                             for (const uint32_t sound : {0u, 1u})

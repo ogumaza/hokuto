@@ -120,7 +120,7 @@ std::optional<Replacement> App::WaveImport(std::vector<uint8_t> bytes, const std
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return std::nullopt;
     }
 
@@ -168,7 +168,7 @@ std::optional<Replacement> App::WiiWaveImport(std::vector<uint8_t> bytes, const 
     }
     catch (const std::exception& error)
     {
-        ShowMessage("Can't import " + name + ". " + format::AsSentence(error.what()));
+        ShowMessage(format::CantText("import " + name, error.what()));
         return std::nullopt;
     }
 
@@ -275,7 +275,7 @@ std::optional<Replacement> App::StreamImport(std::vector<uint8_t> bytes, const s
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't import " + file_name + ". " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("import " + file_name, error.what()));
             return std::nullopt;
         }
     }
@@ -326,7 +326,7 @@ std::optional<Replacement> App::WiiStreamImport(std::vector<uint8_t> bytes, cons
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't import " + file_name + ". " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("import " + file_name, error.what()));
             return std::nullopt;
         }
     }

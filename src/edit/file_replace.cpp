@@ -26,6 +26,7 @@
 #include "edit/files_parts.h"
 #include "format/archive.h"
 #include "format/kinds.h"
+#include "format/sequence_encodings.h"
 #include "song/archive.h"
 
 namespace hokuto::edit
@@ -34,20 +35,24 @@ namespace hokuto::edit
 namespace
 {
 
+// The texts that more than one place of this file writes.
+constexpr char kUpdateTables[] = "update the archive tables for the new file";
+
 namespace sar = ntdlib::sar;
 using files_parts::BanksNaming;
 using files_parts::BytesOfCopy;
 using files_parts::Names;
 using files_parts::WaveSoundsPlaying;
 
-// The pieces in which each copy of file `file_id` of `file`, a file of the 3DS, the Wii U or the Switch, holds `bytes`
-// in the place of the present file. A group's copy that names the present file's waves at other places takes `bytes`
-// with those places (BytesOfCopy). The present file is the one that the archive that `file` builds gives, with the
-// group files. Throws the exceptions of ntdlib's ReplaceFile.
-sar::ReplacedPieces ReplacedCopies(const format::File& file, uint32_t file_id, std::span<const uint8_t> bytes)
+// The pieces in which each copy of file `file_id` of `file`, a file of the 3DS, the Wii U or the Switch, contains
+// `bytes` in the place of the current file, from `sequences` (format::WithSequences). A group's copy that names the
+// current file's waves at other places takes `bytes` with those places (BytesOfCopy). The current file is the one that
+// the archive that `file` builds gives, with the group files. Throws the exceptions of ntdlib's ReplaceFile.
+template <typename Sequences>
+sar::ReplacedPieces ReplacedCopies(const format::File& file, Sequences sequences, uint32_t file_id,
+                                   std::span<const uint8_t> bytes)
 {
     const format::NativeArchive& native = *file.native;
-    const std::vector<ntdlib::commands::Sequence> sequences = format::CopySequences(file);
     const std::vector<sar::GroupFileLayout> group_files = format::GroupFileLayouts(native);
     const std::vector<sar::FileCopy> copies =
         sar::FileCopies(FlavorOf(native), sequences, *native.pieces, native.fields, group_files, file_id);
@@ -86,51 +91,52 @@ sar::ReplacedPieces ReplacedPiecesOf(const format::File& file, uint32_t file_id,
     {
         if (native.engine == format::Engine::kWii)
         {
-            pieces.pieces = ntdlib::rsar::ReplaceFile(format::BuildOfWiiArchive(native), format::CopySequences(file),
-                                                      *native.pieces, native.fields, file_id, bytes, wave_data);
+            pieces.pieces = format::WithSequences(format::ToJoin(file),
+                                                  [&](auto sequences)
+                                                  {
+                                                      return ntdlib::rsar::ReplaceFile(
+                                                          format::BuildOfWiiArchive(native), sequences, *native.pieces,
+                                                          native.fields, file_id, bytes, wave_data);
+                                                  });
         }
         else
         {
-            pieces = ReplacedCopies(file, file_id, bytes);
+            pieces = format::WithSequences(
+                format::ToJoin(file), [&](auto sequences) { return ReplacedCopies(file, sequences, file_id, bytes); });
         }
+    }
+    catch (const sar::RefusedFile& error)
+    {
+        switch (error.Kind())
+        {
+        case sar::FileRefusal::kSharedBytes:
+            throw std::invalid_argument(
+                "Another file in the archive shares the same bytes. That file would change too.");
+        case sar::FileRefusal::kNotAPiece:
+            throw std::invalid_argument(
+                native.engine == format::Engine::kWii
+                    ? "The old file is mixed in with other data in the archive. Can't replace it there. An archive "
+                      "that is cut short can leave a file like this."
+                    : "The old file is mixed in with other data in the archive. Can't replace it there.");
+        case sar::FileRefusal::kNoFile:
+            throw std::invalid_argument("The old file is outside the archive. Can't replace it there.");
+        case sar::FileRefusal::kNoGroupForWaves:
+            throw std::invalid_argument("The old file has no wave data beside it.");
+        case sar::FileRefusal::kNoGroup:
+            throw std::invalid_argument("No group in the archive contains the old file. Can't replace it there.");
+        case sar::FileRefusal::kLinkOutsideArchive:
+            break;
+        }
+
+        throw std::invalid_argument(format::CantText(kUpdateTables, error.what()));
     }
     catch (const std::invalid_argument& error)
     {
-        const std::string reason = error.what();
-        if (reason.find("shares its bytes") != std::string::npos)
-        {
-            throw std::invalid_argument(
-                "Another file in the archive shares the same bytes. That file would change too.");
-        }
-        if (reason.find("isn't a piece of its own") != std::string::npos && native.engine == format::Engine::kWii)
-        {
-            throw std::invalid_argument(
-                "The old file is mixed in with other data in the archive. Can't replace it there. An archive that is "
-                "cut short can leave a file like this.");
-        }
-        if (reason.find("isn't a piece of its own") != std::string::npos)
-        {
-            throw std::invalid_argument(
-                "The old file is mixed in with other data in the archive. Can't replace it there.");
-        }
-        if (reason.find("holds no file") != std::string::npos)
-        {
-            throw std::invalid_argument("The old file is outside the archive. Can't replace it there.");
-        }
-        if (reason.find("no group of the archive holds the wave data") != std::string::npos)
-        {
-            throw std::invalid_argument("The old file has no wave data beside it.");
-        }
-        if (reason.find("no group of the archive holds") != std::string::npos)
-        {
-            throw std::invalid_argument("No group in the archive contains the old file. Can't replace it there.");
-        }
-
-        throw std::invalid_argument("Can't update the archive tables for the new file. " + format::AsSentence(reason));
+        throw std::invalid_argument(format::CantText(kUpdateTables, error.what()));
     }
     catch (const xsflib::FormatError& error)
     {
-        throw std::invalid_argument(std::string("Can't read the archive tables. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the archive tables", error.what()));
     }
 
     return pieces;

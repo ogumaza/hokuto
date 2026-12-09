@@ -24,6 +24,7 @@
 #include "format/drivers.h"
 #include "format/engines.h"
 #include "format/file.h"
+#include "format/messages.h"
 
 namespace hokuto::format
 {
@@ -50,7 +51,6 @@ public:
         static const DriverFacts facts{
             .engine = Engine::kRare,
             .title = FactsOf(Engine::kRare).title,
-            .engine_name = "Rare's",
             .most_revision = kRareMostRevision,
             // The driver's bytes make a choice of a delay's bytes, and keep the byte that the driver ignores in a
             // note-off, a channel pressure and some controllers. They make none of the others.
@@ -71,7 +71,7 @@ public:
         const std::optional<agblib::rare::DriverInfo> info = Detect(read, error);
         if (!info)
         {
-            throw xsflib::FormatError(error.empty() ? "the ROM shows no sign of Rare's driver"
+            throw xsflib::FormatError(error.empty() ? MissingDriver(Engine::kRare)
                                                     : "Rare's tune table holds no tune that Hokuto can read: " + error);
         }
 

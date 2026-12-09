@@ -15,19 +15,23 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "ntdlib/commands/sequence.h"
 #include "ntdlib/commands/units.h"
+#include "xsflib/text.h"
 
 #include "edit/bytecode.h"
 #include "edit/converter.h"
 #include "edit/drivers.h"
 #include "edit/engine_tracks.h"
+#include "edit/messages.h"
 #include "edit/timelines.h"
 #include "edit/track_common.h"
 #include "edit/tracks_parts.h"
+#include "format/messages.h"
 #include "song/ds.h"
 #include "song/track_flow.h"
 
@@ -73,7 +77,7 @@ std::string TracksNamed(uint32_t tracks)
         }
     }
 
-    std::string named = numbers.size() == 1 ? "track " : "tracks ";
+    std::string named = xsflib::Plural(numbers.size(), "track ", "tracks ");
     for (std::size_t i = 0; i < numbers.size(); i++)
     {
         if (i > 0)
@@ -200,18 +204,19 @@ Sequence WithTrack(const Sequence& sequence, std::span<const Command> track, std
 std::string PlaceInTrack(const std::string& name)
 {
     std::string place = name;
-    for (std::size_t at = name.find("Track_"); at != std::string::npos; at = name.find("Track_", at + 1))
+    const std::size_t length = std::string_view(kTrackLabel).size();
+    for (std::size_t at = name.find(kTrackLabel); at != std::string::npos; at = name.find(kTrackLabel, at + 1))
     {
-        std::size_t digits = at + 6;
+        std::size_t digits = at + length;
         while (digits < name.size() && name[digits] >= '0' && name[digits] <= '9')
         {
             digits++;
         }
-        if (digits > at + 6 && digits == name.size())
+        if (digits > at + length && digits == name.size())
         {
             place = "Start";
         }
-        else if (digits > at + 6 && name[digits] == '_')
+        else if (digits > at + length && name[digits] == '_')
         {
             place = name.substr(digits + 1);
         }
@@ -316,7 +321,7 @@ uint32_t AllocationOf(const format::File& file, const Sequence& sequence, uint32
 
 std::string TrackLabel(const format::File& file, uint32_t sound, int number)
 {
-    const std::string track = "Track_" + std::to_string(number);
+    const std::string track = kTrackLabel + std::to_string(number);
     return ConsoleOf(file).engine == format::Engine::kDs ? track
                                                          : file.native->tables->sounds[sound].name + "_" + track;
 }
@@ -449,7 +454,7 @@ TrackEdit WithNewTrack(const format::File& file, SoundStart start, uint32_t soun
     }
     catch (const std::exception&)
     {
-        throw std::invalid_argument("This console's sequence format can't store the commands of the new track.");
+        throw std::invalid_argument(kTrackNotStorable);
     }
 
     // The sounds' starts and the end move with their items. The sound's entry allocates the track.
@@ -598,8 +603,8 @@ format::File RemoveArchiveTrack(const format::File& file, std::span<const std::o
     if (opened != 0)
     {
         const std::string named = TracksNamed(opened);
-        throw std::invalid_argument("Track " + std::to_string(track) + " opens " + named + ". Remove " +
-                                    (std::popcount(opened) == 1 ? named : "them") + " first.");
+        throw std::invalid_argument(format::TrackName(track) + " opens " + named + ". Remove " +
+                                    xsflib::Plural(std::popcount(opened), named, "them") + " first.");
     }
 
     // On the DS, the track's copies go with it (song::DsTrackCopies). A copy would go on playing the track's commands.

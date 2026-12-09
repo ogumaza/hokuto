@@ -42,6 +42,9 @@ using track_detail::SoundStart;
 using track_detail::StartOf;
 using track_detail::TrailingDataStart;
 
+// The texts that more than one place of this file writes.
+constexpr char kNoTrackHeader[] = "Hokuto finds no header of the song's tracks.";
+
 // A song of Nintendo R&D2's driver counts 24 ticks to a quarter note.
 constexpr int kRd2TicksPerQuarter = 24;
 
@@ -58,13 +61,13 @@ uint32_t Rd2TrackCount(const Sequence& sequence)
     }
     if (sequence.items.empty() || sequence.items[0].kind != Kind::kData || sequence.items[0].bytes.size() != 2)
     {
-        throw std::invalid_argument("Hokuto finds no header of the song's tracks.");
+        throw std::invalid_argument(kNoTrackHeader);
     }
 
     const int count = static_cast<int8_t>(sequence.items[0].bytes[0]);
     if (count <= 0 || static_cast<std::size_t>(count) >= sequence.items.size())
     {
-        throw std::invalid_argument("Hokuto finds no header of the song's tracks.");
+        throw std::invalid_argument(kNoTrackHeader);
     }
 
     for (int entry = 1; entry <= count; entry++)
@@ -72,7 +75,7 @@ uint32_t Rd2TrackCount(const Sequence& sequence)
         const Command& item = sequence.items[static_cast<std::size_t>(entry)];
         if (item.kind != Kind::kOpenTrack || item.encoding.opcode != agblib::rd2::kHeaderEntry)
         {
-            throw std::invalid_argument("Hokuto finds no header of the song's tracks.");
+            throw std::invalid_argument(kNoTrackHeader);
         }
     }
 

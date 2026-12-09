@@ -269,8 +269,8 @@ void TestLayers()
     XSFLIB_CHECK(hokuto::edit::LayOutConverted(laid_out, song.hints, false) == song.timeline);
 
     // Without `joins_layers`, the 17 channels are too many.
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([] { SongOfMidi(Layers(), "x"); }) ==
-                 "The MIDI file has events for more than 16 tracks. NintendoWare sequences have at most 16 tracks.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([] { SongOfMidi(Layers(), "x"); }),
+                    "The MIDI file has events for more than 16 tracks. NintendoWare sequences have at most 16 tracks.");
 
     // Control change 111 starts the loop where no marker does, and the loop ends at the file's end.
     midi::FileBuilder marked(480);
@@ -605,8 +605,8 @@ void TestRefusals()
 
     midi::FileBuilder silent(480);
     silent.AddTrack().Tempo(0, 500000);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { SongOfMidi(silent.Encode(), "x"); }) ==
-                 "The MIDI file has no notes.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { SongOfMidi(silent.Encode(), "x"); }),
+                    "The MIDI file has no notes.");
 
     midi::FileBuilder backwards(480);
     midi::TrackBuilder& track = backwards.AddTrack();
@@ -614,8 +614,8 @@ void TestRefusals()
     track.Meta(960, 0x06, "loopEnd");
     track.NoteOn(0, 0, 60, 100);
     track.NoteOff(480, 0, 60);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { SongOfMidi(backwards.Encode(), "x"); }) ==
-                 "The loop end in the MIDI file doesn't come after the loop start.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { SongOfMidi(backwards.Encode(), "x"); }),
+                    "The loop end in the MIDI file doesn't come after the loop start.");
 
     midi::FileBuilder many(480);
     midi::TrackBuilder& wide = many.AddTrack();
@@ -625,14 +625,14 @@ void TestRefusals()
         next.NoteOn(0, t % 16, 60, 100);
         next.NoteOff(480, t % 16, 60);
     }
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { SongOfMidi(many.Encode(), "x"); }) ==
-                 "The MIDI file has events for more than 16 tracks. NintendoWare sequences have at most 16 tracks.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { SongOfMidi(many.Encode(), "x"); }),
+                    "The MIDI file has events for more than 16 tracks. NintendoWare sequences have at most 16 tracks.");
 
     std::vector<uint8_t> smpte = TwoTracks();
     smpte[12] = 0xE7;
     smpte[13] = 0x28;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { SongOfMidi(smpte, "x"); }) ==
-                 "The MIDI file uses SMPTE time. Hokuto supports only ticks per quarter note.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { SongOfMidi(smpte, "x"); }),
+                    "The MIDI file uses SMPTE time. Hokuto supports only ticks per quarter note.");
 }
 
 // A sample of `points` points of a saw, with its root key at `root` and a loop over its second half.

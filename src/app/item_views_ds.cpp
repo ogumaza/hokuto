@@ -21,6 +21,7 @@
 #include "ntdlib/sdat/decode.h"
 #include "ntdlib/sdat/formats.h"
 #include "ntdlib/wave/decode.h"
+#include "xsflib/text.h"
 
 #include "app/item_views.h"
 #include "app/item_views_parts.h"
@@ -33,6 +34,7 @@
 #include "song/ds.h"
 #include "song/dse.h"
 #include "song/items.h"
+#include "song/messages.h"
 
 namespace hokuto::app
 {
@@ -137,7 +139,8 @@ std::string DsWaveReach(const song::DsArchive& archive, uint32_t wave_archive, u
         }
         if (!programs.empty())
         {
-            std::string line = song::DsBankName(archive, bank) + (programs.size() == 1 ? " (program " : " (programs ");
+            std::string line =
+                song::DsBankName(archive, bank) + xsflib::Plural(programs.size(), " (program ", " (programs ");
             for (const uint32_t program : programs)
             {
                 line += (program == *programs.begin() ? "" : ", ") + std::to_string(program);
@@ -264,7 +267,8 @@ WaveView MakeDseWaveView(const song::DseSet& set, uint32_t bank, uint32_t wave)
             continue;
         }
 
-        std::string line = song::DseBankName(*other.bank) + (programs.size() == 1 ? " (program " : " (programs ");
+        std::string line =
+            song::DseBankName(*other.bank) + xsflib::Plural(programs.size(), " (program ", " (programs ");
         for (std::size_t i = 0; i < programs.size(); ++i)
         {
             line += (i == 0 ? "" : ", ") + std::to_string(programs[i]);
@@ -277,7 +281,7 @@ WaveView MakeDseWaveView(const song::DseSet& set, uint32_t bank, uint32_t wave)
     if (playing.size() > shown)
     {
         const std::size_t rest = playing.size() - shown;
-        named.push_back(std::to_string(rest) + (rest == 1 ? " more bank" : " more banks"));
+        named.push_back(xsflib::Counted(rest, "more bank", "more banks"));
     }
     view.reach = playing.empty() ? "No bank uses this wave." : "Edits affect " + JoinedNames(named) + ".";
     view.sizes.emplace_back("A new rate or loop doesn't change the size of the bank files.");
@@ -289,7 +293,7 @@ DseBankView MakeDseBankView(const song::DseSet& set, uint32_t bank)
 {
     if (bank >= set.banks.size())
     {
-        throw std::invalid_argument("The image has no bank " + std::to_string(bank) + ".");
+        throw std::invalid_argument(song::NoImageBank(bank));
     }
 
     const song::DseBank& found = set.banks[bank];
@@ -448,7 +452,7 @@ DsBankView MakeDsBankView(const song::DsArchive& archive, uint32_t bank)
     const sdat::Archive& sdat_archive = archive.archive;
     if (bank >= sdat_archive.banks.size() || !sdat_archive.banks[bank])
     {
-        throw std::invalid_argument("The archive has no bank " + std::to_string(bank) + ".");
+        throw std::invalid_argument(song::NoArchiveBank(bank));
     }
     const sdat::BankInfo& info = *sdat_archive.banks[bank];
     const sdat::Bank file = sdat::Bank::Parse(sdat_archive.File(info.file_id));

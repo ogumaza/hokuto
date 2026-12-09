@@ -195,7 +195,7 @@ void TestRead(sar::Flavor flavor)
                  "It's a bank file of the " + console + ", not a wave archive file.");
     XSFLIB_CHECK(refusal(sar_files::WaveArchive(flavor, {}), FileKind::kBank, flavor) ==
                  "It's a wave archive file of the " + console + ", not a bank file.");
-    XSFLIB_CHECK(refusal(unknown, FileKind::kBank, flavor) == "It isn't a bank file.");
+    SEQLIB_CHECK_EQ(refusal(unknown, FileKind::kBank, flavor), "It isn't a bank file.");
     XSFLIB_CHECK(refusal(shorter, FileKind::kBank, flavor) ==
                  "Its header gives a size of " + std::to_string(bank.size()) + " bytes, but the file has " +
                      std::to_string(shorter.size()) + " bytes.");
@@ -268,7 +268,7 @@ void TestConversion(sar::Flavor flavor)
     XSFLIB_CHECK(read_ctr.bytes == Bank(flavor, {{kFirstWavesId, 0}}, {0}) && read_ctr.version == 0x00010000);
     XSFLIB_CHECK(read_ctr.converted && read_ctr.converted->flavor == sar::Flavor::kCtr &&
                  read_ctr.converted->size == ctr.size());
-    XSFLIB_CHECK(refusal == "It isn't a bank file.");
+    SEQLIB_CHECK_EQ(refusal, "It isn't a bank file.");
     XSFLIB_CHECK(newer.version == 0x00010001 &&
                  xsflib::Reader(newer.bytes, flavor == sar::Flavor::kCafe).U32(0x08) == 0x00010001);
     XSFLIB_CHECK(unreadable.starts_with("Can't read the file. "));
@@ -417,10 +417,10 @@ void TestChanges(sar::Flavor flavor)
         XSFLIB_CHECK(sounds.lacked[0].wave_archive == 1 && sounds.lacked[0].count == 1);
         XSFLIB_CHECK(sounds.lacked[0].waves == std::vector<uint32_t>{3});
     }
-    XSFLIB_CHECK(refusal(FileKind::kBank, 2) == "The archive has no such bank.");
-    XSFLIB_CHECK(refusal(FileKind::kWaveArchive, 2) == "The archive has no such wave archive.");
-    XSFLIB_CHECK(refusal(FileKind::kWaveSoundFile, kSong) == "The archive has no such wave sound file.");
-    XSFLIB_CHECK(refusal(FileKind::kWaveSoundFile, 3) == "The archive has no such wave sound file.");
+    SEQLIB_CHECK_EQ(refusal(FileKind::kBank, 2), "The archive has no such bank.");
+    SEQLIB_CHECK_EQ(refusal(FileKind::kWaveArchive, 2), "The archive has no such wave archive.");
+    SEQLIB_CHECK_EQ(refusal(FileKind::kWaveSoundFile, kSong), "The archive has no such wave sound file.");
+    SEQLIB_CHECK_EQ(refusal(FileKind::kWaveSoundFile, 3), "The archive has no such wave sound file.");
 }
 
 // The sounds that play each item, for the Replace window's Play: the song plays the bank in its slot, and with it the
@@ -559,11 +559,11 @@ void TestReplace(sar::Flavor flavor)
         XSFLIB_CHECK(FileOf(*after, id) == FileOf(*before, id));
     }
     XSFLIB_CHECK(hokuto::format::ExportArchive(file) == original && *file.native->pieces != *new_bank.native->pieces);
-    XSFLIB_CHECK(refusal(without, kBankFile) == "The file contains no game archive.");
+    SEQLIB_CHECK_EQ(refusal(without, kBankFile), "The file contains no game archive.");
     XSFLIB_CHECK(refusal(one_run, kBankFile).starts_with("The old file is mixed in with other data in the archive."));
-    XSFLIB_CHECK(refusal(shared, kFirstWavesFile) ==
-                 "Another file in the archive shares the same bytes. That file would change too.");
-    XSFLIB_CHECK(refusal(file, kOutsideFile) == "The old file is outside the archive. Can't replace it there.");
+    SEQLIB_CHECK_EQ(refusal(shared, kFirstWavesFile),
+                    "Another file in the archive shares the same bytes. That file would change too.");
+    SEQLIB_CHECK_EQ(refusal(file, kOutsideFile), "The old file is outside the archive. Can't replace it there.");
 }
 
 // The group's copies of the bank and the wave sound file name their files' waves at other places. A new bank and a new
@@ -702,18 +702,19 @@ void TestWave(sar::Flavor flavor)
     }
     XSFLIB_CHECK(decoded.sample_rate == 22050 && decoded.loop && decoded.loop_start == 2 && decoded.loop_end == 5);
     XSFLIB_CHECK((decoded.channels == std::vector<std::vector<int16_t>>{{100, -200, 300, -400, 500}, {1, 2, 3, 4, 5}}));
-    XSFLIB_CHECK(refusal({1, 2, 3}, kFirstWaves, 1) == "Can't read it as a WAV file: not a RIFF WAVE file.");
-    XSFLIB_CHECK(refusal(seqlib::WavFile(three, 8000), kFirstWaves, 1) ==
-                 "It has 3 channels. A wave can have only one or two.");
-    XSFLIB_CHECK(refusal(seqlib::WavFile(empty, 8000), kFirstWaves, 1) == "It has no samples.");
-    XSFLIB_CHECK(refusal(wav, kFirstWaves, 2) == "The wave archive has 2 waves. There's no wave 2.");
-    XSFLIB_CHECK(refusal(wav, 2, 0) == "The archive has no such wave archive.");
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveArchiveWith(*before, 1, 1, incoming.bytes); }) ==
+    SEQLIB_CHECK_EQ(refusal({1, 2, 3}, kFirstWaves, 1), "Can't read it as a WAV file: not a RIFF WAVE file.");
+    SEQLIB_CHECK_EQ(refusal(seqlib::WavFile(three, 8000), kFirstWaves, 1),
+                    "It has 3 channels. A wave can have only one or two.");
+    SEQLIB_CHECK_EQ(refusal(seqlib::WavFile(empty, 8000), kFirstWaves, 1), "It has no samples.");
+    SEQLIB_CHECK_EQ(refusal(wav, kFirstWaves, 2), "The wave archive has 2 waves. There's no wave 2.");
+    SEQLIB_CHECK_EQ(refusal(wav, 2, 0), "The archive has no such wave archive.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveArchiveWith(*before, 1, 1, incoming.bytes); }),
         "The wave archive has 1 wave. There's no wave 1.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::ReadIncomingWave(wav, *before, kFirstWaves, 1, sar::WaveEncoding::kPcm8); }) ==
-                 "Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&] { hokuto::edit::ReadIncomingWave(wav, *before, kFirstWaves, 1, sar::WaveEncoding::kPcm8); }),
+        "Hokuto can encode waves only as DSP-ADPCM or 16-bit PCM.");
 }
 
 // A stereo WAV file of a sine and of noise, 1000 samples long, with a loop from sample 101 to 990, takes the place of
@@ -831,14 +832,15 @@ void TestResampledWave(sar::Flavor flavor)
     XSFLIB_CHECK(!kept.loop_from_present && kept.loops == 1 && kept.rate == 48000);
     XSFLIB_CHECK(shorter.rate == 48000 && shorter.loop_start == 1200 && shorter.frames == 4000);
     XSFLIB_CHECK(shorter.after_loop == 800 && shorter.wav_frames == 4000 && shorter.loop_from_present);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { read(wav, hokuto::edit::WaveLoop{0, 4801}, std::nullopt); }) ==
-                 "The loop from sample 0 to 4801 isn't valid for the 4800 samples of the WAV file.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { read(wav, hokuto::edit::WaveLoop{1200, 1200}, std::nullopt); }) ==
-                 "The loop from sample 1200 to 1200 isn't valid for the 4800 samples of the WAV file.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { read(wav, std::nullopt, 48000); }) ==
-                 "The new sample rate must be lower than the WAV file's 48000 Hz.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { read(wav, std::nullopt, 0); }) ==
-                 "The new sample rate must be lower than the WAV file's 48000 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { read(wav, hokuto::edit::WaveLoop{0, 4801}, std::nullopt); }),
+                    "The loop from sample 0 to 4801 isn't valid for the 4800 samples of the WAV file.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { read(wav, hokuto::edit::WaveLoop{1200, 1200}, std::nullopt); }),
+        "The loop from sample 1200 to 1200 isn't valid for the 4800 samples of the WAV file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { read(wav, std::nullopt, 48000); }),
+                    "The new sample rate must be lower than the WAV file's 48000 Hz.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { read(wav, std::nullopt, 0); }),
+                    "The new sample rate must be lower than the WAV file's 48000 Hz.");
 }
 
 // A mono WAV file goes in as a new wave after the first wave archive's two waves: wave 2, in 16-bit PCM with the
@@ -886,9 +888,9 @@ void TestNewWave(sar::Flavor flavor)
     }
     XSFLIB_CHECK(decoded.sample_rate == 16000 && !decoded.loop);
     XSFLIB_CHECK((decoded.channels == std::vector<std::vector<int16_t>>{{100, -200, 300, -400}}));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::WaveArchiveWith(*before, 2, std::nullopt, incoming.bytes); }) ==
-                 "The archive has no such wave archive.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { hokuto::edit::WaveArchiveWith(*before, 2, std::nullopt, incoming.bytes); }),
+                    "The archive has no such wave archive.");
 }
 
 // The values that the tests of a new wave from a wave file share.
@@ -1018,10 +1020,10 @@ void TestNewWaveFileOtherKinds(sar::Flavor flavor)
     {
         return NewWaveFileRefusal(*before, bytes);
     };
-    XSFLIB_CHECK(refusal({1, 2, 3}) == "It isn't a wave file.");
+    SEQLIB_CHECK_EQ(refusal({1, 2, 3}), "It isn't a wave file.");
     XSFLIB_CHECK(refusal(Bank(flavor, {{kFirstWavesId, 0}}, {0})) ==
                  "It's a bank file of the " + hokuto::song::ConsoleName(flavor) + ", not a wave file.");
-    XSFLIB_CHECK(refusal(unknown) == "It isn't a wave file.");
+    SEQLIB_CHECK_EQ(refusal(unknown), "It isn't a wave file.");
 }
 
 // A wave file of the 3DS is converted on import. A file of the 3DS in the Wii U's byte order is refused.
@@ -1042,7 +1044,7 @@ void TestNewWaveFileFromCtr(sar::Flavor flavor)
                  from_ctr.converted->size == ctr.size() && from_ctr.version == 0x00010101);
     XSFLIB_CHECK((sar::DecodeWave(from_ctr.bytes, options).channels ==
                   std::vector<std::vector<int16_t>>{{0x0201, 0x0403, 0x0605, 0x0807}}));
-    XSFLIB_CHECK(refusal(big_ctr) == "It isn't a wave file.");
+    SEQLIB_CHECK_EQ(refusal(big_ctr), "It isn't a wave file.");
 }
 
 // Bytes that aren't a wave file, a file of another family, a file of the 3DS in the Wii U's byte order, a size past the
@@ -1119,8 +1121,8 @@ void TestWaveFileInPlace(sar::Flavor flavor)
                  sar::WaveFile::Read(later_new.bytes).version == 0x00010100);
     XSFLIB_CHECK((sar::WaveArchiveFile::Read(waves).waves ==
                   std::vector<std::vector<uint8_t>>{Wave(flavor, 1), from_other.bytes}));
-    XSFLIB_CHECK(refusal(kFirstWaves, 2) == "The wave archive has 2 waves. There's no wave 2.");
-    XSFLIB_CHECK(refusal(2, 0) == "The archive has no such wave archive.");
+    SEQLIB_CHECK_EQ(refusal(kFirstWaves, 2), "The wave archive has 2 waves. There's no wave 2.");
+    SEQLIB_CHECK_EQ(refusal(2, 0), "The archive has no such wave archive.");
     XSFLIB_CHECK(hokuto::edit::IsWaveFile(same) && hokuto::edit::IsWaveFile(converted));
     XSFLIB_CHECK(!hokuto::edit::IsWaveFile(Bank(flavor, {{kFirstWavesId, 0}}, {0})));
     XSFLIB_CHECK(!hokuto::edit::IsWaveFile(seqlib::WavFile(pcm, 8000)) &&

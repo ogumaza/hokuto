@@ -15,6 +15,7 @@
 
 #include "app/app.h"
 #include "app/app_internal.h"
+#include "app/bank_editor.h"
 #include "edit/effects.h"
 #include "format/archive.h"
 #include "format/drivers.h"
@@ -90,7 +91,7 @@ void App::OpenBankEditor(uint32_t bank, std::optional<uint32_t> program)
         bank_state_.region.reset();
         bank_state_.reveal = true;
     }
-    ImGui::SetWindowFocus("###BankEditor");
+    ImGui::SetWindowFocus(kBankEditorId);
 }
 
 void App::CloseBankEditor()
@@ -513,7 +514,7 @@ void App::DropFilesOnSarBank(const std::vector<std::string>& paths, const BankDr
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't add " + name + " to the bank. " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("add " + name + " to the bank", error.what()));
             return;
         }
     }
@@ -566,7 +567,7 @@ void App::DropFilesOnWiiBank(const std::vector<std::string>& paths, const BankDr
         }
         catch (const std::exception& error)
         {
-            ShowMessage("Can't add " + name + " to the bank. " + format::AsSentence(error.what()));
+            ShowMessage(format::CantText("add " + name + " to the bank", error.what()));
             return;
         }
     }

@@ -4,12 +4,14 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,12 +19,15 @@
 #include "ntdlib/sdat/formats.h"
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/ds_files.h"
+#include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "song/ds.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -80,6 +85,22 @@ constexpr uint8_t kNewRegionRelease = 125;
 constexpr std::size_t kMostRuns = 8;
 constexpr int kHighestKey = 127;
 
+// The refusal of region `region` of program `program`, with the `purpose` of the edit, such as " to keep". The
+// instrument has no such region.
+template <std::integral Program, std::integral Region>
+std::string NoRegionRefusal(Program program, Region region, std::string_view purpose = "")
+{
+    return "Program " + std::to_string(program) + " has no region " + std::to_string(region) + std::string(purpose) +
+           ".";
+}
+
+// The refusal of an edit of one region in program `program`. The program has several regions.
+template <std::integral Program>
+std::string SeveralRegionsRefusal(Program program)
+{
+    return "Program " + std::to_string(program) + " has more than one region.";
+}
+
 // The first key of run `region` of a key split.
 int FirstKeyOf(const sdat::Instrument& instrument, std::size_t region)
 {
@@ -108,7 +129,7 @@ void MakeRoom(sdat::Bank& bank, uint32_t program)
     }
     if (program < bank.instruments.size() && bank.instruments[program].type != sdat::InstrumentType::kNone)
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " already has an instrument.");
+        throw std::invalid_argument(ProgramInUse(program));
     }
 
     if (program >= bank.instruments.size())
@@ -165,8 +186,7 @@ DsRegionBytes DsRegionBytesOf(const sdat::Bank& bank, uint32_t program, std::siz
         break;
     }
 
-    throw std::invalid_argument("Program " + std::to_string(program) + " has no region " + std::to_string(region) +
-                                ".");
+    throw std::invalid_argument(NoRegionRefusal(program, region));
 }
 
 format::File WithDsRegion(const format::File& file, const song::DsArchive& archive, const DsRegionPlace& place,
@@ -251,8 +271,8 @@ format::File WithDsRegion(const format::File& file, const song::DsArchive& archi
         if (region.wave >= waves)
         {
             throw std::invalid_argument(song::DsWaveArchiveName(archive, wave_archive) + " has no wave " +
-                                        std::to_string(region.wave) + ". It has " + std::to_string(waves) +
-                                        (waves == 1 ? " wave." : " waves."));
+                                        std::to_string(region.wave) + ". It has " +
+                                        xsflib::Counted(waves, "wave.", "waves."));
         }
     }
 
@@ -274,7 +294,7 @@ sdat::Bank DsBankModelOf(const song::DsArchive& archive, uint32_t bank)
     CheckDsRecord(tables.banks, bank, "bank");
     if (tables.banks[bank]->file_id >= tables.files.size())
     {
-        throw std::invalid_argument("The archive has no bank " + std::to_string(bank) + ".");
+        throw std::invalid_argument(song::NoArchiveBank(bank));
     }
 
     try
@@ -363,7 +383,7 @@ sdat::Bank WithDsKeySplit(sdat::Bank bank, uint32_t program)
     sdat::Instrument& instrument = InstrumentAt(bank, program);
     if (!OneRegion(instrument))
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has more than one region.");
+        throw std::invalid_argument(SeveralRegionsRefusal(program));
     }
 
     instrument.regions = {instrument.region};
@@ -381,7 +401,7 @@ sdat::Bank WithDsDrumSet(sdat::Bank bank, uint32_t program, int key)
     sdat::Instrument& instrument = InstrumentAt(bank, program);
     if (!OneRegion(instrument))
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has more than one region.");
+        throw std::invalid_argument(SeveralRegionsRefusal(program));
     }
     if (key < 0 || key > kHighestKey)
     {
@@ -404,8 +424,7 @@ sdat::Bank WithDsOneRegion(sdat::Bank bank, uint32_t program, std::size_t region
     if (OneRegion(instrument) || region >= instrument.regions.size() ||
         instrument.regions[region].type == sdat::InstrumentType::kNone)
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has no region " + std::to_string(region) +
-                                    " to keep.");
+        throw std::invalid_argument(NoRegionRefusal(program, region, " to keep"));
     }
 
     const sdat::Region kept = instrument.regions[region];
@@ -422,8 +441,7 @@ sdat::Bank WithDsRegionWave(sdat::Bank bank, uint32_t program, std::size_t regio
     const bool one_region = OneRegion(instrument);
     if (one_region ? region != 0 : region >= instrument.regions.size())
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has no region " + std::to_string(region) +
-                                    ".");
+        throw std::invalid_argument(NoRegionRefusal(program, region));
     }
 
     sdat::Region& values = one_region ? instrument.region : instrument.regions[region];
@@ -508,7 +526,7 @@ DroppedDsWaves WithDroppedDsWaves(sdat::Bank bank, std::optional<std::pair<uint3
         const std::optional<uint32_t> program = FreeDsProgram(bank, next);
         if (!program)
         {
-            throw std::invalid_argument("The bank has no free program for another instrument.");
+            throw std::invalid_argument(kNoFreeProgramLeft);
         }
 
         bank = WithNewDsInstrument(std::move(bank), *program, NewDsRegion(wave));
@@ -516,7 +534,7 @@ DroppedDsWaves WithDroppedDsWaves(sdat::Bank bank, std::optional<std::pair<uint3
         next = *program + 1;
     }
 
-    return {std::move(bank), waves.size() == 1 ? "Add Instrument" : "Add Instruments", std::move(programs)};
+    return {std::move(bank), xsflib::Plural(waves.size(), "Add Instrument", "Add Instruments"), std::move(programs)};
 }
 
 sdat::Bank WithDsSplit(sdat::Bank bank, uint32_t program, std::size_t region, int key)
@@ -524,8 +542,7 @@ sdat::Bank WithDsSplit(sdat::Bank bank, uint32_t program, std::size_t region, in
     sdat::Instrument& instrument = InstrumentAt(bank, program);
     if (instrument.type != sdat::InstrumentType::kKeySplit || region >= instrument.regions.size())
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has no region " + std::to_string(region) +
-                                    " to split.");
+        throw std::invalid_argument(NoRegionRefusal(program, region, " to split"));
     }
     if (instrument.regions.size() >= kMostRuns)
     {
@@ -556,8 +573,7 @@ sdat::Bank WithoutDsRun(sdat::Bank bank, uint32_t program, std::size_t region)
     sdat::Instrument& instrument = InstrumentAt(bank, program);
     if (instrument.type != sdat::InstrumentType::kKeySplit || region >= instrument.regions.size())
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " has no region " + std::to_string(region) +
-                                    ".");
+        throw std::invalid_argument(NoRegionRefusal(program, region));
     }
     if (instrument.regions.size() == 1)
     {

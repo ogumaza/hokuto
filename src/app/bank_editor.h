@@ -46,6 +46,18 @@
 namespace hokuto::app
 {
 
+// The caps label over the list of programs in each Bank Editor.
+inline constexpr char kProgramsTitle[] = "PROGRAMS";
+
+// The ImGui ID of the Bank Editor window. The window keeps the ID whatever bank it shows.
+inline constexpr char kBankEditorId[] = "###BankEditor";
+
+// The title of the Bank Editor window for the bank `name`: "Bank Editor - BANK_0".
+inline std::string BankEditorTitle(const std::string& name)
+{
+    return "Bank Editor - " + name + kBankEditorId;
+}
+
 // What the user did in the Bank Editor. `model` is the bank's new model, with the action's name and details for the
 // Undo History. `refused` holds a message for an edit that the bank can't take. `wave` names a wave that the user
 // dropped from the browser, and `drop` where it landed. On the GBA, `gba_voice` contains a voice's new values at its
@@ -97,14 +109,14 @@ enum class RegionPart
 // The Bank Editor's state between frames: the selected instrument, and the selected region by its first key and first
 // velocity. No two regions of an instrument share both. Then a drag of a region: the part that it moves, the region's
 // place among the instrument's regions, where the drag started, and the regions before and during the drag. Then the
-// key that the keyboard sounds and its velocity, the selected region as a field that the user holds sets it, with the
-// field's name, the program that the user types, and the text of the menus' search fields. The corners of the window,
-// of the map and of the list of programs in the last frame place the files that the system drops (DropAt). While
-// `reveal` is set, the list of programs scrolls the selected program into view, or else to its top, and the facts
-// scroll to their top. The window then clears it. A new state sets it: the panes keep their names from one bank to the
-// next, and Dear ImGui keeps their scroll with the names. On the GBA, `gba_row` is the first key of the selected row of
-// a key split or a drum kit, `gba_held` the voice as a field that the user holds sets it, `gba_key_held` a row's key as
-// the user holds its slider, and `gba_steps` a wave's
+// key that the keyboard sounds and its velocity, the selected region as a field that the user holds sets it, the
+// ImGui ID of the held slider and the name of its change in the Undo History, the program that the user types, and the
+// text of the menus' search fields. The corners of the window, of the map and of the list of programs in the last frame
+// place the files that the system drops (DropAt). While `reveal` is set, the list of programs scrolls the selected
+// program into view, or else to its top, and the facts scroll to their top. The window then clears it. A new state sets
+// it: the panes keep their names from one bank to the next, and Dear ImGui keeps their scroll with the names. On the
+// GBA, `gba_row` is the first key of the selected row of a key split or a drum kit, `gba_held` the voice as a field
+// that the user holds sets it, `gba_key_held` a row's key as the user holds its slider, and `gba_steps` a wave's
 // pattern as the user draws it. On the DS, `ds_row` is the first key of the selected row of a drum set or a key split,
 // `ds_held` the region as a field that the user holds sets it, and `typed_key` and `typed_last` the keys that the user
 // types for a split or for a drum set's keys. On DSE, `dse_row` is the selected split, `dse_held` the split as a field
@@ -128,6 +140,7 @@ struct BankEditorState
     int sounding = -1;
     int velocity = 100;
     std::optional<edit::Region> held;
+    ImGuiID held_slider = 0;
     std::string held_name;
     std::array<char, 8> typed_program{};
     bool typing_program = false;

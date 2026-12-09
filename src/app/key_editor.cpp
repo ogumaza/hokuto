@@ -193,11 +193,12 @@ void DrawPointerReadout(const KeyEditorState& state, ImDrawList* draw, ImVec2 or
     const ImVec2 size = TextSize(figures, theme::kTextSize, value);
     const float right = origin.x + width - Px(14.0f);
     const float middle = origin.y + Px(kToolbarHeight) * 0.5f;
-    const ImVec2 mouse_caps = CapsSize("MOUSE");
+    constexpr std::string_view kMouse = "MOUSE";
+    const ImVec2 mouse_caps = CapsSize(kMouse);
     const float left = right - size.x - Px(8.0f) - mouse_caps.x;
     if (left > x + Px(96.0f) + Px(20.0f))
     {
-        DrawCaps(draw, ImVec2(left, middle - mouse_caps.y * 0.5f), theme::kTextMuted, "MOUSE");
+        DrawCaps(draw, ImVec2(left, middle - mouse_caps.y * 0.5f), theme::kTextMuted, kMouse);
         DrawText(draw, figures, theme::kTextSize, ImVec2(right - size.x, middle - size.y * 0.5f), theme::kText, value);
     }
 }

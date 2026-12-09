@@ -26,6 +26,7 @@
 
 #include "edit/files.h"
 #include "edit/groups.h"
+#include "edit/messages.h"
 #include "edit/new_items.h"
 #include "edit/waves.h"
 #include "format/file.h"
@@ -61,7 +62,7 @@ void MakeRoom(sar::BankFile& bank, uint32_t program)
     }
     if (program < bank.instruments.size() && bank.instruments[program])
     {
-        throw std::invalid_argument("Program " + std::to_string(program) + " already has an instrument.");
+        throw std::invalid_argument(ProgramInUse(program));
     }
 
     if (program >= bank.instruments.size())
@@ -420,7 +421,7 @@ sar::BankFile BankModelOf(const format::File& file, const sar::SoundArchive& arc
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't edit this bank. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("edit this bank", error.what()));
     }
 }
 
@@ -440,7 +441,7 @@ format::File WithBankModel(const format::File& file, const sar::SoundArchive& ar
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the bank file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the bank file", error.what()));
     }
 
     format::File result = ReplaceFile(file, file_id, bytes);
@@ -607,8 +608,7 @@ WiiBank ReadWiiBank(const rsar::SoundArchive& archive, uint32_t bank)
     const std::optional<rsar::FileData> data = archive.File(wii.file_id);
     if (!data)
     {
-        throw std::invalid_argument(
-            song::WiiMissingNote(archive, wii.file_id, "The bank file or its wave data is missing from the archive."));
+        throw std::invalid_argument(song::WiiMissingNote(archive, wii.file_id, kMissingBankFile));
     }
 
     try
@@ -617,7 +617,7 @@ WiiBank ReadWiiBank(const rsar::SoundArchive& archive, uint32_t bank)
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't edit this bank. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("edit this bank", error.what()));
     }
 
     return wii;
@@ -797,7 +797,7 @@ format::File WithBankModel(const format::File& file, const rsar::SoundArchive& a
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the bank file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the bank file", error.what()));
     }
 
     format::File result = ReplaceFile(file, wii.file_id, files.file, std::span<const uint8_t>(files.wave_data));

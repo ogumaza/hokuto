@@ -21,9 +21,11 @@
 #include "ntdlib/wave/encode.h"
 #include "ntdlib/wave/pcm.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/files.h"
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/waves_parts.h"
 #include "format/file.h"
 #include "format/kinds.h"
@@ -115,8 +117,8 @@ void RequireTwoChannels(const sar::WaveFile& wave)
 {
     if (wave.channels.size() != 2)
     {
-        throw std::invalid_argument("The wave isn't stereo. It has " + std::to_string(wave.channels.size()) +
-                                    (wave.channels.size() == 1 ? " channel." : " channels."));
+        throw std::invalid_argument("The wave isn't stereo. It has " +
+                                    xsflib::Counted(wave.channels.size(), "channel.", "channels."));
     }
 }
 
@@ -171,7 +173,7 @@ sar::WaveFile PresentWave(const sar::SoundArchive& archive, uint32_t wave_archiv
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave", error.what()));
     }
 }
 
@@ -193,8 +195,7 @@ std::vector<std::vector<int16_t>> DecodedSamples(const sar::WaveFile& wave, uint
 {
     if (count > HeldSamples(wave))
     {
-        throw std::invalid_argument("The wave has only " + std::to_string(HeldSamples(wave)) + " samples, not " +
-                                    std::to_string(count) + ".");
+        throw std::invalid_argument(ShortWave(HeldSamples(wave), count));
     }
 
     std::vector<std::vector<int16_t>> channels;
@@ -344,11 +345,11 @@ format::File WithWaveModel(const format::File& file, const sar::SoundArchive& ar
         // The wave keeps its encoded samples. A loop in DSP-ADPCM starts again with the decoder's state at its start.
         if (model.length != before.length)
         {
-            throw std::invalid_argument("The wave length must stay at " + std::to_string(before.length) + " samples.");
+            throw std::invalid_argument(FixedWaveLength(before.length));
         }
         if (adpcm && model.loop && model.loop_start % kDspAdpcmFrame != 0)
         {
-            throw std::invalid_argument("In DSP-ADPCM, a loop must start on a frame of 14 samples.");
+            throw std::invalid_argument(kAdpcmLoopFrame);
         }
 
         made.loop_start = model.loop_start;
@@ -374,8 +375,7 @@ format::File WithWaveModel(const format::File& file, const sar::SoundArchive& ar
         {
             if (model.length != before.length)
             {
-                throw std::invalid_argument("The wave length must stay at " + std::to_string(before.length) +
-                                            " samples.");
+                throw std::invalid_argument(FixedWaveLength(before.length));
             }
 
             model.samples = DecodedSamples(present, before.length);
@@ -407,7 +407,7 @@ format::File WithWaveModel(const format::File& file, const sar::SoundArchive& ar
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't write the wave. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("write the wave", error.what()));
     }
 
     format::File result = ReplaceFile(file, file_id, WaveArchiveWith(archive, wave_archive, wave, wave_bytes));
@@ -470,7 +470,7 @@ WaveSoundFields WaveSoundFieldsOf(const sar::SoundArchive& archive, uint32_t sou
         const sar::WaveSoundFile read = sar::WaveSoundFile::Parse(place.bytes, song::ItemOptions(archive));
         if (place.index >= read.sounds.size() || read.sounds[place.index].notes.empty())
         {
-            throw std::invalid_argument("The wave sound file has no note for this sound.");
+            throw std::invalid_argument(kNoWaveSoundNote);
         }
 
         fields.values = read.sounds[place.index];
@@ -490,7 +490,7 @@ WaveSoundFields WaveSoundFieldsOf(const sar::SoundArchive& archive, uint32_t sou
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave sound file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave sound file", error.what()));
     }
 
     return fields;
@@ -509,12 +509,11 @@ format::File WithWaveSoundFields(const format::File& file, const sar::SoundArchi
     }
     catch (const std::invalid_argument& error)
     {
-        throw std::invalid_argument(std::string("Can't apply these values to the wave sound file. ") +
-                                    format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("apply these values to the wave sound file", error.what()));
     }
     catch (const std::exception& error)
     {
-        throw std::invalid_argument(std::string("Can't read the wave sound file. ") + format::AsSentence(error.what()));
+        throw std::invalid_argument(format::CantText("read the wave sound file", error.what()));
     }
 
     return ReplaceFile(file, place.file_id, bytes);

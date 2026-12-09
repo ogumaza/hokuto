@@ -48,6 +48,13 @@ public:
         return value_ == other.value_;
     }
 
+    // The value's owner, without a share in it. A memo can key on it for as long as the value lives: the owner can't
+    // stand for another value afterwards, as an address could.
+    std::weak_ptr<const T> Owner() const
+    {
+        return value_;
+    }
+
     // Copies the value, lets `change` change the copy, and puts the copy in place of the value. Other copies of this
     // Shared keep the old value. Without a value, `change` gets a value-initialised T.
     template <typename Change>

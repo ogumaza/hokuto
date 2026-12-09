@@ -25,9 +25,11 @@
 #include "ntdlib/wave/encode.h"
 #include "ntdlib/wave/pcm.h"
 #include "xsflib/bytes.h"
+#include "xsflib/text.h"
 
 #include "edit/files.h"
 #include "edit/files_internal.h"
+#include "edit/messages.h"
 #include "edit/waves.h"
 #include "edit/waves_parts.h"
 #include "format/file.h"
@@ -81,10 +83,9 @@ WaveHolder HolderOf(const rsar::SoundArchive& archive, uint32_t file_id)
     const std::optional<rsar::FileData> data = archive.File(file_id);
     if (!data)
     {
-        throw std::invalid_argument(
-            song::WiiMissingNote(archive, file_id,
-                                 bank ? "The bank file or its wave data is missing from the archive."
-                                      : "The wave sound file or its wave data is missing from the archive."));
+        throw std::invalid_argument(song::WiiMissingNote(
+            archive, file_id,
+            bank ? kMissingBankFile : "The wave sound file or its wave data is missing from the archive."));
     }
 
     WaveHolder holder;
@@ -224,9 +225,8 @@ void RequireWave(const std::vector<rsar::WaveFile>& waves, uint32_t wave)
 {
     if (wave >= waves.size())
     {
-        throw std::invalid_argument("The wave archive has " + std::to_string(waves.size()) +
-                                    (waves.size() == 1 ? " wave." : " waves.") + " It has no wave " +
-                                    std::to_string(wave) + ".");
+        throw std::invalid_argument("The wave archive has " + xsflib::Counted(waves.size(), "wave.", "waves.") +
+                                    " It has no wave " + std::to_string(wave) + ".");
     }
     if (waves[wave].channels.empty())
     {
@@ -281,8 +281,7 @@ std::vector<std::vector<int16_t>> DecodedSamples(const rsar::WaveFile& wave, uin
 {
     if (count > HeldSamples(wave))
     {
-        throw std::invalid_argument("The wave has only " + std::to_string(HeldSamples(wave)) + " samples, not " +
-                                    std::to_string(count) + ".");
+        throw std::invalid_argument(ShortWave(HeldSamples(wave), count));
     }
 
     std::vector<std::vector<int16_t>> channels;
@@ -358,13 +357,13 @@ format::File WithWaveModel(const format::File& file, const rsar::SoundArchive& a
         // moves in DSP-ADPCM starts again with the decoder's state at its start, on a frame.
         if (model.length != before.length)
         {
-            throw std::invalid_argument("The wave length must stay at " + std::to_string(before.length) + " samples.");
+            throw std::invalid_argument(FixedWaveLength(before.length));
         }
 
         const bool moved = model.loop && (!present.loop || model.loop_start != present.loop_start);
         if (adpcm && moved && model.loop_start % kDspAdpcmFrame != 0)
         {
-            throw std::invalid_argument("In DSP-ADPCM, a loop must start on a frame of 14 samples.");
+            throw std::invalid_argument(kAdpcmLoopFrame);
         }
 
         made.loop_start = model.loop ? model.loop_start : present.loop_start;
@@ -390,8 +389,7 @@ format::File WithWaveModel(const format::File& file, const rsar::SoundArchive& a
         {
             if (model.length != before.length)
             {
-                throw std::invalid_argument("The wave length must stay at " + std::to_string(before.length) +
-                                            " samples.");
+                throw std::invalid_argument(FixedWaveLength(before.length));
             }
 
             model.samples = DecodedSamples(present, before.length);
@@ -467,7 +465,7 @@ WaveSoundFields WaveSoundFieldsOf(const rsar::SoundArchive& archive, uint32_t so
     if (info.sub_index < 0 || static_cast<std::size_t>(info.sub_index) >= file.sounds.size() ||
         file.sounds[static_cast<std::size_t>(info.sub_index)].notes.empty())
     {
-        throw std::invalid_argument("The wave sound file has no note for this sound.");
+        throw std::invalid_argument(kNoWaveSoundNote);
     }
 
     const rsar::WsdFile::WaveSound& read = file.sounds[static_cast<std::size_t>(info.sub_index)];
@@ -519,8 +517,8 @@ format::File WithWaveSoundFields(const format::File& file, const rsar::SoundArch
     rsar::WsdFile& made = *holder.wave_sound_file;
     if (wave.index >= made.waves.size())
     {
-        throw std::invalid_argument("The wave data of the wave sound file has " + std::to_string(made.waves.size()) +
-                                    (made.waves.size() == 1 ? " wave." : " waves.") + " It has no wave " +
+        throw std::invalid_argument("The wave data of the wave sound file has " +
+                                    xsflib::Counted(made.waves.size(), "wave.", "waves.") + " It has no wave " +
                                     std::to_string(wave.index) + ".");
     }
 

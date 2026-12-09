@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "agblib/agb/layout.h"
 #include "agblib/agb/rom.h"
 #include "agblib/mp2k/commands.h"
 #include "agblib/mp2k/driver.h"
@@ -25,6 +26,7 @@
 #include "format/archive.h"
 #include "format/drivers.h"
 #include "format/file.h"
+#include "format/messages.h"
 #include "format/text.h"
 
 namespace hokuto::format
@@ -38,8 +40,7 @@ File ImportGbaRom(std::span<const uint8_t> rom)
     std::string error;
     if (!agblib::mp2k::DetectDriver(read, {}, info, error))
     {
-        throw xsflib::FormatError(error.empty() ? "the ROM doesn't use MusicPlayer2000"
-                                                : "the MusicPlayer2000 song table has no song that Hokuto can read");
+        throw xsflib::FormatError(DetectionFailure(Engine::kGba, error));
     }
 
     agblib::mp2k::Layout layout = agblib::mp2k::Cut(read, info);
@@ -228,16 +229,16 @@ bool LacksRoom(const File& file)
         return false;
     }
 
-    // ntdlib's join refuses such songs without the filler runs. Its message names the 32 MiB.
+    // The join refuses such songs without the filler runs: the ROM has no room for them.
     File without = file;
     without.native.Edit([](NativeArchive& native) { native.gba_filler = false; });
     try
     {
         ExportArchive(without);
     }
-    catch (const std::invalid_argument& error)
+    catch (const agblib::agb::NoRoom& error)
     {
-        if (std::string_view(error.what()).find("32 MiB") == std::string_view::npos)
+        if (error.Kind() != agblib::agb::RoomKind::kRom)
         {
             throw;
         }
@@ -250,6 +251,9 @@ bool LacksRoom(const File& file)
 
 namespace
 {
+
+// The texts that more than one place of this file writes.
+constexpr char kDifferentPieces[] = "the earlier version of the ROM has different pieces";
 
 // The pieces of `version` whose songs are among `sequences`, each with its sequence back in `kept` from `original`, a
 // copy of `version`. A song's piece keeps its place among the pieces in every version. Throws std::invalid_argument
@@ -293,7 +297,7 @@ File WithDriverSongsOf(const File& version, const File& original, std::span<cons
     const std::vector<ntdlib::sar::Piece>& old_pieces = *original.native->pieces;
     if (pieces.size() != old_pieces.size() || version.native->fields.size() != original.native->fields.size())
     {
-        throw std::invalid_argument("the earlier version of the ROM has different pieces");
+        throw std::invalid_argument(kDifferentPieces);
     }
 
     File kept = version;
@@ -369,7 +373,7 @@ File WithSongsOf(const File& version, const File& original, std::span<const uint
     const std::vector<ntdlib::sar::Piece>& old_pieces = *original.native->pieces;
     if (pieces.size() != old_pieces.size())
     {
-        throw std::invalid_argument("the earlier version of the ROM has different pieces");
+        throw std::invalid_argument(kDifferentPieces);
     }
 
     // Each song's sequence, and the header at the start of the run after its piece. The header is 8 bytes long, plus 4

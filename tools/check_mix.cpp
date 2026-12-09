@@ -122,10 +122,10 @@ void DropOutgrownEdits(const File& file, File& edited, std::map<uint32_t, Plan>&
     {
         hokuto::format::ExportArchive(edited);
     }
-    catch (const std::invalid_argument& error)
+    catch (const agblib::agb::NoRoom& error)
     {
         const std::vector<uint32_t> moved = hokuto::format::MovedSongs(edited);
-        if (moved.empty() || std::string(error.what()).find("32 MiB") == std::string::npos)
+        if (moved.empty() || error.Kind() != agblib::agb::RoomKind::kRom)
         {
             throw;
         }

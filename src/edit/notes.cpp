@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -25,11 +27,14 @@
 #include "edit/bytecode.h"
 #include "edit/drivers.h"
 #include "edit/engine_edits.h"
+#include "edit/konami.h"
+#include "edit/messages.h"
 #include "edit/mp2k.h"
 #include "edit/note_blocks.h"
 #include "edit/note_edits.h"
 #include "edit/timelines.h"
 #include "song/archive.h"
+#include "song/konami.h"
 
 namespace hokuto::edit
 {
@@ -58,9 +63,13 @@ using note_detail::ItemAt;
 using note_detail::kDseLegato;
 using note_detail::kEndRefusal;
 using note_detail::kFarLater;
+using note_detail::KonamiEnd;
+using note_detail::KonamiEndOf;
 using note_detail::KonamiKey;
+using note_detail::KonamiSilences;
 using note_detail::KonamiSilentNote;
 using note_detail::KonamiStartsAlone;
+using note_detail::KonamiVolumesAfter;
 using note_detail::kTieRefusal;
 using note_detail::kWaitOn;
 using note_detail::Last;
@@ -91,6 +100,9 @@ using ntdlib::commands::Command;
 using ntdlib::commands::Kind;
 using ntdlib::commands::kOne;
 using ntdlib::commands::Source;
+
+// The texts that more than one place of this file writes.
+constexpr char kCommandsFixed[] = "The commands in this sequence can't move. You can change only keys and velocities.";
 
 } // namespace
 
@@ -157,8 +169,7 @@ void ShiftNote(const Code& code, uint32_t item, const NoteEdit* edit, const Comm
         const int64_t at = static_cast<int64_t>(start->second) + tick;
         if (at < 0)
         {
-            throw std::invalid_argument(settings ? "Can't place a command before the start of the track."
-                                                 : "Can't place a note before the start of the track.");
+            throw std::invalid_argument(settings ? kCommandBeforeStart : kNoteBeforeStart);
         }
 
         const TimelineSpot placed =
@@ -175,8 +186,10 @@ void ShiftNote(const Code& code, uint32_t item, const NoteEdit* edit, const Comm
                                              : "Can't move a note outside its section of the track.");
     }
 
-    if (!settings && note.kind == Kind::kNote && tick == static_cast<int64_t>(ticks.back()) &&
-        EndsAt(code, TailOf(code, block)))
+    // On Konami's driver, a volume command above volume 0 can start a note too.
+    const bool starts_note =
+        note.kind == Kind::kNote || (code.konami && song::IsKonamiVolume(note) && note.value.value != 0);
+    if (!settings && starts_note && tick == static_cast<int64_t>(ticks.back()) && EndsAt(code, TailOf(code, block)))
     {
         throw std::invalid_argument("A note can't start on the tick where the track ends. It wouldn't sound.");
     }
@@ -311,9 +324,7 @@ bool PlaceAdditions(const Code& code, std::span<const Addition> additions, bool 
         const std::optional<Spot> spot = SpotOf(code, addition);
         if (!spot || spot->note_wait != false)
         {
-            throw std::invalid_argument(addition.command.kind == Kind::kNote
-                                            ? "Can't add a note at that tick on this track."
-                                            : "Can't add a command at that tick on this track.");
+            throw std::invalid_argument(addition.command.kind == Kind::kNote ? kNoNoteAtTick : kNoCommandAtTick);
         }
 
         blocks[spot->block].placed.push_back({spot->tick, addition.command, std::nullopt, index});
@@ -397,8 +408,7 @@ Edited EditNotesIn(const format::File& file, uint32_t sequence, std::span<const 
         {
             if (code.fixed)
             {
-                throw std::invalid_argument(
-                    "The commands in this sequence can't move. You can change only keys and velocities.");
+                throw std::invalid_argument(kCommandsFixed);
             }
 
             return EditWritten(file, sequence, code, runs, edits, additions, settings);
@@ -427,8 +437,7 @@ Edited EditNotesIn(const format::File& file, uint32_t sequence, std::span<const 
     resized = PlaceAdditions(code, additions, timeline, song_end, blocks) || resized;
     if (resized && code.fixed)
     {
-        throw std::invalid_argument(
-            "The commands in this sequence can't move. You can change only keys and velocities.");
+        throw std::invalid_argument(kCommandsFixed);
     }
 
     return RewriteBlocks(file, sequence, code, items, additions.size(), blocks);
@@ -676,24 +685,12 @@ std::optional<uint32_t> LengthLimit(const Code& code, const Command& command, ui
                                     const std::vector<uint32_t>& ticks)
 {
     const Argument& length = command.value;
-    const bool volume_start = KonamiSilentNote(code, item).has_value();
-    if (code.konami && (command.kind == Kind::kNote || volume_start))
+    if (code.konami && (command.kind == Kind::kNote || song::IsKonamiVolume(command)))
     {
-        // The command has no length. The note sounds up to the next note or rest of its block. A note that a volume
-        // command starts sounds up to the next volume command too.
-        uint32_t until = ticks.back();
-        for (uint32_t i = item + 1; i < code.starts[block + 1]; ++i)
-        {
-            const Kind kind = (*code.items)[i].kind;
-            if (kind == Kind::kNote || kind == Kind::kNoteOff ||
-                (volume_start && kind == Kind::kVolume && (*code.items)[i].index == 0))
-            {
-                until = ticks[i - code.starts[block]];
-                break;
-            }
-        }
-
-        return until - ticks[item - code.starts[block]];
+        // The command has no length. The note sounds up to the first command of its block that ends it (KonamiEndOf).
+        const KonamiEnd end = KonamiEndOf(code, item);
+        const std::optional<uint32_t> until = !end.silent.empty() ? std::optional(end.silent.front()) : end.next;
+        return (until ? ticks[*until - code.starts[block]] : ticks.back()) - ticks[item - code.starts[block]];
     }
     else if (command.kind == Kind::kNote)
     {
@@ -701,6 +698,117 @@ std::optional<uint32_t> LengthLimit(const Code& code, const Command& command, ui
     }
 
     return std::nullopt;
+}
+
+// Narrows `range`, earlier with `earlier` and else later, to `room` ticks where that is less, and puts `stop` in
+// `stops` for that direction. A negative room leaves no room.
+void Narrow(ShiftRange& range, ShiftStops& stops, bool earlier, int64_t room, ShiftStop stop)
+{
+    const auto ticks = static_cast<uint32_t>(std::clamp<int64_t>(room, 0, std::numeric_limits<uint32_t>::max()));
+    uint32_t& bound = earlier ? range.earlier : range.later;
+    if (ticks < bound)
+    {
+        bound = ticks;
+        (earlier ? stops.earlier : stops.later) = stop;
+    }
+}
+
+// Narrows the later side of `range` and `stops` for the note at item `item` of `code`, on Konami's driver, by the
+// commands that end it (KonamiEndOf). They move with the note. A note command at volume 0 that sets keys doesn't. The
+// first of them can reach its tick, where a rest or a volume command runs first, and a note command has to stay before
+// it. Otherwise the note would end early. A note command at volume 0 that sets no key stays before the next note's
+// start. With `volume`, the note is a volume command that starts it, and it stays
+// before that start too (VolumeGap).
+void KonamiEndGap(const Code& code, uint32_t item, bool volume, ShiftRange& range, ShiftStops& stops)
+{
+    const std::vector<Command>& items = *code.items;
+    const KonamiEnd end = KonamiEndOf(code, item);
+    if (!end.next)
+    {
+        return;
+    }
+
+    const std::size_t block = BlockOf(code, item);
+    const uint32_t first = code.starts[block];
+    const std::vector<uint32_t> ticks = BlockTicks(code, block);
+    const int64_t next = ticks[*end.next - first];
+    const Command& command = items[*end.next];
+    const bool sets_keys = song::IsKonamiSilentNote(command);
+    if (volume)
+    {
+        Narrow(range, stops, false, next - ticks[item - first] - 1, ShiftStop::kNote);
+    }
+    if (sets_keys)
+    {
+        // A rest or a volume command that ends the note can reach the tick of the note command, and runs first there
+        // (EditKonamiNote).
+        const int64_t ends = end.silent.empty() ? next : ticks[end.silent.front() - first];
+        const bool runs_first = !end.silent.empty() && items[end.silent.front()].kind != Kind::kNote;
+        Narrow(range, stops, false, next - ends - (runs_first ? 0 : 1), ShiftStop::kKeyCommand);
+    }
+    for (const uint32_t silent : end.silent)
+    {
+        if (items[silent].kind == Kind::kNote)
+        {
+            Narrow(range, stops, false, next - ticks[silent - first] - 1,
+                   sets_keys ? ShiftStop::kKeyCommand : ShiftStop::kNote);
+        }
+    }
+}
+
+// Narrows the earlier side of `range` and `stops` for the volume command (C0-CF) at item `volume` of `code`, on
+// Konami's driver, where it starts a note and moves with the commands from item `lead` on as one. The volume command
+// stays after the rests before it, and `lead` a tick after the command before it that can start a note: a note command
+// or a volume command. Where `lead` is the volume command and that command is a note command at volume 0, it sets the
+// key of the moved note.
+void EarlierGap(const Code& code, uint32_t lead, uint32_t volume, ShiftRange& range, ShiftStops& stops)
+{
+    const std::vector<Command>& items = *code.items;
+    const std::size_t block = BlockOf(code, volume);
+    const uint32_t first = code.starts[block];
+    const std::vector<uint32_t> ticks = BlockTicks(code, block);
+    for (uint32_t i = volume; i > first; --i)
+    {
+        if (items[i - 1].kind == Kind::kNoteOff)
+        {
+            Narrow(range, stops, true, int64_t{ticks[volume - first]} - ticks[i - 1 - first], ShiftStop::kRest);
+            break;
+        }
+    }
+    for (uint32_t i = lead; i > first; --i)
+    {
+        const Command& before = items[i - 1];
+        if (before.kind == Kind::kNote || song::IsKonamiVolume(before))
+        {
+            const bool key = lead == volume && song::IsKonamiSilentNote(before);
+            Narrow(range, stops, true, int64_t{ticks[lead - first]} - ticks[i - 1 - first] - 1,
+                   key ? ShiftStop::kKeyCommand : ShiftStop::kNote);
+            break;
+        }
+    }
+}
+
+// Narrows `range` and `stops` to the gap of the volume command (C0-CF) at item `item` of `code`, on Konami's driver.
+// There it starts its note at the key of the same note command (KonamiKeyNote). It stays after the note command,
+// volume command or rest before it in its block, and before the next command that starts a note (KonamiEndGap). In a
+// tick that runs a note command, a moved volume command runs before that command (Rewrite): the note command would
+// then set its key, or end its note at once. In the tick of a volume command or a rest, it runs after that command:
+// the note of the other volume command would end at once, and a rest no longer ends its note. The commands that end
+// its note move with it (EditKonamiNotes).
+void VolumeGap(const Code& code, uint32_t item, ShiftRange& range, ShiftStops& stops)
+{
+    EarlierGap(code, item, item, range, stops);
+    KonamiEndGap(code, item, true, range, stops);
+}
+
+// Narrows `range` and `stops` for the note that the volume command (C0-CF) at item `volume` of `code` starts, on
+// Konami's driver, where the note command at volume 0 at item `silent` sets its key alone. The two commands move
+// together (CheckMovedPairs in konami_notes.cpp), between the commands around them (EarlierGap). The commands that end
+// the note move with it (KonamiEndGap).
+void PairGap(const Code& code, uint32_t silent, uint32_t volume, ShiftRange& range, ShiftStops& stops)
+{
+    EarlierGap(code, silent, volume, range, stops);
+    KonamiEndGap(code, volume, true, range, stops);
 }
 
 // The ticks that a note or a setting can move among: the ticks of its block or run, its tick there, and the item where
@@ -733,11 +841,20 @@ public:
     NoteLimits LimitOf(const NotePlace& note);
 
 private:
-    // The limits of `note` by the timing of its track, before KonamiVolumeLimits.
+    // The limits of `note` by the timing of its track, before KonamiLimits.
     NoteLimits TimingLimitOf(const NotePlace& note);
 
-    // Changes `limit`, the limits of `note`, where it is a volume command of Konami's driver that starts a note.
-    void KonamiVolumeLimits(const NotePlace& note, NoteLimits& limit) const;
+    // Changes `limit`, the limits of `note`, where it is a note command of Konami's driver or a volume command that
+    // starts a note.
+    void KonamiLimits(const NotePlace& note, NoteLimits& limit);
+
+    // Narrows `range` and `stops` to the part that the note command at `item` moves through before it reaches the tick
+    // of a volume command of its block that starts a note again (KonamiLimits).
+    void KonamiRestartGap(uint32_t item, ShiftRange& range, ShiftStops& stops) const;
+
+    // The group of the notes that take their key from the note command at `key`, in the stretch of `note`, or nothing
+    // where the command sets the key of no note, or of one note alone (KonamiLimits).
+    std::optional<KonamiGroup> GroupOf(uint32_t key, const NotePlace& note);
 
     // Whether a track enters block `block` with the note wait on.
     bool EnteredWithWaitOn(std::size_t block);
@@ -755,13 +872,15 @@ private:
     const bool gba_;
     std::optional<std::vector<int>> states_;
     std::optional<std::vector<int>> started_;
+    std::optional<std::set<uint32_t>> keyed_; // on Konami's driver, KonamiKeyedVolumes
+    std::map<std::pair<uint32_t, uint32_t>, std::optional<KonamiGroup>> groups_; // by the key's item and the stretch
     ProgramEnds program_ends_;
 };
 
 NoteLimits NoteLimiter::LimitOf(const NotePlace& note)
 {
     NoteLimits limit = TimingLimitOf(note);
-    KonamiVolumeLimits(note, limit);
+    KonamiLimits(note, limit);
     return limit;
 }
 
@@ -802,8 +921,9 @@ NoteLimits NoteLimiter::TimingLimitOf(const NotePlace& note)
     const uint32_t tick = around->tick;
     const uint32_t tail = around->tail;
 
-    // A note can't start in the tick where its track ends (EndsAt).
-    const bool ends = command.kind == Kind::kNote && ticks.back() > tick && EndsAt(code_, tail);
+    // A note can't start in the tick where its track ends (EndsAt). On Konami's driver, a volume command can start it.
+    const bool starts_note = command.kind == Kind::kNote || (code_.konami && note.note);
+    const bool ends = starts_note && ticks.back() > tick && EndsAt(code_, tail);
     limit.shift = ShiftRange{tick, ticks.back() - tick - (ends ? 1 : 0)};
 
     // On Konami's driver, a delay that a track or a call enters can't follow another delay. The last command before
@@ -849,46 +969,202 @@ NoteLimits NoteLimiter::TimingLimitOf(const NotePlace& note)
     return limit;
 }
 
-void NoteLimiter::KonamiVolumeLimits(const NotePlace& note, NoteLimits& limit) const
+void NoteLimiter::KonamiLimits(const NotePlace& note, NoteLimits& limit)
 {
-    // On Konami's driver, the edits of a note that a volume command starts refuse what could change another note
-    // (TakeSilentNote in konami_notes.cpp), and the limits give the same reasons. A volume command without a silent
-    // note command in its block accepts no edit as a note (kKonamiFarKey). One whose note command sets the key of
-    // another note too can't move or take a new key. One whose note command is the last of its block can't take a new
-    // key (kKonamiOpenKey).
+    // On Konami's driver, a volume command can start a PSG note again. Such a note is a note of the track, and in the
+    // tick of a note command it doesn't play: the note command runs after it, and starts its note or moves its pitch. A
+    // note command and a volume command that starts a note therefore stay apart. A note command moves up to the volume
+    // commands around it that start notes (KonamiRestartGap). A volume command that starts a note moves between the
+    // note commands, volume commands and rests around it in its block (VolumeGap), where it keeps its key. The commands
+    // after a note that end it move with it, up to a note command at volume 0 that sets keys (KonamiEndGap). A note
+    // whose silent note command sets its key alone moves with that command (EditKonamiNotes, PairGap). A
+    // new key of a note that a volume command starts goes in where a note command at volume 0 can be written before the
+    // volume command (KonamiKeyedVolumes, KeepKonamiVolumeStarts). A volume command whose block has no note command
+    // before it starts a note where the arrangement shows one. The notes that take their key from one note command
+    // move as one group (GroupOf).
     if (!code_.konami)
     {
         return;
     }
+    const std::vector<Command>& items = *code_.items;
     const uint32_t item = ItemAt(code_, note.command);
-    const Command& command = (*code_.items)[item];
-    if (command.kind != Kind::kVolume || command.index != 0)
+    const Command& command = items[item];
+    if (command.kind == Kind::kNote)
     {
-        return;
-    }
-
-    const std::optional<uint32_t> silent = KonamiSilentNote(code_, item);
-    if (!silent)
-    {
-        limit.fixed_length = note_detail::kKonamiFarKey;
-        if (note.note)
+        if (limit.shift)
         {
-            limit = {.fixed = std::string(note_detail::kKonamiFarKey),
-                     .fixed_length = std::string(note_detail::kKonamiFarKey),
-                     .fixed_key = std::string(note_detail::kKonamiFarKey)};
+            KonamiRestartGap(item, *limit.shift, limit.stops);
+            KonamiEndGap(code_, item, false, *limit.shift, limit.stops);
+        }
+        if (command.velocity != 0)
+        {
+            limit.group = GroupOf(item, note);
         }
         return;
     }
-    if (!KonamiStartsAlone(code_, *silent))
+
+    const std::optional<uint32_t> key_note = note_detail::KonamiKeyNote(code_, item);
+    if (!song::IsKonamiVolume(command) ||
+        (key_note ? !KonamiStartsNoteAgain(command, items[*key_note], *code_.konami) : !note.note))
     {
-        limit.shift.reset();
-        limit.fixed = note_detail::KonamiSharedKeyRefusal("move");
-        limit.fixed_key = note_detail::KonamiSharedKeyRefusal("transpose");
+        return;
     }
-    else if (!note_detail::KonamiKeyEndsInBlock(code_, *silent))
+    if (key_note)
     {
-        limit.fixed_key = note_detail::kKonamiOpenKey;
+        limit.group = GroupOf(*key_note, note);
     }
+    const std::optional<uint32_t> silent = KonamiSilentNote(code_, item);
+    if (silent && KonamiStartsAlone(code_, *silent))
+    {
+        if (limit.shift)
+        {
+            PairGap(code_, *silent, item, *limit.shift, limit.stops);
+        }
+        return;
+    }
+
+    if (!keyed_)
+    {
+        keyed_ = KonamiKeyedVolumes(file_, sequence_);
+    }
+    limit.fixed_key = keyed_->contains(item) ? "" : std::string(kKonamiKeyChangesNote);
+    if (limit.shift)
+    {
+        VolumeGap(code_, item, *limit.shift, limit.stops);
+    }
+}
+
+void NoteLimiter::KonamiRestartGap(uint32_t item, ShiftRange& range, ShiftStops& stops) const
+{
+    const std::vector<Command>& items = *code_.items;
+    const std::size_t block = BlockOf(code_, item);
+    const uint32_t first = code_.starts[block];
+    const uint32_t end = code_.starts[block + 1];
+    const std::vector<uint32_t> ticks = BlockTicks(code_, block);
+    const int64_t tick = ticks[item - first];
+    const auto restarts = [&](uint32_t i)
+    {
+        if (!song::IsKonamiVolume(items[i]) || items[i].value.value == 0)
+        {
+            return false;
+        }
+        const std::optional<uint32_t> from = note_detail::KonamiKeyNote(code_, i);
+        return !from || KonamiStartsNoteAgain(items[i], items[*from], *code_.konami);
+    };
+
+    for (uint32_t i = item + 1; i < end; ++i)
+    {
+        if (restarts(i))
+        {
+            Narrow(range, stops, false, int64_t{ticks[i - first]} - tick - 1, ShiftStop::kNote);
+            break;
+        }
+    }
+    for (uint32_t i = item; i > first; --i)
+    {
+        if (restarts(i - 1))
+        {
+            Narrow(range, stops, true, tick - ticks[i - 1 - first] - 1, ShiftStop::kNote);
+            break;
+        }
+    }
+}
+
+std::optional<KonamiGroup> NoteLimiter::GroupOf(uint32_t key, const NotePlace& note)
+{
+    const auto cached = groups_.find({key, note.stretch.first});
+    if (cached != groups_.end())
+    {
+        return cached->second;
+    }
+    std::optional<KonamiGroup>& group = groups_[{key, note.stretch.first}];
+
+    // The group: the note command, and the volume commands after it up to the next note command that start notes
+    // that sound (EveryStartEdited). A note command at volume 0 that sets the key of one note alone moves with that
+    // note, and its limits are the note's limits.
+    const std::vector<Command>& items = *code_.items;
+    const Command& key_command = items[key];
+    const bool silent = song::IsKonamiSilentNote(key_command);
+    const std::size_t block = BlockOf(code_, key);
+    const uint32_t first = code_.starts[block];
+    const uint32_t end = code_.starts[block + 1];
+    std::vector<uint32_t> moving{key};
+    for (const uint32_t i : KonamiVolumesAfter(code_, key).items)
+    {
+        if (items[i].value.value != 0 && KonamiStartsNoteAgain(items[i], key_command, *code_.konami))
+        {
+            moving.push_back(i);
+        }
+    }
+    if (moving.size() == 1 || (silent && KonamiStartsAlone(code_, key)))
+    {
+        return group;
+    }
+
+    // Each note of the group moves within its timing. A note command at volume 0 reaches the start of its block
+    // (TimingLimitOf).
+    group = KonamiGroup{.key = code_.offsets[key]};
+    const std::vector<uint32_t> ticks = BlockTicks(code_, block);
+    const auto tick_of = [&](uint32_t i)
+    {
+        return int64_t{ticks[i - first]};
+    };
+    ShiftRange range{std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max()};
+    ShiftStops stops;
+    std::set<uint32_t> ends;
+    for (const uint32_t i : moving)
+    {
+        if (i == key && silent)
+        {
+            Narrow(range, stops, true, tick_of(key), ShiftStop::kTiming);
+            continue;
+        }
+
+        const NoteLimits timing = TimingLimitOf(
+            {.command = code_.offsets[i], .stretch = note.stretch, .track_end = note.track_end, .note = true});
+        if (!timing.shift)
+        {
+            return group;
+        }
+        Narrow(range, stops, true, timing.shift->earlier, ShiftStop::kTiming);
+        Narrow(range, stops, false, timing.shift->later, ShiftStop::kTiming);
+        const KonamiEnd end_of = KonamiEndOf(code_, i);
+        ends.insert(end_of.silent.begin(), end_of.silent.end());
+        if (end_of.next && std::ranges::find(moving, *end_of.next) == moving.end())
+        {
+            KonamiEndGap(code_, i, i != key, range, stops);
+        }
+    }
+
+    // The group stays apart from the commands of its block that don't move: a command that starts a note can't fall
+    // between the group's commands, or the notes after it would take its key. A volume command of the group stays after
+    // a rest before it (VolumeGap). So does a note command at volume 0: the note before would end early. A note command
+    // that sounds can pass the commands before it that make no sound. They then move to its tick (EditKonamiNote).
+    for (uint32_t i = first; i < end; ++i)
+    {
+        const bool starts = items[i].kind == Kind::kNote || KonamiStartsNoteAgain(items[i], key_command, *code_.konami);
+        if (std::ranges::find(moving, i) != moving.end() || ends.contains(i) ||
+            (!starts && items[i].kind != Kind::kNoteOff))
+        {
+            continue;
+        }
+
+        const auto after = std::ranges::upper_bound(moving, i);
+        if (after != moving.end() && (*after != key || silent || !KonamiSilences(code_, i, key_command)))
+        {
+            const bool rest = items[i].kind == Kind::kNoteOff;
+            Narrow(range, stops, true, tick_of(*after) - tick_of(i) - (rest ? 0 : 1),
+                   rest ? ShiftStop::kRest : ShiftStop::kNote);
+        }
+        if (starts && after != moving.begin())
+        {
+            Narrow(range, stops, false, tick_of(i) - tick_of(*std::prev(after)) - 1, ShiftStop::kNote);
+        }
+    }
+
+    group->shift = range;
+    group->stops = stops;
+    return group;
 }
 
 bool NoteLimiter::EnteredWithWaitOn(std::size_t block)
@@ -998,8 +1274,8 @@ int CommandKey(const format::File& file, uint32_t sequence, uint32_t command)
     const Code code = Examine(file, sequence);
 
     // On Konami's driver, a note that a volume command starts plays at the key of the note command before it.
-    const std::optional<uint32_t> silent = KonamiSilentNote(code, ItemAt(code, command));
-    return (*code.items)[silent ? *silent : NoteAt(code, command)].key;
+    const std::optional<uint32_t> key_note = note_detail::KonamiKeyNote(code, ItemAt(code, command));
+    return (*code.items)[key_note ? *key_note : NoteAt(code, command)].key;
 }
 
 std::vector<uint32_t> CommandsAfter(const format::File& file, uint32_t sequence, const Edited& edited,

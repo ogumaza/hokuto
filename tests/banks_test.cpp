@@ -314,9 +314,10 @@ void TestMonoWave(sar::Flavor flavor)
                  opposed.both < 0.0);
     const hokuto::edit::MonoLevel quiet = level(silence, silence);
     XSFLIB_CHECK(quiet.left == 0.0 && quiet.right == 0.0 && quiet.both == 0.0 && quiet.peak == 0);
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::MonoWaveOf(WaveOfSamples(flavor, sar::WaveEncoding::kPcm16, {sine}, {})); }) ==
-                 "The wave isn't stereo. It has 1 channel.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&] { hokuto::edit::MonoWaveOf(WaveOfSamples(flavor, sar::WaveEncoding::kPcm16, {sine}, {})); }),
+        "The wave isn't stereo. It has 1 channel.");
 }
 
 // The regions of an instrument's model, and their refusals.
@@ -349,10 +350,10 @@ void TestRegions()
     backwards.first_key = 80;
     Region loudest = low;
     loudest.last_velocity = 128;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({low, across}); }) ==
-                 "Key ranges 0–59 and 50–70 overlap. Regions with different key ranges can't overlap.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({soft, shared}); }) ==
-                 "Two regions with keys 60–127 overlap at velocity 63.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({low, across}); }),
+                    "Key ranges 0–59 and 50–70 overlap. Regions with different key ranges can't overlap.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({soft, shared}); }),
+                    "Two regions with keys 60–127 overlap at velocity 63.");
     XSFLIB_CHECK(!ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({backwards}); }).empty());
     XSFLIB_CHECK(!ErrorOf<std::invalid_argument>([&] { hokuto::edit::InstrumentOf({loudest}); }).empty());
 }
@@ -385,12 +386,12 @@ void TestInstruments()
     XSFLIB_CHECK(hokuto::edit::WithInstrumentMoved(ordered, 2, 4).order == std::vector<uint32_t>({4, 0}));
     XSFLIB_CHECK(hokuto::edit::WithoutInstrument(ordered, 2).order == std::vector<uint32_t>({0}));
 
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithNewInstrument(bank, 0, std::nullopt); }) ==
-                 "Program 0 already has an instrument.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithoutInstrument(bank, 1); }) ==
-                 "Program 1 has no instrument.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithInstrumentCopy(bank, 0, 0x10000); }) ==
-                 "The highest program number is 65535.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithNewInstrument(bank, 0, std::nullopt); }),
+                    "Program 0 already has an instrument.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithoutInstrument(bank, 1); }),
+                    "Program 1 has no instrument.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithInstrumentCopy(bank, 0, 0x10000); }),
+                    "The highest program number is 65535.");
 }
 
 // A region's new wave goes into the table of waves, and a wave that no region plays leaves it.
@@ -406,8 +407,8 @@ void TestWaveTable()
     XSFLIB_CHECK(edited.instruments[2]->key_regions[0].regions[0].values.wave_id_index == 1);
     XSFLIB_CHECK(edited.instruments[0] == bank.instruments[0]);
     regions[0].values.wave_id_index = 5;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithRegions(bank, 2, regions); }) ==
-                 "A region uses wave entry 5, but the wave table has only 3 entries.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithRegions(bank, 2, regions); }),
+                    "A region uses wave entry 5, but the wave table has only 3 entries.");
 }
 
 // An edit of one program leaves the regions of the others as they were, also a region whose entry is past the table.
@@ -460,12 +461,12 @@ void TestBankEdits(sar::Flavor flavor)
     XSFLIB_CHECK(replaced.banks.empty());
     const sar::BankFile empty = hokuto::edit::BankModelOf(replaced, *Load(replaced), kBank);
     XSFLIB_CHECK(empty.instruments.empty() && empty.waves.empty() && empty.flavor == flavor);
-    XSFLIB_CHECK(hokuto::edit::WaveEntryName(*archive, model, 1) == "WARC_TEST, wave 1");
-    XSFLIB_CHECK(hokuto::edit::WaveEntryName(*archive, model, 5) == "entry 5");
+    SEQLIB_CHECK_EQ(hokuto::edit::WaveEntryName(*archive, model, 1), "WARC_TEST, wave 1");
+    SEQLIB_CHECK_EQ(hokuto::edit::WaveEntryName(*archive, model, 5), "entry 5");
     sar::BankFile other = model;
     other.flavor = flavor == sar::Flavor::kNx ? sar::Flavor::kCafe : sar::Flavor::kNx;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithBankModel(file, *archive, kBank, other); }) ==
-                 "The bank and the archive are for different consoles.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithBankModel(file, *archive, kBank, other); }),
+                    "The bank and the archive are for different consoles.");
 }
 
 // A wave's loop, rate and encoding.
@@ -500,21 +501,21 @@ void TestWaveEdits(sar::Flavor flavor)
     // The loop can't start between frames while the samples stay, nor end past them.
     WaveModel between = looped;
     between.loop_start = 71;
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, between); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, between); }),
         "In DSP-ADPCM, a loop must start on a frame of 14 samples.");
     WaveModel past = looped;
     past.loop_end = kSineLength + 1;
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, past); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, past); }),
         "The wave ends its loop after its last sample.");
 
     // A loop from the wave's end to its end holds no samples. The refusal says how to change it.
     WaveModel empty = sine;
     empty.loop = true;
     empty.loop_start = kSineLength;
-    XSFLIB_CHECK(
-        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, empty); }) ==
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithWaveModel(file, *archive, kWaves, kSine, empty); }),
         "The wave has a loop that doesn't end after its start. Turn off the loop, or move the loop start before the "
         "loop end.");
 
@@ -577,8 +578,8 @@ void TestWaveSoundEdits(sar::Flavor flavor)
     XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
                      [&] { hokuto::edit::WithWaveSoundFields(file, *archive, kWaveSound, values, fields.wave); })
                      .starts_with("Can't apply these values to the wave sound file."));
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveSoundFieldsOf(*archive, 0); }) ==
-                 "The archive has no such wave sound file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveSoundFieldsOf(*archive, 0); }),
+                    "The archive has no such wave sound file.");
 }
 
 // New waves of a bank from WAV files: after the waves of the bank's wave archive, or in a new wave archive, each with
@@ -621,7 +622,7 @@ void TestBankWaves(sar::Flavor flavor)
     XSFLIB_CHECK(played.waves.size() == 1 && played.waves.count({built->WaveArchives()[2].file_id, 0}) == 1);
     XSFLIB_CHECK(hokuto::edit::GroupsLackingWaves(played, *built, 1).empty());
     SEQLIB_REQUIRE(!played.banks.empty() && played.banks.begin()->second);
-    XSFLIB_CHECK(hokuto::edit::WaveEntryName(*built, *played.banks.begin()->second, 0) == "WARC_EMPTY, wave 0");
+    SEQLIB_CHECK_EQ(hokuto::edit::WaveEntryName(*built, *played.banks.begin()->second, 0), "WARC_EMPTY, wave 0");
     XSFLIB_CHECK(ComesBack(played));
 
     // A region that plays a wave of the other wave archive leaves the group without it, until the bank's edit.
@@ -801,7 +802,7 @@ void TestWiiBankEdits()
                  regions[0].values.ignore_note_off && regions[0].values.adshr.attack == 127);
     XSFLIB_CHECK(hokuto::edit::RegionsOf(*model.instruments[2]).at(0).first_key == 60 &&
                  hokuto::edit::RegionsOf(*model.instruments[2]).at(0).values.wave_id_index == 1);
-    XSFLIB_CHECK(hokuto::edit::WaveEntryName(*archive, model, 1) == "BANK_TEST, wave 1");
+    SEQLIB_CHECK_EQ(hokuto::edit::WaveEntryName(*archive, model, 1), "BANK_TEST, wave 1");
 
     // A new volume, and a new instrument at program 3 that plays the ramps.
     std::vector<Region> louder = regions;
@@ -929,9 +930,9 @@ void TestWiiWaveEdits()
     XSFLIB_CHECK(ramps_after == hokuto::edit::PresentWave(*archive, kWiiWaveSoundsFile, 0));
     WaveModel moved = ramps;
     moved.loop_start = 11;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&] { hokuto::edit::WithWaveModel(file, *archive, kWiiWaveSoundsFile, 0, moved); }) ==
-                 "In DSP-ADPCM, a loop must start on a frame of 14 samples.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>(
+                        [&] { hokuto::edit::WithWaveModel(file, *archive, kWiiWaveSoundsFile, 0, moved); }),
+                    "In DSP-ADPCM, a loop must start on a frame of 14 samples.");
 
     // PCM8 holds the nearest 8-bit samples. The wave sound keeps its values.
     WaveModel pcm8 = hokuto::edit::WaveModelOf(file, *archive, kWiiBankFile, kRamps);
@@ -982,17 +983,17 @@ void TestWiiWaveSoundEdits()
     // The refusals.
     sar::WaveSoundFile::WaveSound filtered = fields.values;
     filtered.low_pass = 10;
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
-                     [&]
-                     { hokuto::edit::WithWaveSoundFields(file, *archive, kWiiWaveSound, filtered, fields.wave); }) ==
-                 "Wii wave sounds have no filters.");
-    XSFLIB_CHECK(
+    SEQLIB_CHECK_EQ(
+        ErrorOf<std::invalid_argument>(
+            [&] { hokuto::edit::WithWaveSoundFields(file, *archive, kWiiWaveSound, filtered, fields.wave); }),
+        "Wii wave sounds have no filters.");
+    SEQLIB_CHECK_EQ(
         ErrorOf<std::invalid_argument>(
             [&]
-            { hokuto::edit::WithWaveSoundFields(file, *archive, kWiiWaveSound, fields.values, {kWiiBankWaves, 0}); }) ==
+            { hokuto::edit::WithWaveSoundFields(file, *archive, kWiiWaveSound, fields.values, {kWiiBankWaves, 0}); }),
         "A Wii wave sound can use only waves from the wave data of its wave sound file.");
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveSoundFieldsOf(*archive, 0); }) ==
-                 "The sound isn't a wave sound.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WaveSoundFieldsOf(*archive, 0); }),
+                    "The sound isn't a wave sound.");
 }
 
 } // namespace

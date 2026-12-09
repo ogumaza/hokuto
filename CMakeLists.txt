@@ -9,7 +9,7 @@ if (CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND NOT DEFINED ENV{MAC
 endif()
 # The program shows this version. The file properties of the Windows program and the Info.plist of the macOS app show
 # it too.
-project(hokuto VERSION 2.3.0 LANGUAGES C CXX)
+project(hokuto VERSION 2.3.1 LANGUAGES C CXX)
 # On macOS, the menu bar and the title bar come from AppKit, through Objective-C++.
 if (APPLE)
     enable_language(OBJCXX)
@@ -26,8 +26,9 @@ foreach (submodule seqlib xsflib ntdlib agblib)
 endforeach()
 
 # The C++ standard, a release build by default, the static C runtime, and the compiler options that keep output the
-# same on every platform. xsflib sets them the same way for the players. HOKUTO_WARNINGS holds the warnings for
-# Hokuto's targets.
+# same on every platform. xsflib sets them the same way for the players. HOKUTO_WARNINGS contains the warnings for
+# Hokuto's targets. It leaves out the ones that xsflib keeps off, such as the warning on a designated initializer
+# that leaves fields at their defaults.
 include(externals/xsflib/cmake/XsflibProject.cmake)
 xsflib_project(CHECK_COMPILERS NAME Hokuto PREFIX HOKUTO NOMINMAX)
 
@@ -41,17 +42,9 @@ set(AGBLIB_SEQUENCE_EXPORT ON CACHE BOOL "" FORCE)
 xsflib_add_libraries(seqlib xsflib ntdlib agblib)
 find_package(Threads REQUIRED)
 
-# Hokuto's designated initializers leave the fields they don't name at their defaults on purpose. Clang 19 and later
-# warn about each such field under -Wextra, and clang-cl under /W4. Apple's Clang doesn't yet. The warning stays off
-# for the targets below, so that every platform builds without warnings.
-include(CheckCXXCompilerFlag)
-check_cxx_compiler_flag(-Wmissing-designated-field-initializers HOKUTO_WARNS_DESIGNATED_FIELDS)
-if (HOKUTO_WARNS_DESIGNATED_FIELDS)
-    add_compile_options(-Wno-missing-designated-field-initializers)
-endif()
-
 # A switch over an enum that leaves out one of its values fails the build, where the compiler supports the option. A
 # new engine or kind then can't go unnoticed in a switch without a default.
+include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag(-Werror=switch HOKUTO_SWITCH_ERRORS)
 if (HOKUTO_SWITCH_ERRORS)
     list(APPEND HOKUTO_WARNINGS -Werror=switch)
@@ -369,8 +362,8 @@ add_library(hokuto_format STATIC src/format/archive.cpp src/format/archive_ds.cp
             src/format/file_chunks.cpp src/format/file_sequences.cpp src/format/file_starts.cpp src/format/kinds.cpp
             src/format/konami.cpp src/format/krawall.cpp src/format/model.cpp src/format/model_chunks.cpp
             src/format/model_wii.cpp src/format/project.cpp src/format/quintet.cpp src/format/rare.cpp
-            src/format/rd2.cpp src/format/text.cpp src/format/text_archives.cpp src/format/text_commands.cpp
-            src/format/text_read.cpp src/format/text_sections.cpp
+            src/format/rd2.cpp src/format/sequence_encodings.cpp src/format/text.cpp src/format/text_archives.cpp
+            src/format/text_commands.cpp src/format/text_read.cpp src/format/text_sections.cpp
             src/format/text_starts.cpp src/format/text_values.cpp src/format/ubimilan.cpp)
 target_include_directories(hokuto_format PUBLIC src)
 target_link_libraries(hokuto_format PUBLIC hokuto_driver_rules hokuto_dse_files agblib::brownie ntdlib::commands
@@ -410,7 +403,8 @@ add_library(hokuto_edit STATIC src/edit/aac_streams.cpp src/edit/banks.cpp src/e
             src/edit/converter.cpp src/edit/converter_header.cpp src/edit/converter_hints.cpp
             src/edit/converter_layout.cpp src/edit/converter_loops.cpp src/edit/ctr_memory.cpp
             src/edit/ds_bank_conversion.cpp src/edit/ds_banks.cpp src/edit/ds_conversion.cpp src/edit/ds_files.cpp
-            src/edit/dse_bank_files.cpp src/edit/dse_banks.cpp src/edit/dse_files.cpp src/edit/dse_tracks.cpp
+            src/edit/dse_bank_files.cpp src/edit/dse_banks.cpp src/edit/dse_commands.cpp src/edit/dse_files.cpp
+            src/edit/dse_tracks.cpp
             src/edit/ds_new_items.cpp src/edit/ds_streams.cpp src/edit/ds_tables.cpp src/edit/ds_waves.cpp
             src/edit/effects.cpp src/edit/file_replace.cpp src/edit/files.cpp src/edit/files_internal.cpp
             src/edit/from_converters.cpp src/edit/from_wii.cpp src/edit/gba_midi.cpp src/edit/gba_midi_reader.cpp
@@ -967,6 +961,7 @@ if (BUILD_TESTING)
     xsflib_add_project_test(hokuto edit hokuto_edit)
     xsflib_add_project_test(hokuto editor_view hokuto_editor_view)
     xsflib_add_project_test(hokuto files hokuto_edit)
+    xsflib_add_project_test(hokuto sequence_encodings hokuto_edit)
     xsflib_add_project_test(hokuto wii_files hokuto_edit)
     xsflib_add_project_test(hokuto codes hokuto_format)
     xsflib_add_project_test(hokuto file hokuto_format)

@@ -240,8 +240,8 @@ void TestRead()
     XSFLIB_CHECK(Refused([] { ReadIncoming(std::vector<uint8_t>(64, 0x55)); }));
     XSFLIB_CHECK(Refused([] { ReadIncoming(sar_files::Sequence(false, {0x89, 1, 0, 0, 0xFF}, {{"Into", 0}})); }));
     const std::vector<uint8_t> kWave = {'F', 'W', 'A', 'V', 0xFF, 0xFE, 0x40, 0};
-    XSFLIB_CHECK(ErrorOf<std::invalid_argument>([&kWave] { ReadIncoming(kWave); }) ==
-                 "It's a wave file of the Switch, not a sequence file.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&kWave] { ReadIncoming(kWave); }),
+                    "It's a wave file of the Switch, not a sequence file.");
     const Incoming from_ctr = ReadIncoming(ctr);
     XSFLIB_CHECK(from_ctr.flavor == sar::Flavor::kCtr && from_ctr.size == ctr.size());
     XSFLIB_CHECK(from_ctr.sequence == incoming.sequence);
@@ -692,9 +692,9 @@ void TestWii()
     XSFLIB_CHECK(Refused([&bytes] { ReadIncoming(bytes); }));
     const std::string refusal = ErrorOf<std::invalid_argument>(
         [&build] { ReadIncoming(sar_files::Sequence(false, kNewBytecode, {{"Intro", 0}}), build); });
-    XSFLIB_CHECK(refusal ==
-                 "The commands in the sequence file must stay at their offsets. Hokuto can't put such a sequence "
-                 "into a Wii archive yet.");
+    SEQLIB_CHECK_EQ(refusal,
+                    "The commands in the sequence file must stay at their offsets. Hokuto can't put such a sequence "
+                    "into a Wii archive yet.");
 
     // The Switch's sequence, converted.
     const Incoming later = ReadIncoming(sar_files::Sequence(false, kNewBytecode, {{"Intro", 0}, {"Main", 8}}), build);
@@ -737,9 +737,10 @@ void TestWii()
                  volume.warnings[0] ==
                      "NW4R SND builds before March 2008 apply every setting at once. The ramp time of 1 change is "
                      "dropped.");
-    XSFLIB_CHECK(hokuto::edit::LaterGlobalsWarning(globals) ==
-                 "The sound reads global variable 20 before setting it. NW4R SND starts global variables at 0. Later "
-                 "consoles start them at -1. New commands at the start of the sound set it to -1 if it is 0.");
+    SEQLIB_CHECK_EQ(
+        hokuto::edit::LaterGlobalsWarning(globals),
+        "The sound reads global variable 20 before setting it. NW4R SND starts global variables at 0. Later "
+        "consoles start them at -1. New commands at the start of the sound set it to -1 if it is 0.");
 
     const File replaced = ReplaceSequence(file, WiiPlacesOf(file), 0, incoming.sequence, kMain, {}, "Main", 0);
     const std::shared_ptr<const ntdlib::rsar::SoundArchive> after = hokuto::song::LoadWiiArchive(

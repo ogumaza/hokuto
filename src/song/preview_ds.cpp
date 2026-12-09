@@ -274,7 +274,7 @@ int DseNotePreview::KeyOf(const DseBank& bank, int program)
     }
 
     const std::vector<ntdlib::sequence_export::dse::PresetZone> zones = ntdlib::sequence_export::dse::PresetZones(
-        *bank.bank, {.bank = DseBankId(*bank.bank), .program = static_cast<uint16_t>(program)});
+        *bank.bank, {.bank = bank.bank->Id(), .program = static_cast<uint16_t>(program)});
     const auto plays = [&zones](int key)
     {
         const auto holds_key = [key](const ntdlib::sequence_export::dse::PresetZone& zone)
@@ -295,13 +295,6 @@ ntdlib::dse::Song DseNotePreview::NoteSong(const ntdlib::dse::WaveBank& bank, in
     // starts the note in the driver's first ticks. The second byte of a note contains the count of the bytes of its
     // length, the change of the octave (2 for none) and the key in the octave. The longest pause keeps the track, and
     // the song, going.
-    constexpr uint8_t kTempo = 0xA4;
-    constexpr uint8_t kBankHigh = 0xA9;
-    constexpr uint8_t kBankLow = 0xAA;
-    constexpr uint8_t kProgram = 0xAC;
-    constexpr uint8_t kVolume = 0xE0;
-    constexpr uint8_t kOctave = 0xA0;
-    constexpr uint8_t kLongPause = 0x94;
     constexpr uint8_t kLongestLength = 0xFF;
     constexpr uint8_t kThreeBytesSameOctave = 3 << 6 | 2 << 4;
     constexpr uint8_t kMostValue = 0x7F;
@@ -329,16 +322,16 @@ ntdlib::dse::Song DseNotePreview::NoteSong(const ntdlib::dse::WaveBank& bank, in
     song.info.bytes[kPriority] = 8;
     ntdlib::dse::Track track;
     track.events = {
-        {.code = kTempo, .arguments = {kFastestTempo}},
-        {.code = kBankHigh, .arguments = {bank.header[0x0F]}},
-        {.code = kBankLow, .arguments = {bank.header[0x0E]}},
-        {.code = kProgram, .arguments = {static_cast<uint8_t>(program)}},
-        {.code = kVolume, .arguments = {kMostValue}},
-        {.code = kOctave, .arguments = {static_cast<uint8_t>(key / kKeysInOctave)}},
+        {.code = ntdlib::dse::kTempo, .arguments = {kFastestTempo}},
+        {.code = ntdlib::dse::kBankHigh, .arguments = {bank.header[0x0F]}},
+        {.code = ntdlib::dse::kBankLow, .arguments = {bank.header[0x0E]}},
+        {.code = ntdlib::dse::kProgram, .arguments = {static_cast<uint8_t>(program)}},
+        {.code = ntdlib::dse::kVolume, .arguments = {kMostValue}},
+        {.code = ntdlib::dse::kOctave, .arguments = {static_cast<uint8_t>(key / kKeysInOctave)}},
         {.code = static_cast<uint8_t>(std::clamp(velocity, 1, static_cast<int>(kMostValue))),
          .arguments = {static_cast<uint8_t>(kThreeBytesSameOctave | key % kKeysInOctave), kLongestLength,
                        kLongestLength, kLongestLength}},
-        {.code = kLongPause, .arguments = {kLongestLength, kLongestLength, kLongestLength}},
+        {.code = ntdlib::dse::kWait3Bytes, .arguments = {kLongestLength, kLongestLength, kLongestLength}},
         {.code = ntdlib::dse::kEndTrack},
     };
     song.tracks.push_back(std::move(track));

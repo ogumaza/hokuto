@@ -22,6 +22,7 @@
 #include "ntdlib/sar/stream_file.h"
 #include "ntdlib/sdat/files.h"
 #include "ntdlib/sdat/formats.h"
+#include "xsflib/text.h"
 
 #include "app/item_views_parts.h"
 #include "app/time_text.h"
@@ -50,7 +51,7 @@ std::string ListOf(const std::vector<std::string>& names)
     std::vector<std::string> listed(names.begin(), names.begin() + static_cast<std::ptrdiff_t>(shown));
     if (others > 0)
     {
-        listed.push_back(std::to_string(others) + (others == 1 ? " other" : " others"));
+        listed.push_back(xsflib::Counted(others, "other", "others"));
     }
 
     return JoinedNames(listed);
@@ -147,7 +148,7 @@ std::string ChannelsOf(const std::vector<uint8_t>& channels)
         numbers.push_back(std::to_string(channel + 1));
     }
 
-    return (channels.size() == 1 ? "channel " : "channels ") + ListOf(numbers);
+    return xsflib::Plural(channels.size(), "channel ", "channels ") + ListOf(numbers);
 }
 
 std::string ProgramsText(const std::vector<uint32_t>& programs)

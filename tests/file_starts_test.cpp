@@ -157,7 +157,7 @@ void TestStartsDseLevel()
                      .starts_with("Line 4: a level of DSE has to be a whole number from 0 to 256, not 257"));
     XSFLIB_CHECK(TextError("hok 2.0\nengine dse\nstart 1 \"\"\n    dse_level 1\n    dse_level 2\n")
                      .starts_with("Line 5: the start gives its dse_level twice"));
-    XSFLIB_CHECK(Patched(binary, "STRT", 17, 2) == "The file is damaged: sound 0's start has a level of DSE of 692.");
+    SEQLIB_CHECK_EQ(Patched(binary, "STRT", 17, 2), "The file is damaged: sound 0's start has a level of DSE of 692.");
 }
 
 // Both forms refuse damaged starts. A field or a timed variable of a single track that this version doesn't define gets
@@ -196,12 +196,12 @@ void TestStartsRefused()
     // the third start.
     const std::size_t third = StartsBytes(fixture.binary).size() - 40;
     XSFLIB_CHECK(Patched(fixture.binary, "STRT", 14, 2).starts_with("The file contains a sound's start with a field"));
-    XSFLIB_CHECK(Patched(fixture.binary, "STRT", kFirstVariables + 8 + 4, 40) ==
-                 "The file is damaged: sound 0's start sets track variable 40.");
+    SEQLIB_CHECK_EQ(Patched(fixture.binary, "STRT", kFirstVariables + 8 + 4, 40),
+                    "The file is damaged: sound 0's start sets track variable 40.");
     XSFLIB_CHECK(Patched(fixture.binary, "STRT", kFirstVariables + 32 + 5, 4)
                      .starts_with("The file contains a change of a single track's variable after a sound's start"));
-    XSFLIB_CHECK(Patched(fixture.binary, "STRT", third, 0) ==
-                 "The file is damaged: it gives sound 0 two starts named \"\".");
+    SEQLIB_CHECK_EQ(Patched(fixture.binary, "STRT", third, 0),
+                    "The file is damaged: it gives sound 0 two starts named \"\".");
 }
 
 // Neither form writes STRT for a file without starts. StartOf gives the start without a name. WithStart puts a new
@@ -250,9 +250,10 @@ void TestVersions()
     XSFLIB_CHECK(format::MajorVersionOf(older) == 1 && format::MajorVersionOf(BytesOf(older_text)) == 1);
     XSFLIB_CHECK(!format::MajorVersionOf(std::vector<uint8_t>{1, 2, 3}).has_value());
     XSFLIB_CHECK(format::Read(older) == WithScenes() && format::ReadText(older_text).engine == format::Engine::k3ds);
-    XSFLIB_CHECK(ErrorOf<xsflib::FormatError>([&] { format::Read(later); }) ==
-                 "A later version of Hokuto saved the file, in version 3 of the format. This version reads versions 1 "
-                 "and 2.");
+    SEQLIB_CHECK_EQ(
+        ErrorOf<xsflib::FormatError>([&] { format::Read(later); }),
+        "A later version of Hokuto saved the file, in version 3 of the format. This version reads versions 1 "
+        "and 2.");
     XSFLIB_CHECK(TextError("hok 3.0\nengine 3ds\n").starts_with("Line 1: a later version of Hokuto saved the file"));
     XSFLIB_CHECK(format::WithOlderStarts(WithScenes(), older).starts.empty());
 }

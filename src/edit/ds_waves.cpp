@@ -23,10 +23,12 @@
 #include "xsflib/bytes.h"
 
 #include "edit/ds_files.h"
+#include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
 #include "format/file.h"
 #include "song/ds.h"
+#include "song/messages.h"
 
 namespace hokuto::edit
 {
@@ -57,7 +59,7 @@ FoundWave FindWave(const song::DsArchive& archive, uint32_t wave_archive, uint32
     const sdat::Archive& sdat_archive = archive.archive;
     if (wave_archive >= sdat_archive.wave_archives.size() || !sdat_archive.wave_archives[wave_archive])
     {
-        throw std::runtime_error("The archive has no " + name + ".");
+        throw std::runtime_error(song::NoItemRefusal(name));
     }
 
     FoundWave found;
@@ -188,7 +190,7 @@ format::File WithDsWave(const format::File& file, const song::DsArchive& archive
         const std::vector<int16_t> samples = sdat::DecodeWave(present);
         if (values.loop && values.loop_start >= samples.size())
         {
-            throw std::invalid_argument("The loop must start before the end of the wave.");
+            throw std::invalid_argument(kLoopBeforeWaveEnd);
         }
 
         std::vector<uint8_t> bytes;
@@ -219,14 +221,13 @@ format::File WithDsWave(const format::File& file, const song::DsArchive& archive
     {
         if (values.loop_start % step != 0)
         {
-            throw std::invalid_argument("The loop start of this wave must be a multiple of " + std::to_string(step) +
-                                        " samples.");
+            throw std::invalid_argument(kLoopStartMultiple + std::to_string(step) + " samples.");
         }
 
         start_words = header + values.loop_start / step;
         if (start_words >= words)
         {
-            throw std::invalid_argument("The loop must start before the end of the wave.");
+            throw std::invalid_argument(kLoopBeforeWaveEnd);
         }
         if (start_words > kMostLoopStart)
         {
@@ -270,7 +271,7 @@ LaidOutWaves LaidOutWavesOf(const song::DsArchive& archive, uint32_t wave_archiv
     const sdat::Archive& sdat_archive = archive.archive;
     if (wave_archive >= sdat_archive.wave_archives.size() || !sdat_archive.wave_archives[wave_archive])
     {
-        throw std::invalid_argument("The archive has no " + name + ".");
+        throw std::invalid_argument(song::NoItemRefusal(name));
     }
 
     const uint32_t file_id = sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits;

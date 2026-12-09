@@ -35,6 +35,9 @@ namespace hokuto::edit
 namespace
 {
 
+// The texts that more than one place of this file writes.
+constexpr char kNoSoundFontImport[] = "Can't import a SoundFont into this file.";
+
 namespace sar = ntdlib::sar;
 
 // The console whose bank the SoundFont becomes first: the console of the file, or the Wii U for the Wii and the DS.
@@ -121,7 +124,7 @@ SoundFontImport ReadSoundFontImport(const format::File& file, std::span<const ui
 {
     if (!file.native || file.native->engine == format::Engine::kGba)
     {
-        throw std::invalid_argument("Can't import a SoundFont into this file.");
+        throw std::invalid_argument(kNoSoundFontImport);
     }
 
     SoundFontImport import;
@@ -194,7 +197,7 @@ format::File AddSoundFont(const format::File& file, std::span<const uint8_t> sf2
 {
     if (!file.native || file.native->engine == format::Engine::kGba)
     {
-        throw std::invalid_argument("Can't import a SoundFont into this file.");
+        throw std::invalid_argument(kNoSoundFontImport);
     }
 
     std::vector<int> midi_banks;
