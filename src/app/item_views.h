@@ -30,6 +30,7 @@
 #include "song/ds.h"
 #include "song/dse.h"
 #include "song/gba.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -404,6 +405,7 @@ struct WaveView
     uint32_t ds_block_samples = 0; // a DS stream: the samples in a block of the encoding that it contains
     bool ds = false;  // a DS wave: the loop starts at a word and runs to the end, and the end stays (edit/ds_waves.h)
     bool dse = false; // a wave of a DSE bank: a new rate also moves the tunings of its splits (edit/dse_banks.h)
+    bool rockstar = false; // a stream of Rockstar's stream player: the window shows its values and takes no edit
 };
 
 // The samples that a loop's start steps by in `encoding` where the samples stay: a frame of DSP-ADPCM in a wave, and a
@@ -451,6 +453,11 @@ WaveView MakeDseWaveView(const song::DseSet& set, uint32_t bank, uint32_t wave);
 // The same for stream `stream` of a DS archive: a loop starts at a block, and runs to the end. Throws
 // std::runtime_error with a message for the user for a stream that can't be read.
 WaveView MakeDsStreamView(const song::DsArchive& archive, uint32_t stream);
+
+// The view of stream `stream` of `set`: the samples that the game's channel plays of its first pass, without a loop,
+// and the stream's size. Throws std::runtime_error with a message for the user for a stream that can't be read, and
+// std::out_of_range for a stream that `set` doesn't have.
+WaveView MakeRockstarStreamView(const song::RockstarSet& set, uint32_t stream);
 
 // A number with a comma between each group of three digits, such as 12,345.
 std::string Grouped(uint64_t number);

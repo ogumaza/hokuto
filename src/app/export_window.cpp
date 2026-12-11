@@ -550,6 +550,18 @@ ExportView DseItemExportView(song::ItemKind kind, const std::string& source)
     return view;
 }
 
+ExportView RockstarStreamExportView(const std::string& source)
+{
+    ExportView view;
+    view.title = std::string("Export ") + NamesOf(song::ItemKind::kStream).title;
+    view.targets = {ExportTarget::kWav};
+    view.lines = {"WAV (16-bit, the game's 8-bit samples)"};
+    view.heading = NamesOf(song::ItemKind::kStream).heading;
+    view.source = source;
+
+    return view;
+}
+
 namespace
 {
 

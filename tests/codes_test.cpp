@@ -49,11 +49,11 @@ void TestEngineCodes()
     XSFLIB_CHECK(format::EngineOfCode(3) == Engine::k3ds && !format::EngineOfCode(200));
     XSFLIB_CHECK(format::CodeOf(Engine::kGba) == 5 && format::EngineNamed("gba") == Engine::kGba);
 
-    // Every engine has the code that docs/format.md lists in ENGN, 1 to 14 in the order of the enum, and the name that
+    // Every engine has the code that docs/format.md lists in ENGN, 1 to 15 in the order of the enum, and the name that
     // its text form uses. Each code and each name reads back as its engine.
     constexpr std::array<std::string_view, format::kEngineCount> kEngineNames = {
-        "switch", "wii_u", "3ds",     "wii",      "gba",  "ds",      "dse",
-        "konami", "rd2",   "brownie", "ubimilan", "rare", "quintet", "krawall"};
+        "switch", "wii_u",   "3ds",      "wii",  "gba",     "ds",      "dse",     "konami",
+        "rd2",    "brownie", "ubimilan", "rare", "quintet", "krawall", "rockstar"};
     for (std::size_t e = 0; e < format::kEngineCount; ++e)
     {
         const auto engine = static_cast<Engine>(e);

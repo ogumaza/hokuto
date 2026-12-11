@@ -244,8 +244,8 @@ void TestVersions()
     later[8] = 3;
     const std::string older_text = "hok 1.2\nengine 3ds\n";
 
-    XSFLIB_CHECK(format::kMajorVersion == 2 && format::kMinorVersion == 1);
-    XSFLIB_CHECK(fixture.text.starts_with("hok 2.1\n"));
+    XSFLIB_CHECK(format::kMajorVersion == 2 && format::kMinorVersion == 2);
+    XSFLIB_CHECK(fixture.text.starts_with("hok 2.2\n"));
     XSFLIB_CHECK(format::MajorVersionOf(fixture.binary) == 2 && format::MajorVersionOf(BytesOf(fixture.text)) == 2);
     XSFLIB_CHECK(format::MajorVersionOf(older) == 1 && format::MajorVersionOf(BytesOf(older_text)) == 1);
     XSFLIB_CHECK(!format::MajorVersionOf(std::vector<uint8_t>{1, 2, 3}).has_value());

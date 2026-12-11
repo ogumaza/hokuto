@@ -27,6 +27,7 @@
 
 #include "format/archive.h"
 #include "format/dse_files.h"
+#include "format/engines.h"
 #include "format/file.h"
 
 namespace hokuto::format
@@ -79,10 +80,6 @@ std::vector<DsArchivePlace> DsArchivesIn(std::span<const uint8_t> image)
     return places;
 }
 
-namespace
-{
-
-// The cartridge that keeps `image`, without the 0xFF bytes at its end.
 Cartridge CartridgeOf(std::span<const uint8_t> image)
 {
     std::size_t kept = image.size();
@@ -94,8 +91,6 @@ Cartridge CartridgeOf(std::span<const uint8_t> image)
     return {.image = std::vector<uint8_t>(image.begin(), image.begin() + std::ptrdiff_t(kept)),
             .size = static_cast<uint32_t>(image.size())};
 }
-
-} // namespace
 
 File ImportDsImage(std::span<const uint8_t> image, const std::optional<DsArchivePlace>& place)
 {
@@ -411,8 +406,7 @@ DsImageExport ExportDseImage(const File& file, const std::optional<ntdlib::ntr::
 
 DsImageExport ExportDsImage(const File& file, const std::optional<ntdlib::ntr::DsiKeys>& keys)
 {
-    if (!file.native || (file.native->engine != Engine::kDs && file.native->engine != Engine::kDse) ||
-        !file.native->cartridge)
+    if (!file.native || FactsOf(file.native->engine).platform != Platform::kDs || !file.native->cartridge)
     {
         throw std::invalid_argument("The file contains no DS cartridge image to export.");
     }
@@ -420,6 +414,10 @@ DsImageExport ExportDsImage(const File& file, const std::optional<ntdlib::ntr::D
     if (file.native->engine == Engine::kDse)
     {
         return ExportDseImage(file, keys);
+    }
+    if (file.native->engine == Engine::kRockstar)
+    {
+        return ExportRockstarImage(file, keys);
     }
 
     // The new archive replaces the game's archive in its file.

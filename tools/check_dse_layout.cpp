@@ -23,12 +23,10 @@
 //     check_dse_layout [--text] <image.nds>...
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <exception>
 #include <map>
 #include <memory>
 #include <optional>
@@ -48,8 +46,6 @@
 #include "xsflib/binary.h"
 #include "xsflib/bytes.h"
 #include "xsflib/console.h"
-#include "xsflib/elapsed.h"
-#include "xsflib/files.h"
 
 #include "format/archive.h"
 #include "format/dse_files.h"
@@ -65,7 +61,6 @@ namespace
 using hokuto::format::File;
 using hokuto::tools::layout::CheckForms;
 using hokuto::tools::layout::Problem;
-using hokuto::tools::layout::problems;
 using ntdlib::commands::Kind;
 using ntdlib::commands::Sequence;
 
@@ -556,26 +551,9 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    for (const std::string& path : paths)
+    const auto check = [&](const std::string& path, const std::vector<uint8_t>& image)
     {
-        const auto start = std::chrono::steady_clock::now();
-        try
-        {
-            std::vector<uint8_t> image;
-            if (!xsflib::ReadFile(xsflib::PathFromUtf8(path), image))
-            {
-                throw std::runtime_error("the file can't be read");
-            }
-            CheckImage(path, image, text);
-        }
-        catch (const std::exception& error)
-        {
-            Problem(path, error.what());
-        }
-        const double taken = xsflib::SecondsSince(start);
-        std::printf("  %.1f s\n", taken);
-    }
-
-    std::printf("%d problems\n", problems);
-    return problems == 0 ? 0 : 1;
+        CheckImage(path, image, text);
+    };
+    return hokuto::tools::layout::CheckFiles(paths, check);
 }

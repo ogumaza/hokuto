@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// The views of the DS's banks, waves and streams, and of DSE's banks and waves.
+// The views of the DS's banks, waves and streams, of DSE's banks and waves, and of the streams of Rockstar's stream
+// player.
 
 #include <algorithm>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "ntdlib/dse/formats.h"
+#include "ntdlib/rockstar/streams.h"
 #include "ntdlib/sar/encodings.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sdat/decode.h"
@@ -35,6 +37,7 @@
 #include "song/dse.h"
 #include "song/items.h"
 #include "song/messages.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -179,6 +182,38 @@ WaveView MakeDsStreamView(const song::DsArchive& archive, uint32_t stream)
     view.encodings = {sar::WaveEncoding::kImaAdpcm, sar::WaveEncoding::kPcm16, sar::WaveEncoding::kPcm8};
     view.regions = "None";
     view.reach = "The game code starts this stream by number.";
+
+    return view;
+}
+
+WaveView MakeRockstarStreamView(const song::RockstarSet& set, uint32_t stream)
+{
+    namespace rockstar = ntdlib::rockstar;
+    const rockstar::StreamRecord& record = set.records.at(stream);
+    const ntdlib::wave::Pcm pcm = song::RockstarStreamPcm(set, stream);
+
+    // The record has no loop: the game restarts a stream from its start. Its rate and encoding stay as they are.
+    WaveView view;
+    view.stream = true;
+    view.rockstar = true;
+    view.name = song::RockstarStreamLabel(set, stream);
+    view.samples = pcm.channels;
+    view.peaks = PeaksOf(view.samples);
+    view.held = view.samples.empty() ? 0 : static_cast<uint32_t>(view.samples[0].size());
+    view.values.encoding = record.adpcm ? sar::WaveEncoding::kImaAdpcm : sar::WaveEncoding::kPcm8;
+    view.values.rate = record.rate;
+    view.values.loop_end = view.held;
+    view.encodings = {view.values.encoding};
+    view.regions = "None";
+    view.reach = set.stations[stream] ? "The game picks this stream by its slot in the table of radio stations."
+                                      : "The game code starts this stream by number.";
+
+    // The stream's bytes in the file of the streams, its samples, and the samples of its first pass.
+    const uint64_t samples = rockstar::SamplesIn(record, record.size);
+    view.sizes.push_back(song::RockstarStreamName(stream) + ": " + Grouped(record.size) + " bytes in " +
+                         std::string(rockstar::kStreamFile));
+    view.sizes.push_back("The stream holds " + Grouped(samples) + " samples. The game plays the first " +
+                         Grouped(view.held) + ".");
 
     return view;
 }

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <exception>
 #include <future>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -22,6 +23,7 @@
 #include "edit/midi_imports.h"
 #include "edit/new_items.h"
 #include "edit/replace.h"
+#include "edit/rockstar_streams.h"
 #include "edit/streams.h"
 #include "edit/waves.h"
 #include "format/archive.h"
@@ -32,6 +34,7 @@
 #include "song/driver.h"
 #include "song/items.h"
 #include "song/preview.h"
+#include "song/rockstar.h"
 #include "song/sequence_preview.h"
 
 namespace hokuto::app
@@ -115,6 +118,14 @@ void App::ApplyReplaceChoice(ReplaceChoice choice)
     if (!replace_.shown->gba_songs.empty())
     {
         ApplyGbaMidiChoice(choice);
+        return;
+    }
+
+    // A stream of Rockstar's stream player: Play plays the new stream from the version that the edit makes, and Replace
+    // makes the edit.
+    if (played_.Rockstar())
+    {
+        ApplyRockstarChoice(choice);
         return;
     }
 
@@ -436,6 +447,35 @@ void App::ApplyDsChoice(ReplaceChoice choice)
     else if (choice == ReplaceChoice::kReplace && view.result)
     {
         ReplaceDsItem();
+    }
+}
+
+void App::ApplyRockstarChoice(ReplaceChoice choice)
+{
+    if (!replace_.shown->stream || !replace_.shown->view.result)
+    {
+        return;
+    }
+
+    const uint32_t stream = *replace_.shown->stream;
+    if (choice == ReplaceChoice::kPlay)
+    {
+        try
+        {
+            PlayReplacePreview(std::make_unique<song::RockstarStreamPreview>(
+                edit::RockstarSetOfFile(*replace_.shown->view.result), stream, edit::ModelMixing(FileMixing())));
+        }
+        catch (const std::exception& error)
+        {
+            ShowMessage(format::CantText("play the new stream", error.what()));
+        }
+    }
+    else if (choice == ReplaceChoice::kReplace)
+    {
+        std::string details = song::RockstarStreamName(stream) + " from " + replace_.shown->source.file_name;
+        format::File result = std::move(*replace_.shown->view.result);
+        replace_.shown.reset();
+        Do("Replace Stream", std::move(details), std::move(result));
     }
 }
 

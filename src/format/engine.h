@@ -14,7 +14,8 @@ namespace hokuto::format
 // The rules that play a file's sounds: one console's, the Switch's, the Wii U's, the 3DS's, the Wii's, the GBA's or the
 // DS's. A sound can play on another engine than its file's (File::sound_engines). The GBA's engine is MusicPlayer2000
 // (MP2K). The DS has two: NITRO-Composer of its SDK, and Procyon Studio's Digital Sound Elements (DSE). The GBA's other
-// drivers each take an engine of their own too (format/drivers.h).
+// drivers each take an engine of their own too (format/drivers.h). Rockstar's stream player plays the streams of a DS
+// game without sequences (song/rockstar.h).
 enum class Engine : uint8_t
 {
     kSwitch,
@@ -31,9 +32,10 @@ enum class Engine : uint8_t
     kRare,
     kQuintet,
     kKrawall,
+    kRockstar,
 };
 
 // The number of engines.
-inline constexpr std::size_t kEngineCount = 14;
+inline constexpr std::size_t kEngineCount = 15;
 
 } // namespace hokuto::format

@@ -604,9 +604,7 @@ void WavWarnings(const edit::IncomingWave& incoming, std::vector<std::string>& w
     }
     if (incoming.rate != incoming.wav_rate)
     {
-        warnings.push_back("The WAV file is resampled from " + Grouped(incoming.wav_rate) + " Hz to " +
-                           Grouped(incoming.rate) + " Hz. Frequencies above " + Grouped(incoming.rate / 2) +
-                           " Hz are filtered out first. The pitch doesn't change.");
+        warnings.push_back(ResampledLine(incoming));
     }
     if (incoming.loop_moved > 0)
     {
@@ -625,10 +623,9 @@ void WavWarnings(const edit::IncomingWave& incoming, std::vector<std::string>& w
     const std::string samples = deeper ? "16-bit samples" : "samples";
     if (incoming.signal_to_noise)
     {
-        std::array<char, 32> ratio{};
-        std::snprintf(ratio.data(), ratio.size(), "%.1f", *incoming.signal_to_noise);
-        warnings.push_back(std::string(EncodingText(incoming.encoding)) + " is lossy (signal-to-noise ratio " +
-                           ratio.data() + " dB). 16-bit PCM keeps the " + samples + " exactly.");
+        warnings.push_back(std::string(EncodingText(incoming.encoding)) + " is lossy (" +
+                           SignalToNoiseText(*incoming.signal_to_noise) + "). 16-bit PCM keeps the " + samples +
+                           " exactly.");
     }
     else if (incoming.encoding != ntdlib::sar::WaveEncoding::kPcm16)
     {
@@ -641,6 +638,14 @@ void WavWarnings(const edit::IncomingWave& incoming, std::vector<std::string>& w
                                           "byte that doesn't form a complete sample frame. It's ignored.",
                                           "bytes that don't form a complete sample frame. They're ignored."));
     }
+}
+
+std::string SignalToNoiseText(double decibels)
+{
+    std::array<char, 32> ratio{};
+    std::snprintf(ratio.data(), ratio.size(), "%.1f", decibels);
+
+    return std::string("signal-to-noise ratio ") + ratio.data() + " dB";
 }
 
 std::string LoopText(uint64_t start, uint64_t end)
@@ -660,6 +665,18 @@ std::string WavSourceLine(const std::string& file_name, const edit::IncomingWave
     }
 
     return line;
+}
+
+std::string ResampledLine(const edit::IncomingWave& incoming)
+{
+    std::string line =
+        "The WAV file is resampled from " + Grouped(incoming.wav_rate) + " Hz to " + Grouped(incoming.rate) + " Hz.";
+    if (incoming.wav_rate > incoming.rate)
+    {
+        line += " Frequencies above " + Grouped(incoming.rate / 2) + " Hz are filtered out first.";
+    }
+
+    return line + " The pitch doesn't change.";
 }
 
 std::string WaveSourceLine(const std::string& file_name, const edit::IncomingWave& incoming, ntdlib::sar::Flavor flavor)

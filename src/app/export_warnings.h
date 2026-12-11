@@ -69,12 +69,13 @@ std::pair<std::string, std::string> SizeTexts(std::size_t first, std::size_t sec
 // group.
 std::vector<std::string> GrowthWarnings(const format::ArchiveGrowth& growth, bool groups_measured);
 
-// The warning about DSE's files that grew from `before` to `after` bytes in an export. DSE has no groups.
-std::vector<std::string> DseGrowthWarnings(std::size_t before, std::size_t after);
+// The warning about sound files that grew from `before` to `after` bytes in an export: DSE's files, or the two files of
+// Rockstar's streams. Neither has groups.
+std::vector<std::string> SoundFilesGrowthWarnings(std::size_t before, std::size_t after);
 
-// The warnings about a DS cartridge image that grew from `before` to `after` bytes in an export. An image that fills
-// its chip grows to the size of the next chip once its data no longer fits.
-std::vector<std::string> DsImageWarnings(std::size_t before, std::size_t after);
+// The warnings about a DS cartridge image of `engine`'s sounds that grew from `before` to `after` bytes in an export.
+// An image that fills its chip grows to the size of the next chip once its data no longer fits.
+std::vector<std::string> DsImageWarnings(std::size_t before, std::size_t after, format::Engine engine);
 
 // Where an export of a GBA ROM puts the songs that outgrow their places.
 enum class RomRoom

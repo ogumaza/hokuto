@@ -37,6 +37,7 @@
 #include "format/codes.h"
 #include "format/command_values.h"
 #include "format/drivers.h"
+#include "format/engines.h"
 #include "format/file.h"
 #include "format/kinds.h"
 #include "format/messages.h"
@@ -1086,7 +1087,7 @@ void TextReader::ReadChunkLine(const std::vector<Token>& tokens, std::size_t num
     if (tokens[1].text == kCartridgeChunk)
     {
         // The cartridge image belongs to a native archive of the DS, after its streams.
-        if (!native_ || (native_->engine != Engine::kDs && native_->engine != Engine::kDse) || native_->cartridge)
+        if (!native_ || FactsOf(native_->engine).platform != Platform::kDs || native_->cartridge)
         {
             Fail(number, "the CART chunk comes once, after a native archive of the DS");
         }

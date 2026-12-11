@@ -112,9 +112,11 @@ std::vector<std::string> GbaCollisionWarnings(const format::File& version, const
 std::vector<std::string> DsCollisionWarnings(const format::File& version, const format::File& original,
                                              const std::vector<uint8_t>& archive)
 {
-    // CollisionsOf reads a GBA song or a DS sound. A set of DSE files gets no such warnings.
+    // CollisionsOf reads a GBA song or a DS sound. A set of DSE files and the streams of Rockstar's stream player get
+    // no such warnings.
     constexpr std::size_t kMostSounds = 1024;
-    if (version.native->engine == format::Engine::kDse || SameArchive(version, original))
+    if (version.native->engine == format::Engine::kDse || version.native->engine == format::Engine::kRockstar ||
+        SameArchive(version, original))
     {
         return {};
     }
@@ -276,8 +278,9 @@ void ExportDsWork(ExportWork& work, const std::shared_ptr<const format::File>& v
     const std::vector<uint8_t> archive = format::ExportArchive(*version);
     if (version->native->game_sizes)
     {
-        work.warnings = version->native->engine == format::Engine::kDse
-                            ? DseGrowthWarnings(version->native->game_sizes->archive, archive.size())
+        const format::Engine engine = version->native->engine;
+        work.warnings = engine == format::Engine::kDse || engine == format::Engine::kRockstar
+                            ? SoundFilesGrowthWarnings(version->native->game_sizes->archive, archive.size())
                             : GrowthWarnings({version->native->game_sizes->archive, archive.size(), {}}, false);
     }
     if (!version->native->cartridge)
@@ -310,7 +313,8 @@ void ExportDsWork(ExportWork& work, const std::shared_ptr<const format::File>& v
             work.warnings.push_back(*signatures);
         }
     }
-    std::vector<std::string> growth = DsImageWarnings(version->native->cartridge->size, exported.image.size());
+    std::vector<std::string> growth =
+        DsImageWarnings(version->native->cartridge->size, exported.image.size(), version->native->engine);
     work.warnings.insert(work.warnings.end(), growth.begin(), growth.end());
     work.warnings.insert(work.warnings.end(), notes.begin(), notes.end());
     work.archive = std::move(exported.image);
@@ -463,9 +467,10 @@ void App::StartExport(ExportTarget target)
         else if (document->native->cartridge)
         {
             job.view.title = "Export Image";
-            job.view.lines = {document->native->engine == format::Engine::kDse
-                                  ? "Cartridge image (with edited sound files)"
-                                  : "Cartridge image (with edited sound archive)"};
+            const format::Engine engine = document->native->engine;
+            job.view.lines = {engine == format::Engine::kDse        ? "Cartridge image (with edited sound files)"
+                              : engine == format::Engine::kRockstar ? "Cartridge image (with edited streams)"
+                                                                    : "Cartridge image (with edited sound archive)"};
         }
         job.file_name =
             import_path_.empty() ? xsflib::Utf8(source.stem()) + extension : xsflib::Utf8(source.filename());
@@ -590,10 +595,11 @@ void App::StartArchiveWork(Export& job)
             }
 
             // The archive of a DS file is written back into the game's cartridge image, or exported alone, and so are
-            // DSE's files. The game's size measures the archive's growth. An image that also runs on the DSi gets new
-            // hashes, computed with the DSi's digest key from Studio Setup. The notes name the hashes that no key
-            // updates, such as the RSA signature, on the DS too.
-            if (version->native->engine == format::Engine::kDs || version->native->engine == format::Engine::kDse)
+            // DSE's files and the streams of Rockstar's stream player. The game's size measures the archive's growth.
+            // An image that also runs on the DSi gets new hashes, computed with the DSi's digest key from Studio Setup.
+            // The notes name the hashes that no key updates, such as the RSA signature, on the DS too.
+            if (version->native->engine == format::Engine::kDs || version->native->engine == format::Engine::kDse ||
+                version->native->engine == format::Engine::kRockstar)
             {
                 ExportDsWork(work, version, original, notes, dsi_key);
                 return work;

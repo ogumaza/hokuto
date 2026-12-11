@@ -26,6 +26,7 @@
 #include "song/gba_samples.h"
 #include "song/items.h"
 #include "song/midi_export.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -148,6 +149,21 @@ void App::StartDsItemExport(const BrowserPlace& place)
     export_ = std::move(job);
 }
 
+void App::StartRockstarItemExport(const BrowserPlace& place)
+{
+    const std::optional<ListedPlace> listed = ListedAt(place);
+    if (!listed || listed->group != kSoundsGroup || place.child >= 0)
+    {
+        return;
+    }
+
+    Export job;
+    job.view = RockstarStreamExportView(song::RockstarStreamLabel(*played_.Rockstar(), listed->number));
+    job.item = song::Item{.kind = song::ItemKind::kStream, .index = listed->number};
+    StartRockstarItemWork(job);
+    export_ = std::move(job);
+}
+
 void App::StartGbaItemExport(const BrowserPlace& place)
 {
     const auto index = static_cast<std::size_t>(place.item);
@@ -258,6 +274,20 @@ void App::StartDsItemWork(Export& job)
             }
         }
         work.warnings = std::move(found);
+    };
+    job.work = ExportWorkOf(make);
+}
+
+void App::StartRockstarItemWork(Export& job)
+{
+    // The dialog offers STRM_ with the stream's number, padded to the digits of the last stream.
+    FollowArchiveVersion();
+    const uint32_t stream = job.item->index;
+    job.file_name = song::RockstarWavFileName(*played_.Rockstar(), stream);
+    const auto make = [set = played_.Rockstar(), stream, file_name = job.file_name](ExportWork& work)
+    {
+        work.files.emplace_back(
+            file_name, song::PcmAsWav(song::RockstarStreamPcm(*set, stream), song::RockstarStreamName(stream)));
     };
     job.work = ExportWorkOf(make);
 }

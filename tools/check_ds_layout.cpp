@@ -45,7 +45,6 @@
 #include "xsflib/binary.h"
 #include "xsflib/console.h"
 #include "xsflib/elapsed.h"
-#include "xsflib/files.h"
 
 #include "edit/bytecode.h"
 #include "format/archive.h"
@@ -60,7 +59,6 @@ using hokuto::format::DsArchivePlace;
 using hokuto::format::File;
 using hokuto::tools::layout::CheckForms;
 using hokuto::tools::layout::Problem;
-using hokuto::tools::layout::problems;
 using ntdlib::commands::Kind;
 using ntdlib::commands::Sequence;
 
@@ -406,32 +404,16 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    for (const std::string& path : paths)
+    const auto check = [&](const std::string& path, const std::vector<uint8_t>& bytes)
     {
-        std::vector<uint8_t> bytes;
-        if (!xsflib::ReadFile(xsflib::PathFromUtf8(path), bytes))
+        if (hokuto::format::IsDsArchive(bytes))
         {
-            Problem(path, "can't be read");
-            continue;
+            CheckArchive(path, bytes, text);
         }
-        try
+        else
         {
-            if (hokuto::format::IsDsArchive(bytes))
-            {
-                CheckArchive(path, bytes, text);
-            }
-            else
-            {
-                CheckImage(path, bytes, text);
-            }
+            CheckImage(path, bytes, text);
         }
-        catch (const std::exception& error)
-        {
-            Problem(path, error.what());
-        }
-        std::fflush(stdout);
-    }
-
-    std::printf("%d problem%s\n", problems, problems == 1 ? "" : "s");
-    return problems == 0 ? 0 : 1;
+    };
+    return hokuto::tools::layout::CheckFiles(paths, check);
 }

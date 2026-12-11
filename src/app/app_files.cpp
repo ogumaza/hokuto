@@ -36,6 +36,7 @@
 #include "edit/ds_files.h"
 #include "edit/dse_files.h"
 #include "edit/midi_imports.h"
+#include "edit/rockstar_streams.h"
 #include "edit/timelines.h"
 #include "format/archive.h"
 #include "format/drivers.h"
@@ -239,13 +240,15 @@ OpenWork App::Opened(const std::string& path, bool import)
 std::shared_ptr<const format::File> App::ForEditing(format::File read)
 {
     // MP2K's songs, NITRO-Composer's sequences, DSE's songs and the songs of the GBA's other drivers have no timelines.
+    // Rockstar's streams have no sequence.
     const bool gba = read.native && read.native->engine == format::Engine::kGba;
     const bool ds = read.native && read.native->engine == format::Engine::kDs;
     const bool dse = read.native && read.native->engine == format::Engine::kDse;
+    const bool rockstar = read.native && read.native->engine == format::Engine::kRockstar;
     const bool driver = read.native && read.native->driver;
 
-    return std::make_shared<const format::File>(gba || ds || dse || driver ? std::move(read)
-                                                                           : edit::OpenTimelines(std::move(read)));
+    return std::make_shared<const format::File>(
+        gba || ds || dse || rockstar || driver ? std::move(read) : edit::OpenTimelines(std::move(read)));
 }
 
 ArchivePlay App::PlayOf(const std::string& name, std::shared_ptr<const format::File> document)
@@ -257,6 +260,14 @@ ArchivePlay App::PlayOf(const std::string& name, std::shared_ptr<const format::F
     ArchivePlay play;
     play.version = std::move(document);
     const format::File& file = *play.version;
+
+    // Rockstar's streams play from the file's pieces, and have no sequence.
+    if (file.native && file.native->engine == format::Engine::kRockstar)
+    {
+        play.played = edit::RockstarSetOfFile(file);
+        return play;
+    }
+
     const std::vector<uint8_t> built = format::PlayedBytes(file);
     const std::optional<format::Engine> engine =
         file.native ? std::optional<format::Engine>(file.native->engine) : std::nullopt;
@@ -484,13 +495,21 @@ OpenWork App::ImportedDs(const std::filesystem::path& file, std::vector<uint8_t>
     // The new file, and the archive for playback. From a cartridge image, the import uses the largest sound archive,
     // and the file keeps the image. The driver of the image's ARM7 binary plays the archive. A bare archive plays by
     // the default build. The file's export reproduces the archive or the image, byte for byte. An image without a
-    // sound archive can contain DSE's files instead. The driver of its ARM9 binary plays them.
+    // sound archive can contain DSE's files instead. The driver of its ARM9 binary plays them. An image with the
+    // streams of Rockstar's stream player opens on that engine, before the search for a sound archive.
     const std::string name = xsflib::Utf8(file.filename());
     OpenWork work;
     work.imported = true;
     try
     {
         const bool image = format::IsInputKind(bytes, format::InputKind::kDsImage);
+        if (image && format::HoldsRockstarStreams(bytes))
+        {
+            work.document = std::make_shared<const format::File>(format::ImportRockstarImage(bytes));
+            work.played = edit::RockstarSetOfFile(*work.document);
+            return work;
+        }
+
         if (image && format::HoldsDseOnly(bytes))
         {
             work.document = std::make_shared<const format::File>(format::ImportDseImage(bytes));

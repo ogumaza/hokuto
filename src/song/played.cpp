@@ -3,12 +3,14 @@
 #include "song/played.h"
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 #include <variant>
 
 #include "song/driver.h"
+#include "song/items.h"
 
 namespace hokuto::song
 {
@@ -39,9 +41,10 @@ const std::shared_ptr<const Value>& PointerOf(const Played::Alternatives& value)
 }
 
 // The family of each kind of Played::Alternatives after std::monostate, in the variant's order.
-constexpr std::array<format::Family, 6> kFamilies = {
+constexpr std::array<format::Family, 7> kFamilies = {
     format::Family::kNintendoWare,  format::Family::kNw4r, format::Family::kMp2k,
     format::Family::kNitroComposer, format::Family::kDse,  format::Family::kGbaDriver,
+    format::Family::kRockstar,
 };
 static_assert(std::variant_size_v<Played::Alternatives> == kFamilies.size() + 1, "one family for each kind");
 
@@ -83,6 +86,10 @@ Played::Played(std::shared_ptr<const DseSet> set) : value_(ValueOf(std::move(set
 }
 
 Played::Played(std::shared_ptr<const DriverRom> rom) : value_(ValueOf(std::move(rom)))
+{
+}
+
+Played::Played(std::shared_ptr<const RockstarSet> set) : value_(ValueOf(std::move(set)))
 {
 }
 
@@ -155,6 +162,11 @@ const std::shared_ptr<const DriverRom>& Played::Driver() const
     return PointerOf<DriverRom>(value_);
 }
 
+const std::shared_ptr<const RockstarSet>& Played::Rockstar() const
+{
+    return PointerOf<RockstarSet>(value_);
+}
+
 bool OnGbaOrDs(const Played& played)
 {
     if (!played)
@@ -164,6 +176,31 @@ bool OnGbaOrDs(const Played& played)
 
     const format::Family family = played.Family();
     return family != format::Family::kNintendoWare && family != format::Family::kNw4r;
+}
+
+bool SequencePlacesStay(const Played& played, const ListedItems& listed)
+{
+    switch (played.Family())
+    {
+    case format::Family::kNintendoWare:
+        return listed.sounds == played.Sar()->Sounds().size() && listed.banks == played.Sar()->Banks().size() &&
+               listed.waves == played.Sar()->WaveArchives().size();
+
+    case format::Family::kNw4r:
+        return listed.sounds == played.Wii()->Sounds().size() && listed.banks == played.Wii()->Banks().size() &&
+               listed.waves == WaveArchivesOf(*played.Wii()).size();
+
+    case format::Family::kNitroComposer:
+        return false;
+
+    case format::Family::kMp2k:
+    case format::Family::kDse:
+    case format::Family::kGbaDriver:
+    case format::Family::kRockstar:
+        return true;
+    }
+
+    return true;
 }
 
 } // namespace hokuto::song

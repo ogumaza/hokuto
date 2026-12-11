@@ -638,9 +638,9 @@ std::vector<ntdlib::commands::Sequence> CopySequences(const File& file);
 // that older readers can skip, and numbers that they refuse, such as a new engine. Version 1.0 went out with
 // Hokuto 1.0.0. Version 1.1 adds the GBA. Version 1.2 adds two settings of the Switch's archive player to the model
 // form. Version 2.0 adds three effects of nn::atk, the starts of the sounds, and the scenes' variables of every track.
-// Version 2.1 adds the tracks of a view past track 31.
+// Version 2.1 adds the tracks of a view past track 31. Version 2.2 adds the engine of Rockstar's stream player.
 inline constexpr uint16_t kMajorVersion = 2;
-inline constexpr uint16_t kMinorVersion = 1;
+inline constexpr uint16_t kMinorVersion = 2;
 
 // The first major version that Read takes.
 inline constexpr uint16_t kFirstMajorVersion = 1;

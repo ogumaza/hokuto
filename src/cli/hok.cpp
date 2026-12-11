@@ -42,6 +42,7 @@
 #include "edit/dse_files.h"
 #include "edit/lengths.h"
 #include "edit/other_console.h"
+#include "edit/rockstar_streams.h"
 #include "edit/timelines.h"
 #include "format/archive.h"
 #include "format/codes.h"
@@ -69,6 +70,7 @@ namespace
 
 using hokuto::cli::hok_parts::ArchiveInput;
 using hokuto::cli::hok_parts::Counted;
+using hokuto::cli::hok_parts::NoSequenceSoundIn;
 using hokuto::cli::hok_parts::WriteBanks;
 using hokuto::cli::hok_parts::WriteDriverItems;
 using hokuto::cli::hok_parts::WriteDriverSoundFonts;
@@ -81,6 +83,7 @@ using hokuto::cli::hok_parts::WriteGbaItems;
 using hokuto::cli::hok_parts::WriteGbaWavs;
 using hokuto::cli::hok_parts::WriteItems;
 using hokuto::cli::hok_parts::WriteOutput;
+using hokuto::cli::hok_parts::WriteRockstarWavs;
 using hokuto::cli::hok_parts::WriteVoiceGroups;
 using hokuto::cli::hok_parts::WriteWavs;
 using hokuto::cli::hok_parts::WriteWiiItems;
@@ -100,7 +103,8 @@ constexpr const char* kUsage =
     "                                    contains the archive. --dol works only with Wii archives.\n"
     "                                    For a DS image, hok imports the largest sound archive, or the largest one in\n"
     "                                    the file that --sdat names, such as sound/sound_data.sdat. --sdat works only\n"
-    "                                    with DS images.\n"
+    "                                    with DS images. Without --sdat, an image of Rockstar's stream player imports\n"
+    "                                    its streams, and an image without a sound archive its DSE files.\n"
     "  hok export [--filler] [--dsi-key <file>] [--game <folder>] <file.hok> <archive>\n"
     "                                    Build the sound archive, GBA ROM or DS image that a .hok file came from.\n"
     "                                    Streams missing from the game and changed group files are written next to\n"
@@ -134,10 +138,12 @@ constexpr const char* kUsage =
     "                                    ROM: each song and voice group as assembly, and each sample that the voice\n"
     "                                    groups use in its raw form from the ROM. For a ROM with another GBA driver:\n"
     "                                    each song as MIDI with SoundFont 2, and each sample that the songs use as a\n"
-    "                                    WAV file.\n"
+    "                                    WAV file. For Rockstar's stream player: each stream as a WAV file of the\n"
+    "                                    8-bit samples that the game plays.\n"
     "  hok wav <input> <folder>          Export every wave, wave sound and stream of a sound archive or .hok file to\n"
     "                                    a folder as WAV files. For a GBA ROM: every sample that the voice groups\n"
-    "                                    use, or with another GBA driver, every sample that the songs use.\n"
+    "                                    use, or with another GBA driver, every sample that the songs use. For\n"
+    "                                    Rockstar's stream player: every stream.\n"
     "  hok sf2 <input> <folder>          Convert the instruments of each bank of a sound archive or .hok file to a\n"
     "                                    SoundFont 2 file in a folder. For a GBA ROM, or a .hok file of one: one file\n"
     "                                    per voice group, with the voices that the songs use. For a ROM with another\n"
@@ -166,7 +172,8 @@ constexpr const char* kUsage =
     "                                    exported. A .hok file's sounds take their title and copyright tags.\n"
     "  hok mixdown [options] <input> <folder>\n"
     "                                    Render sequence sounds of a sound archive or .hok file to WAV files in a\n"
-    "                                    folder, as Hokuto plays them, one file per sound, named after it. A .hok file\n"
+    "                                    folder, as Hokuto plays them, one file per sound, named after it. A .hok "
+    "file\n"
     "                                    plays with its effects, FX channel volumes and each sound's mixing mode. A\n"
     "                                    sound that loops plays its loop, then fades while the loop plays on. A sound\n"
     "                                    without a loop plays to its end and its release tails, for up to 10 s after\n"
@@ -504,8 +511,9 @@ void WriteGroupFiles(const hokuto::format::File& file, std::span<const uint8_t> 
     }
 }
 
-// The ROM or the set of sounds that `hok` builds: a GBA ROM, with MusicPlayer2000 or another driver, a DS archive or a
-// set of DSE's files. Nothing for an archive of the Wii or of a later console.
+// The ROM or the set of sounds that `hok` builds: a GBA ROM, with MusicPlayer2000 or another driver, a DS archive, a
+// set of DSE's files or the streams of Rockstar's stream player. Nothing for an archive of the Wii or of a later
+// console.
 hokuto::song::Played GameOfHok(const hokuto::format::File& hok)
 {
     switch (hokuto::format::FactsOf(hok.engine).family)
@@ -518,6 +526,9 @@ hokuto::song::Played GameOfHok(const hokuto::format::File& hok)
 
     case hokuto::format::Family::kDse:
         return hokuto::edit::DseSetOfFile(hok);
+
+    case hokuto::format::Family::kRockstar:
+        return hokuto::edit::RockstarSetOfFile(hok);
 
     case hokuto::format::Family::kNitroComposer:
         return hokuto::song::LoadDsArchive(hokuto::format::ExportArchive(hok),
@@ -625,7 +636,11 @@ ArchiveInput ReadArchive(const std::string& path, Driver driver)
         break;
 
     case InputKind::kDsImage:
-        if (hokuto::format::HoldsDseOnly(bytes))
+        if (hokuto::format::HoldsRockstarStreams(bytes))
+        {
+            input.played = hokuto::edit::RockstarSetOfFile(hokuto::format::ImportRockstarImage(bytes));
+        }
+        else if (hokuto::format::HoldsDseOnly(bytes))
         {
             input.played = hokuto::song::LoadDseSet(bytes);
         }
@@ -732,6 +747,11 @@ std::size_t SoundIndex(const hokuto::format::File& file, const std::string& inpu
             return hokuto::song::DseSoundName(*set, each);
         };
         index = Found(FindSound(hokuto::song::DseSounds(*set), name_of, sound, number), input, "sound", sound);
+    }
+    else if (played.Rockstar())
+    {
+        // Rockstar's stream player has streams alone.
+        throw std::runtime_error(NoSequenceSoundIn(input));
     }
     else
     {
@@ -906,8 +926,11 @@ void RunImport(const std::string& input, const std::string& output, const std::s
         switch (kind)
         {
         case InputKind::kDsImage:
-            // A game without a sound archive can hold DSE's files. --sdat names an archive.
-            file = sdat.empty() && hokuto::format::HoldsDseOnly(bytes)
+            // A game without a sound archive can hold DSE's files, and a game of Rockstar's stream player its streams.
+            // --sdat names an archive.
+            file = sdat.empty() && hokuto::format::HoldsRockstarStreams(bytes)
+                       ? hokuto::format::ImportRockstarImage(bytes)
+                   : sdat.empty() && hokuto::format::HoldsDseOnly(bytes)
                        ? hokuto::format::ImportDseImage(bytes)
                        : hokuto::format::ImportDsImage(bytes, DsArchiveNamed(bytes, sdat));
             break;
@@ -1109,13 +1132,18 @@ void RunLengths(const std::string& input, const std::string& output, std::size_t
         throw std::runtime_error(input + " contains no sound archive.");
     }
 
-    if (file.native->engine == hokuto::format::Engine::kGba || file.native->engine == hokuto::format::Engine::kDs ||
-        file.native->engine == hokuto::format::Engine::kDse)
+    constexpr std::array<std::pair<hokuto::format::Engine, std::string_view>, 4> kUnmeasured = {{
+        {hokuto::format::Engine::kGba, "GBA ROMs with MusicPlayer2000"},
+        {hokuto::format::Engine::kDs, "DS sound archives"},
+        {hokuto::format::Engine::kDse, "DSE files"},
+        {hokuto::format::Engine::kRockstar, "the streams of Rockstar's stream player"},
+    }};
+    for (const auto& [engine, kind] : kUnmeasured)
     {
-        const std::string kind = file.native->engine == hokuto::format::Engine::kGba  ? "GBA ROMs with MusicPlayer2000"
-                                 : file.native->engine == hokuto::format::Engine::kDs ? "DS sound archives"
-                                                                                      : "DSE files";
-        throw std::runtime_error("hok lengths doesn't support " + kind + ".");
+        if (file.native->engine == engine)
+        {
+            throw std::runtime_error("hok lengths doesn't support " + std::string(kind) + ".");
+        }
     }
 
     const std::string name = xsflib::Utf8(xsflib::PathFromUtf8(input).filename());
@@ -1153,6 +1181,11 @@ int RunItems(const std::string& command, const std::string& input, const std::st
     {
         throw std::runtime_error("hok sfz doesn't support GBA ROMs. Use hok sf2 to convert their voice groups.");
     }
+    if (archive.played.Rockstar() && (command == "sf2" || command == "sfz"))
+    {
+        throw std::runtime_error(
+            "hok " + command + " doesn't support the streams of Rockstar's stream player. Use hok wav to write them.");
+    }
     if (archive.played.Driver() && !archive.played.Driver()->WritesSfz() && command == "sfz")
     {
         throw std::runtime_error("hok sfz doesn't support ROMs with " +
@@ -1169,7 +1202,11 @@ int RunItems(const std::string& command, const std::string& input, const std::st
     }
 
     std::size_t failed = 0;
-    if (archive.played.Driver())
+    if (archive.played.Rockstar())
+    {
+        failed = WriteRockstarWavs(archive, folder);
+    }
+    else if (archive.played.Driver())
     {
         failed = command == "items" ? WriteDriverItems(archive, folder)
                  : command == "wav" ? WriteDriverWavs(archive, folder)

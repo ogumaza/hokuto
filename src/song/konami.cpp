@@ -37,6 +37,7 @@
 #include "song/driver_player.h"
 #include "song/gba_bytes.h"
 #include "song/midi_export.h"
+#include "song/pcm.h"
 #include "song/sequence.h"
 
 namespace hokuto::song
@@ -807,9 +808,7 @@ std::vector<uint8_t> KonamiSampleWav(const KonamiRom& rom, int sample)
 
     const std::vector<int8_t> pcm = agblib::konami::SamplePcm(rom.rom, info);
     seqlib::Pcm out;
-    out.channels.emplace_back(pcm.size());
-    std::ranges::transform(pcm, out.channels[0].begin(),
-                           [](int8_t value) { return static_cast<int16_t>(value * 256); });
+    out.channels.push_back(Pcm16Of(pcm));
     if (info.Looped())
     {
         out.loop = true;

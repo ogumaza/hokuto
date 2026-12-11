@@ -797,7 +797,7 @@ void TestEngineOfNative()
 
     const File ds = format::ImportDsArchive(DsArchive());
     const std::vector<uint8_t> binary = format::Write(ds);
-    for (const int code : {0, 15})
+    for (const int code : {0, 16})
     {
         XSFLIB_CHECK(Patched(binary, "NATV", 0, static_cast<uint8_t>(code)) ==
                      "The file contains an archive type (" + std::to_string(code) +

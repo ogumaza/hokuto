@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// The browser on the DS: the lists of the DS's archives and of DSE's sets, and the slots of their sounds.
+// The browser on the DS: the lists of the DS's archives, of DSE's sets and of the streams of Rockstar's stream player,
+// and the slots of their sounds.
 
 #include <cstddef>
 #include <exception>
@@ -14,6 +15,7 @@
 #include "app/app.h"
 #include "app/app_browser_parts.h"
 #include "app/app_internal.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -40,6 +42,18 @@ BrowserItem DsBrowserItem(std::size_t group, std::string name, uint32_t index, s
     item.children_export = group == kBanksGroup || group == kWavesGroup;
     item.number = index;
     item.child_numbers = std::move(children);
+
+    return item;
+}
+
+// The stream `name`, number `index`: it plays on a click, opens in the Wave window, is exported as a WAV file and takes
+// Replace….
+BrowserItem StreamBrowserItem(std::string name, uint32_t index)
+{
+    BrowserItem item = DsBrowserItem(kSoundsGroup, std::move(name), index, {});
+    item.plays = true;
+    item.replaces = true;
+    item.edit = kStreamProperties;
 
     return item;
 }
@@ -106,10 +120,7 @@ void App::ListDsBrowser()
     // as SoundFont 2 and SFZ, and the waves and the streams as WAV files. A bank opens in the Bank Editor.
     for (const uint32_t stream : song::DsStreams(archive))
     {
-        add(kSoundsGroup, song::DsStreamName(archive, stream), stream, {});
-        browser_[kSoundsGroup].items.back().plays = true;
-        browser_[kSoundsGroup].items.back().replaces = true;
-        browser_[kSoundsGroup].items.back().edit = kStreamProperties;
+        browser_[kSoundsGroup].items.push_back(StreamBrowserItem(song::DsStreamName(archive, stream), stream));
     }
     for (const uint32_t bank : song::DsBanks(archive))
     {
@@ -127,6 +138,16 @@ void App::ListDsBrowser()
         browser_[kWavesGroup].items.back().children_replace = true;
         browser_[kWavesGroup].items.back().children_edit = kWaveProperties;
         browser_[kWavesGroup].items.back().children_drag = true;
+    }
+}
+
+void App::ListRockstarBrowser()
+{
+    // The streams, by their numbers (song/rockstar.h). Replace… puts a WAV file in a stream's place.
+    const song::RockstarSet& set = *played_.Rockstar();
+    for (const uint32_t stream : song::RockstarStreams(set))
+    {
+        browser_[kSoundsGroup].items.push_back(StreamBrowserItem(song::RockstarStreamLabel(set, stream), stream));
     }
 }
 

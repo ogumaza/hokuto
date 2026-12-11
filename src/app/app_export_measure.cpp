@@ -55,6 +55,7 @@ std::string Unplayed(const song::Played& played)
 
     case format::Family::kNitroComposer:
     case format::Family::kDse:
+    case format::Family::kRockstar:
         return "";
 
     case format::Family::kNintendoWare:

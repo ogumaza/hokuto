@@ -524,16 +524,22 @@ private:
     // file or WAV files.
     void StartDriverItemWork(Export& job);
 
+    // The browser's export of a stream of Rockstar's stream player: a WAV file of the 8-bit samples that the game
+    // plays (song::RockstarStreamPcm).
+    void StartRockstarItemWork(Export& job);
+
     // The browser's Export… exports the item at `place` the same way. The Export window offers the item's targets, and
     // a choice of another target starts the work again (StartItemWork). A wave archive's WAV files and a bank's SFZ
     // files go into a folder from the system's dialog. An item of a file of the Wii takes StartWiiItemWork. A voice
-    // group of a GBA ROM, or a voice of it, uses StartGbaVoiceGroupWork. The four that follow start the export of an
-    // item of a ROM with another of the GBA's drivers, of DSE's files, of a DS archive and of a GBA ROM.
+    // group of a GBA ROM, or a voice of it, uses StartGbaVoiceGroupWork. The five that follow start the export of an
+    // item of a ROM with another of the GBA's drivers, of DSE's files, of a DS archive, of a GBA ROM and of the streams
+    // of Rockstar's stream player.
     void StartItemExport(const BrowserPlace& place);
     void StartDriverItemExport(const BrowserPlace& place);
     void StartDseItemExport(const BrowserPlace& place);
     void StartDsItemExport(const BrowserPlace& place);
     void StartGbaItemExport(const BrowserPlace& place);
+    void StartRockstarItemExport(const BrowserPlace& place);
     void StartItemWork(Export& job);
 
     // The export of an item of a sound archive of the 3DS, the Wii U, the Switch or the Wii (StartItemExport), and the
@@ -601,10 +607,12 @@ private:
     void ApplyReplaceChoice(ReplaceChoice choice);
 
     // The handlers of the user's choice in the Replace window (DrawReplace), by the incoming file: a SoundFont in a GBA
-    // file, a SoundFont, a MIDI file in a GBA file, a file for DSE's files, a file for the DS, and the other files.
+    // file, a SoundFont, a MIDI file in a GBA file, a WAV file for a stream of Rockstar's stream player, a file for
+    // DSE's files, a file for the DS, and the other files.
     void ApplyGbaSoundFontChoice(ReplaceChoice choice);
     void ApplySoundFontChoice(ReplaceChoice choice);
     void ApplyGbaMidiChoice(ReplaceChoice choice);
+    void ApplyRockstarChoice(ReplaceChoice choice);
     void ApplyDseChoice(ReplaceChoice choice);
     void ApplyDsChoice(ReplaceChoice choice);
 
@@ -780,6 +788,11 @@ private:
     // On the DS, a sequence sound is replaced with a sequence file, a bank with a bank file and a wave archive with a
     // wave archive file. A wave takes a WAV file or a wave file.
     void StartDsReplace(const BrowserPlace& place);
+
+    // A stream of Rockstar's stream player is replaced with a WAV file (edit/rockstar_streams.h). The Replace window
+    // offers no choices: Play plays the new stream, and Replace makes the edit.
+    void StartRockstarReplace(const BrowserPlace& place);
+    void OpenRockstarReplacement(const std::string& path);
 
     // Replace… of a sample of Konami's driver, and of an item of the archive of the 3DS, the Wii U or the Switch. Each
     // follows the checks of the place in StartReplace.
@@ -1163,8 +1176,9 @@ private:
 
     // Lists the open archive's sounds, sequences, banks and wave archives in the browser, with each item's children. A
     // file of the Wii lists its items through ListWiiBrowser, a file of the GBA its songs and voice groups through
-    // ListGbaBrowser, a file of the DS its sequences, streams, banks and wave archives through ListDsBrowser, and a
-    // file of DSE's files its songs, sound effects, banks and waves through ListDseBrowser.
+    // ListGbaBrowser, a file of the DS its sequences, streams, banks and wave archives through ListDsBrowser, a file
+    // of DSE's files its songs, sound effects, banks and waves through ListDseBrowser, and a file of Rockstar's stream
+    // player its streams through ListRockstarBrowser.
     void ListBrowser();
 
     // Lists the row of each archive of a file with more than one archive in the browser (browser_archives_), and
@@ -1189,6 +1203,9 @@ private:
 
     // The same for a ROM with another of the GBA's drivers: its songs and its samples.
     void ListDriverBrowser();
+
+    // The same for the streams of Rockstar's stream player: the streams alone, under Sounds.
+    void ListRockstarBrowser();
 
     // The voice groups that the songs of `played_.Gba()` play (song::GbaVoiceGroups), worked out once for each ROM. The
     // browser lists them, and the inspector's Program menu offers each group's programs.
@@ -1246,6 +1263,7 @@ private:
     void PlayDsPreview(const BrowserPlace& place);
     void PlayDsePreview(const BrowserPlace& place);
     void PlayDriverPreview(const BrowserPlace& place);
+    void PlayRockstarPreview(const BrowserPlace& place);
     void PlaySarPreview(const BrowserPlace& place);
 
     // The item that the browser lists at `place`, or nothing when the place names no listed item.

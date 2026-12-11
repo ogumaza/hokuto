@@ -58,6 +58,7 @@ song::Console ConsoleOf(const format::File& file)
         return song::Console{.engine = file.native->engine,
                              .driver = &song::RulesOf(file.native->engine, file.native->driver->revision)};
     case format::Family::kNintendoWare:
+    case format::Family::kRockstar:
         break;
     }
 

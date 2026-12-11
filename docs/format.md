@@ -48,6 +48,12 @@ Its export writes each changed file of the file system into the image, and refus
 sounds are numbered in the order of the files: first each song that has a wave bank, then each sound effect, by its
 bank of sound effects and its slot. A sound's index in the chunks below is that number.
 
+A file can also hold the streams of a DS game that plays its music through Rockstar's stream player. Such a game keeps
+no sound archive and no sequence. Its streams are two files of a container in the cartridge's file system: a table of
+the streams, and a file of the streams' bytes. The file holds the engine and those two files, and keeps the cartridge
+image too. Its export writes the two files into the container. Where the file of the streams outgrows its space, the
+container's later files move. A stream's index is its number in the table, from 0.
+
 A file can also hold a GBA ROM with Konami's sound driver. As with MP2K, the file holds the engine, the tracks of each
 song as a sequence and the rest of the ROM as bytes. Each song has up to 16 tracks, each with a channel of its own, and
 the driver reads no tempo. The song table names each song. A song that fits stays in its place, and a song that outgrows
@@ -87,16 +93,16 @@ NintendoWare's tools lay one out. The archive plays the same as the game's. Its 
 ## What a file holds
 
 - **The engine and the mixing mode.** The engine names a console. Hokuto plays the file's sounds by that console's
-  rules. There are fourteen engines: the Switch, the Wii U, the 3DS, the Wii, the GBA, the DS, DSE on the DS, and
-  Konami's driver, Nintendo R&D2's driver, Brownie Brown's driver, Ubisoft Milan's driver, Rare's driver, Quintet's
-  driver and Krawall on the GBA. A sound can play on another engine than the file's. Hokuto then converts the sound for
-  that console and plays the result by that console's rules. An export to that console makes the same conversion. The
-  archive keeps the sound for the file's engine. A sound of the Wii goes to the Wii U first, and from there to the
-  Switch or the 3DS. A sound of the 3DS, the Wii U or the Switch goes to the Wii directly, for a build of NW4R SND from
-  June 2008. A sound of the Wii, the GBA, one of the GBA's other drivers or DSE goes to the DS through the Wii U. The
-  mixing mode is strict or enhanced. Strict mixing follows the console's hardware, and enhanced mixing lifts its limits.
-  Each sound takes the file's mode, unless the file gives the sound the other mode. The Wii's engine plays in strict
-  mixing only.
+  rules. There are fifteen engines: the Switch, the Wii U, the 3DS, the Wii, the GBA, the DS, DSE and Rockstar's stream
+  player on the DS, and Konami's driver, Nintendo R&D2's driver, Brownie Brown's driver, Ubisoft Milan's driver, Rare's
+  driver, Quintet's driver and Krawall on the GBA. A sound can play on another engine than the file's. Hokuto then
+  converts the sound for that console and plays the result by that console's rules. An export to that console makes the
+  same conversion. The archive keeps the sound for the file's engine. A sound of the Wii goes to the Wii U first, and
+  from there to the Switch or the 3DS. A sound of the 3DS, the Wii U or the Switch goes to the Wii directly, for a build
+  of NW4R SND from June 2008. A sound of the Wii, the GBA, one of the GBA's other drivers or DSE goes to the DS through
+  the Wii U. The mixing mode is strict or enhanced. Strict mixing follows the console's hardware, and enhanced mixing
+  lifts its limits. Each sound takes the file's mode, unless the file gives the sound the other mode. The Wii's engine
+  plays in strict mixing only.
 - **The effects.** The effects on the console's aux buses A to C, like the effect plugins on a DAW's FX channels. A
   track's `send` commands set its levels into the buses. A bus's effects process it in order, and the bus then joins the
   output at its volume. On the Switch, a bus without effects joins the output as it is. On the Wii U, the Wii and the
@@ -770,6 +776,14 @@ calls. Variables 0 to 15 belong to the sequence's player, and 16 to 31 to every 
 code can set them. The DS's sound unit mixes 16 channels. The DS's bytecode holds only the kinds that its opcodes give
 (see "Commands"), and its encoder refuses the others.
 
+The engine of Rockstar's stream player plays a stream as the game's code plays it on the DS. A stream is IMA-ADPCM or
+8-bit PCM, in one channel, at the rate of its record. A stream of IMA-ADPCM is a run of blocks of 0x804 bytes, each of
+4,096 samples. The game decodes each block, and a hardware channel plays the high byte of each sample as 8-bit PCM. The
+game reads a stream in chunks: 12 blocks of IMA-ADPCM (49,152 samples) or 0x18000 bytes of PCM (98,304 samples). The
+engine plays the first pass of a stream from its start: every whole chunk that ends within the stream's size. A stream
+short enough to fit the game's buffer plays once, at the length that the game gives the channel. A stream has no loop,
+no tracks and no variables.
+
 ## The mixing modes
 
 Each sound plays in one of two mixing modes. Strict mixing follows the console's hardware and system software. Enhanced
@@ -892,6 +906,8 @@ On the DS:
 - **The output.** Nothing adds the bias, cuts the fixed point's bits or clips the sum. The output is the sum on the
   scale of 16-bit samples divided by 32,768, without a limit. A channel that stops, and a one-shot wave at its end,
   ring out through the interpolator.
+- **Rockstar's stream player.** In strict mixing, the game's decoder of IMA-ADPCM drops a sample that rises past the
+  top of the 16-bit range to near the middle. In enhanced mixing, the sample stays at the top.
 
 ## Files with more than one archive
 
@@ -974,7 +990,7 @@ one archive takes the form of "ARCH: an archive", below. A reader of a file with
 
 | Size | Contents |
 |---|---|
-| 1 | the engine: 1 for the Switch, 2 for the Wii U, 3 for the 3DS, 4 for the Wii, 5 for the GBA, 6 for the DS, 7 for DSE, 8 for Konami's driver, 9 for Nintendo R&D2's driver, 10 for Brownie Brown's driver, 11 for Ubisoft Milan's driver, 12 for Rare's driver, 13 for Quintet's driver, 14 for Krawall |
+| 1 | the engine: 1 for the Switch, 2 for the Wii U, 3 for the 3DS, 4 for the Wii, 5 for the GBA, 6 for the DS, 7 for DSE, 8 for Konami's driver, 9 for Nintendo R&D2's driver, 10 for Brownie Brown's driver, 11 for Ubisoft Milan's driver, 12 for Rare's driver, 13 for Quintet's driver, 14 for Krawall, 15 for Rockstar's stream player |
 | 1 | the mixing mode: 0 for strict, 1 for enhanced |
 | 2 | 0 |
 | 4 | the number of sounds in another mode |
@@ -989,8 +1005,8 @@ when a sound plays on another engine, in the order of the sounds' indexes. A chu
 file's engine. A reader refuses a sound twice in a list. It also refuses a mode or an engine that this specification
 doesn't define, with a message that a later version of Hokuto made the file. The mode or the engine of a sound that
 isn't in the archive does nothing. No sound of another console plays on the GBA's engine, DSE's, Konami's, Nintendo
-R&D2's, Brownie Brown's, Ubisoft Milan's, Rare's, Quintet's or Krawall's: a reader refuses engines 5, 7, 8, 9, 10, 11,
-12, 13 and 14 in the second list.
+R&D2's, Brownie Brown's, Ubisoft Milan's, Rare's, Quintet's, Krawall's or Rockstar's: a reader refuses engines 5, 7,
+8, 9, 10, 11, 12, 13, 14 and 15 in the second list.
 
 ### ARCH: an archive
 
@@ -1611,7 +1627,7 @@ archive builds, with the sequences without the encoder's choices and the native 
 
 | Size | Contents |
 |---|---|
-| 1 | the kind of archive: 1 for the Switch's, 2 for the Wii U's, 3 for the 3DS's, 4 for the Wii's, 5 for a GBA ROM, 6 for the DS's, 7 for a set of DSE's files, 8 for a GBA ROM with Konami's driver, 9 for a GBA ROM with Nintendo R&D2's driver, 10 for a GBA ROM with Brownie Brown's driver, 11 for a GBA ROM with Ubisoft Milan's driver, 12 for a GBA ROM with Rare's driver, 13 for a GBA ROM with Quintet's driver, 14 for a GBA ROM with Krawall |
+| 1 | the kind of archive: 1 for the Switch's, 2 for the Wii U's, 3 for the 3DS's, 4 for the Wii's, 5 for a GBA ROM, 6 for the DS's, 7 for a set of DSE's files, 8 for a GBA ROM with Konami's driver, 9 for a GBA ROM with Nintendo R&D2's driver, 10 for a GBA ROM with Brownie Brown's driver, 11 for a GBA ROM with Ubisoft Milan's driver, 12 for a GBA ROM with Rare's driver, 13 for a GBA ROM with Quintet's driver, 14 for a GBA ROM with Krawall, 15 for the streams of Rockstar's stream player |
 | 1 | flags. Bit 0 says that the songs of a GBA ROM can go into its filler runs, with MP2K, Konami's driver, Nintendo R&D2's, Rare's or Krawall. Bit 1 says that a note of a GBA ROM with MP2K reads two argument bytes: its key and its velocity. An archive of another kind holds 0 |
 | 2 | 0 |
 | 4 | the number of pieces |
@@ -1882,6 +1898,25 @@ bytes. In the modified build, the modules are stored packed in the game's music 
 A file with Krawall contains no GRPF, STRM, TABL, BULD or CART chunk, and it can't use the model form. Its SIZE chunk
 gives the ROM's size.
 
+The streams of Rockstar's stream player (kind 15) aren't a file of the game. The first piece holds the table of the
+streams: a record of 40 bytes for each stream, in the order of the streams' numbers, as the game keeps it. Each record
+holds, little-endian, a 16-bit format tag, the 16-bit count of channels, the 32-bit sample rate, the 32-bit bytes a
+second, the 16-bit block alignment and the 16-bit bits of a sample, then the stream's 32-bit offset in the file of the
+streams (0x10), its 32-bit size (0x14), its size on sectors of 512 bytes (0x18), a 16-bit flag for IMA-ADPCM (0x1C)
+and the stream's count of IMA-ADPCM blocks less 12 (0x24). The bytes that no field names are 0. A piece for each stream
+follows, in the same order: the stream's bytes from its offset, its size on sectors. Every piece is a run of bytes.
+The kind has no sequence pieces and no fields.
+
+An export lays the streams out again: each stream starts on a sector of 512 bytes, where the sectors of the stream
+before end, and the table takes the new offsets. A stream of IMA-ADPCM takes its blocks' bytes rounded up to a sector,
+as its size and as its size on sectors. A stream of PCM takes its size rounded down to a sector, and one sector more,
+on sectors. The file of the streams ends where the sectors of the last stream end. Hokuto opens no file whose table's
+size isn't a multiple of 40, or whose count of records isn't the count of the other pieces.
+
+A file of these streams contains no GRPF, STRM, TABL or BULD chunk, and it can't use the model form. Its SIZE chunk
+gives the sizes of the two files together, as the game holds them. Its CART chunk holds the cartridge image, with the
+file ID and the offset at 0.
+
 ### BULD: the game's build
 
 | Size | Contents |
@@ -2034,8 +2069,8 @@ file in ADTS.
 
 | Size | Contents |
 |---|---|
-| 4 | the ID of the file in the image's file system that holds the archive, or 0 for a set of DSE's files |
-| 4 | the archive's offset in that file, or 0 for a set of DSE's files |
+| 4 | the ID of the file in the image's file system that holds the archive, or 0 for a set of DSE's files and for streams of Rockstar's stream player |
+| 4 | the archive's offset in that file, or 0 for a set of DSE's files and for streams of Rockstar's stream player |
 | 4 | the image's size in bytes |
 | 4 | the flags |
 | varies | with flag 1, the record of the places of the set's DSE files |
@@ -2556,15 +2591,15 @@ sound_mixing 12 enhanced # BGM_CIRCUIT
 sound_engine 12 wii_u # BGM_CIRCUIT
 ```
 
-The first line gives the format's version. A reader refuses a major version other than 1 or 2. `engine` names the engine:
-`switch`, `wii_u`, `3ds`, `wii`, `gba`, `ds`, `dse`, `konami`, `rd2`, `brownie`, `ubimilan`, `rare`, `quintet` or
-`krawall`. `mixing` names the mixing mode: `strict` or `enhanced`. Without a mixing line, the mode is strict. Each of
-the two comes once, before the first sequence. A line `sound_mixing` gives a sound the other mode: the number of its
-sound and the mode. Hokuto writes the sound's name from the tables in a comment, and the sounds in the order of ENGN,
-after the mixing line. A sound gives its mode once. A line `sound_engine` puts a sound on another engine: the number of
-its sound and the engine. Hokuto writes those lines in the order of ENGN too, after the lines of the modes. A sound
-gives its engine once, and never `gba`, `dse`, `konami`, `rd2`, `brownie`, `ubimilan`, `rare`, `quintet` or `krawall`.
-The lines come before the first sequence.
+The first line gives the format's version. A reader refuses a major version other than 1 or 2. `engine` names the
+engine: `switch`, `wii_u`, `3ds`, `wii`, `gba`, `ds`, `dse`, `konami`, `rd2`, `brownie`, `ubimilan`, `rare`, `quintet`,
+`krawall` or `rockstar`. `mixing` names the mixing mode: `strict` or `enhanced`. Without a mixing line, the mode is
+strict. Each of the two comes once, before the first sequence. A line `sound_mixing` gives a sound the other mode: the
+number of its sound and the mode. Hokuto writes the sound's name from the tables in a comment, and the sounds in the
+order of ENGN, after the mixing line. A sound gives its mode once. A line `sound_engine` puts a sound on another engine:
+the number of its sound and the engine. Hokuto writes those lines in the order of ENGN too, after the lines of the
+modes. A sound gives its engine once, and never `gba`, `dse`, `konami`, `rd2`, `brownie`, `ubimilan`, `rare`, `quintet`,
+`krawall` or `rockstar`. The lines come before the first sequence.
 
 The tags follow, a line for each:
 
@@ -2804,7 +2839,7 @@ of them. Hokuto's editors can take fewer, such as velocities from 0 to 127 and t
 ### The native archive
 
 `native` and the kind of archive (`switch`, `wii_u`, `3ds`, `wii`, `gba`, `ds`, `dse`, `konami`, `rd2`, `brownie`,
-`ubimilan`, `rare`, `quintet` or `krawall`) start the native archive. Where the file holds the game's sizes,
+`ubimilan`, `rare`, `quintet`, `krawall` or `rockstar`) start the native archive. Where the file holds the game's sizes,
 `game_size n` follows: the size of the game's archive in bytes. A native archive gives it once at most, before the
 tables. A native archive of the Wii can then give the game's build of NW4R SND, once, before its pieces: `build d` with
 the date of the BULD chunk, and `build d october_2006` with its flag. A native archive of a GBA ROM can give `filler`
@@ -2897,7 +2932,8 @@ native archive and come after its group files.
 ### The cartridge image
 
 The cartridge image takes the form of its chunk: `chunk CART n`, then the chunk's n bytes in base64. It belongs to a
-native archive of the DS or a set of DSE's files, and comes after the archive, once.
+native archive of the DS, a set of DSE's files or the streams of Rockstar's stream player, and comes after the
+archive, once.
 
 ### The model
 
@@ -3023,9 +3059,13 @@ Version 2.1 adds the tracks of a view past 31, for a song of DSE of up to 255 tr
 front in EDTR, and tracks up to 254 in the text form's `view` lines. A reader of version 2.0 reads EDTR without them, and
 refuses a text form that names a track past 31 in its view.
 
+Version 2.2 adds the streams of Rockstar's stream player: engine 15 and archive kind 15. A reader of version 2.1
+refuses such a file, with a message that a later version of Hokuto made it, and reads every other file of version 2.2.
+
 Hokuto 1.0.0 writes version 1.0. Hokuto 2.0.0 writes version 1.1, and reads both. The versions after 2.0.0 up to 2.1.1
 write version 1.2, and read all three. The versions after 2.1.1 up to 2.2.x write version 2.0, and read every version 1
-too. The versions after 2.2.x write version 2.1, and read every earlier version.
+too. The versions after 2.2.x up to 2.3.x write version 2.1, and read every earlier version. Hokuto 2.4.0 writes
+version 2.2, and reads every earlier version.
 
 ## The hok tool
 

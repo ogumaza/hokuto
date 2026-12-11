@@ -296,7 +296,7 @@ std::span<const SDL_DialogFileFilter> App::ImportDialogFilters(Dialog dialog) co
 std::span<const SDL_DialogFileFilter> App::ReplaceDialogFilters() const
 {
     std::span<const SDL_DialogFileFilter> filters = std::span(kHokutoFilters);
-    if (played_.Driver())
+    if (played_.Driver() || played_.Rockstar())
     {
         filters = std::span(kWavFilters);
     }

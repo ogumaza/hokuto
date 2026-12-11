@@ -61,6 +61,11 @@ void App::StartReplace(const BrowserPlace& place)
         StartDriverReplace(place);
         return;
     }
+    if (played_.Rockstar())
+    {
+        StartRockstarReplace(place);
+        return;
+    }
     if (played_.Gba())
     {
         StartGbaReplace(place);
@@ -213,6 +218,11 @@ void App::OpenReplacement(const std::string& path)
     if (played_.Driver())
     {
         OpenDriverReplacement(path);
+        return;
+    }
+    if (played_.Rockstar())
+    {
+        OpenRockstarReplacement(path);
         return;
     }
     if (played_.Gba())

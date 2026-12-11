@@ -12,8 +12,9 @@ the open `.hok` format. To build Hokuto from source, see [development.md](develo
    Nintendo R&D2's driver](#gba-with-nintendo-rd2s-driver) · [GBA with Brownie Brown's
    driver](#gba-with-brownie-browns-driver) · [GBA with Ubisoft Milan's driver](#gba-with-ubisoft-milans-driver) · [GBA
    with Rare's driver](#gba-with-rares-driver) · [GBA with Quintet's driver](#gba-with-quintets-driver) · [GBA with
-   Krawall](#gba-with-krawall) · [DS with NITRO-Composer](#ds-with-nitro-composer) · [DS with DSE](#ds-with-dse) · [MIDI
-   files and new projects](#midi-files-and-new-projects)
+   Krawall](#gba-with-krawall) · [DS with NITRO-Composer](#ds-with-nitro-composer) · [DS with DSE](#ds-with-dse) · [DS
+   with Rockstar's stream player](#ds-with-rockstars-stream-player) · [MIDI files and new
+   projects](#midi-files-and-new-projects)
 3. [The browser](#the-browser)
 4. [Playing](#playing): [cycle](#cycle-and-locators) · [markers](#the-marker-row) · [tempo track](#the-tempo-track) ·
    [mixing modes](#mixing-modes) · [engines](#engines)
@@ -423,6 +424,28 @@ rate goes up to 65,535 Hz. Hokuto refuses an edit or a replacement past those li
   of a wave. See [DSE items](#dse-items). File > Import adds nothing to DSE files yet, a bank can't come from a
   SoundFont 2 or SFZ file, and you can't drop files on a DSE bank.
 
+### DS with Rockstar's stream player
+
+Grand Theft Auto: Chinatown Wars has no sound archive and no sequences. Its radio stations, its other music and some of
+its effects are 30 streams in the image's `ROM.WAD`, which Rockstar's stream player plays. Hokuto opens the North
+American release (NTR-YGXE-USA). The browser lists the streams under Sounds, from `STRM_0` to `STRM_29`. A station's
+stream also shows its slot in the game's table of stations, such as `STRM_12 (Station 4)`. The arrangement, the mixer
+and the editors stay empty.
+
+A stream is IMA-ADPCM or 8-bit PCM, in mono. The game decodes IMA-ADPCM itself and plays the top 8 bits of each sample,
+and Hokuto plays the same samples. The game reads a stream in chunks and plays only whole chunks, so the last part of a
+stream can stay silent. A chunk is 49,152 samples of IMA-ADPCM or 98,304 samples of 8-bit PCM: about 3 s and 6 s at
+16 kHz. The game also cuts a stream of IMA-ADPCM that is shorter than three chunks. The [stream's
+properties](#waves-and-streams) show how much the game plays.
+
+- Double-click a stream to open its properties. Play plays one pass from the start. The game plays the stream again
+  from its start, except STRM_7, STRM_9 and STRM_10, which play once. A stream's rate and encoding can't change yet.
+- Replace… takes a WAV file. See [Rockstar's streams](#rockstars-streams). File > Import adds no stream: the game's
+  code plays 30.
+- Export… writes a stream as a WAV file of the samples that the game plays. File > Export writes the cartridge image
+  with the edited streams. MIDI, SoundFont 2, SFZ, Audio Mixdown and Another Console stay grey: the game has no
+  sequence.
+
 ### MIDI files and new projects
 
 With no file open, File > Import > Sound Archive… or a drop opens a MIDI file as a new Switch file. The notes sound once
@@ -790,6 +813,10 @@ and the rate runs from 256 to 192,000 Hz. **DS streams** loop on blocks of 512 b
 65,535 Hz. A new encoding moves the loop forward to a block. Nobody has checked how a game plays a stream at a rate
 other than the DS mix rate of about 32,728 Hz. The window doesn't edit the stream entry in the archive tables.
 
+**Rockstar's streams** show their samples, rate and encoding without editing them. The end marker shows where the
+game's first pass ends, and the window gives both lengths: the samples that the stream holds, and those that the game
+plays.
+
 ### Variables and scenes
 
 Games steer sequences through variables. A game sets them before the song starts, and the commands test them, for
@@ -999,6 +1026,22 @@ WAV file for a wave of a bank with samples. The Wave window's Replace… does th
   plays the wave, and the notes keep their pitch. Samples that don't fit in the place of the old ones go after the
   bank's samples.
 
+### Rockstar's streams
+
+Replace… on a stream of Rockstar's stream player takes a WAV file. Hokuto mixes a stereo file to mono, resamples it to
+the stream's rate and encodes it in the stream's encoding. The game plays a stream in whole chunks (49,152 samples of
+IMA-ADPCM, 98,304 of 8-bit PCM), and cuts a stream of IMA-ADPCM that is shorter than three chunks. Hokuto therefore pads
+the new stream with silence to the end of a chunk, and a stream of IMA-ADPCM to three chunks at least. The window says
+how much silence it adds. The window also gives the signal-to-noise ratio of the 8-bit samples that the game plays. Play
+plays the new stream as the game would. A WAV file's loop is ignored: the game restarts a stream from its start.
+
+The game stops a stream that it plays once as the stream's last chunk starts, when the stream is 8-bit PCM and
+longer than one chunk. Hokuto plays it the same way. When the last chunk of the new stream holds part of the WAV file,
+the window says how much of the file doesn't play and how much silence at the end of the file lets all of it play.
+
+The streams after the replaced one move. When the file of the streams grows past its place in the image, the files
+after it in `ROM.WAD` move too, and the image can grow to the next chip size. The Export window gives the new size.
+
 ### GBA songs and voices
 
 **MIDI files.** File > Import > Sequence…, or Replace… on a song, puts a MIDI file in place of the commands of a song.
@@ -1060,7 +1103,8 @@ The export writes the image with the edited archive, or the archive alone if you
 back into their image too, except the ones that a game keeps inside a pack. The export refuses an edited song or bank in
 a pack and names it. Export it from the browser instead, and put it into the pack with another tool. A bank of sound
 effects doesn't export as a file. Its edits stay in the project. DSiWare images open and play, but an edited one can't
-be exported. An image that also runs on the DSi contains hashes. With the DSi digest key set in Studio Setup, Hokuto
+be exported. Rockstar's streams go back into the image's `ROM.WAD`, and the files after them move where the streams
+grow. An image that also runs on the DSi contains hashes. With the DSi digest key set in Studio Setup, Hokuto
 updates them. Without it, they stay out of date. Either way, the signature covers the old hashes, and a DSi in DSi mode
 may refuse the image. A DS image can also contain a signature and two whitelist hashes that no key updates. The Export
 window lists the ones that the export leaves out of date, and a DSi or a 3DS may refuse to run such an image.
@@ -1191,6 +1235,8 @@ Right-click an item and choose Export…. Unedited items come out byte for byte.
   as WAV files or as one SoundFont 2 file.
 - **DSE.** Sounds export as MIDI with SoundFont 2 or SFZ, and songs also as their file (`.smd`). Banks export as their
   file, SoundFont 2 or SFZ, and waves as WAV.
+- **Rockstar's stream player.** A stream exports as a 16-bit WAV file of the 8-bit samples that the game plays, without
+  a loop, such as `STRM_07.wav`.
 
 ### Audio mixdown
 
@@ -1306,7 +1352,8 @@ hok --help
 
 - **import** reads anything that File > Import > Sound Archive… opens, with the group files and streams beside it.
   `--dol` names the `main.dol` of a Wii game. Without it, `import` looks in the `sys` folder of the extracted disc.
-  `--sdat` picks the file of a DS image to search, such as `sound/sound_data.sdat`.
+  `--sdat` picks the file of a DS image to search, such as `sound/sound_data.sdat`. Without it, an image of Rockstar's
+  stream player imports its streams.
 - **export** writes the archive, ROM or image back, with changed group files and missing streams. An unchanged archive
   comes back byte for byte. `--filler` allows [filler runs](#gba-roms). Without it, `export` refuses a ROM that requires
   them, unless the `.hok` file allows them. A ROM with Brownie Brown's, Ubisoft Milan's or Quintet's driver takes no
@@ -1324,7 +1371,8 @@ hok --help
 - **items**, **wav**, **sf2** and **sfz** write every item, wave, SoundFont or SFZ bank of an archive or `.hok` file
   into a folder. The files match what Export… writes. For a GBA ROM, `items` writes assembly and raw samples. With
   another of the GBA's drivers, it writes MIDI with SoundFont 2 and WAV samples. Of the GBA's drivers, `sfz` takes
-  only Konami's. It writes a folder of SFZ files for each song, and one for all the samples, `All Samples`. A failure
+  only Konami's. It writes a folder of SFZ files for each song, and one for all the samples, `All Samples`. For
+  Rockstar's stream player, `items` and `wav` write every stream as a WAV file, and `sf2` and `sfz` refuse. A failure
   is reported, and `hok` exits with 1. When two names differ only in case, the second gets its index after its name.
 - **other** writes a sequence sound into a new `.hok` file of another console. Give the sound by name or by number from
   0, or a GBA song as `Song 012`. The console is `3ds`, `ds`, `wii`, `wii_u` or `switch`. By default, sounds go to the

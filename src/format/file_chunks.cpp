@@ -1172,6 +1172,10 @@ std::string EngineWords(Engine engine)
     {
         return "DSE's";
     }
+    if (engine == Engine::kRockstar)
+    {
+        return "Rockstar's";
+    }
 
     // The words of a driver's engine come from the driver's title: "Konami's" from "Konami's driver", "Krawall's" from
     // "Krawall".

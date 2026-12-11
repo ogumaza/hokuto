@@ -2,6 +2,11 @@
 
 // The rounds of hokuto_check_gba_voices that add new voices, samples and key rows.
 
+#include <cstdint>
+#include <span>
+
+#include "ntdlib/wave/pcm.h"
+
 #include "check_gba_voices.h"
 #include "check_support.h"
 
@@ -143,13 +148,8 @@ bool AddSample(const Game& game, uint32_t sample, const Place* place, File& edit
     }
 
     seqlib::Pcm pcm;
-    pcm.channels.resize(1);
-    pcm.channels[0].reserve(wave.size);
-    const uint8_t* data = game.rom->rom.Ptr(wave.Data());
-    for (uint32_t i = 0; i < wave.size; i++)
-    {
-        pcm.channels[0].push_back(static_cast<int16_t>(static_cast<int8_t>(data[i]) * 256));
-    }
+    const std::span<const uint8_t> data(game.rom->rom.Ptr(wave.Data()), wave.size);
+    pcm.channels.push_back(ntdlib::wave::DecodePcm8(data, wave.size));
     pcm.loop = wave.loops;
     pcm.loop_start = wave.loops ? wave.loop_start : 0;
     pcm.loop_end = wave.loops ? wave.size : 0;

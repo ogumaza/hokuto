@@ -190,6 +190,10 @@ ExportView DsItemExportView(song::ItemKind kind, const std::string& source);
 // its file, and its waves as WAV files. A wave has no file by itself and is exported as a WAV file.
 ExportView DseItemExportView(song::ItemKind kind, const std::string& source);
 
+// The view of the export of a stream of Rockstar's stream player that `source` names: a WAV file of the 8-bit samples
+// that the game plays.
+ExportView RockstarStreamExportView(const std::string& source);
+
 // Draws the Export window, a modal popup. The first call opens it. The window lies over the middle of the main window
 // until the user drags it by its title bar. `place` then keeps the window's centre, and the window opens there again.
 // The window stays inside the main window. `warnings` is null while the export is still being checked. Export… stays

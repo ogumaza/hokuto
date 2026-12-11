@@ -187,11 +187,18 @@ std::vector<std::optional<std::size_t>> WaveArchiveMenu(const ntdlib::sar::Sound
 void WavWarnings(const edit::IncomingWave& incoming, std::vector<std::string>& warnings, bool stream = false,
                  bool ds = false);
 
+// A signal-to-noise ratio in words: "signal-to-noise ratio 28.2 dB".
+std::string SignalToNoiseText(double decibels);
+
 // The end of a source line for a wave or a stream that loops from sample `start` to sample `end`.
 std::string LoopText(uint64_t start, uint64_t end);
 
 // The line that names `file_name`, a WAV file, and says what its wave `incoming` contains.
 std::string WavSourceLine(const std::string& file_name, const edit::IncomingWave& incoming);
+
+// The warning that the WAV file of `incoming` is resampled to the rate of the new wave or stream. Only a file at a
+// higher rate loses the frequencies above half the new rate.
+std::string ResampledLine(const edit::IncomingWave& incoming);
 
 // The line that names `file_name`, a wave file, and says what its wave `incoming` contains, for an archive of `flavor`.
 // A wave file of the other console gives the console and the version of the file that was read.

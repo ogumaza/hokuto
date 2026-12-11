@@ -265,6 +265,7 @@ const EngineEdits& EditsOf(const song::Console& console)
     case format::Family::kNintendoWare:
     case format::Family::kNw4r:
     case format::Family::kGbaDriver:
+    case format::Family::kRockstar:
         break;
     }
 

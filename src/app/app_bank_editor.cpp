@@ -47,7 +47,8 @@ void App::OpenEditor(const BrowserPlace& place)
     // A bank opens in the Bank Editor, and an instrument opens there selected. A wave opens in its properties, and so
     // does a stream sound's stream. On the Wii, a wave archive is the wave data of a bank or of a wave sound file, by
     // its file's ID. On the GBA, a voice group opens in the Bank Editor by its address, and a voice by its program. On
-    // the DS, a bank opens there by its index, and a program selected.
+    // the DS, a bank opens there by its index, and a program selected. A stream of Rockstar's stream player opens in
+    // its properties.
     const auto item = static_cast<std::size_t>(place.item);
     const uint32_t index = browser_[group].items[item].number;
     const bool listed =
@@ -72,7 +73,7 @@ void App::OpenEditor(const BrowserPlace& place)
     {
         OpenStreamProperties(index);
     }
-    else if (group == kSoundsGroup && place.child < 0 && played_.Ds())
+    else if (group == kSoundsGroup && place.child < 0 && (played_.Ds() || played_.Rockstar()))
     {
         OpenStreamProperties(index);
     }

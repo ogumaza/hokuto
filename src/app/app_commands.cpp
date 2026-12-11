@@ -574,9 +574,10 @@ bool App::IsEnabled(Command command) const
                ((played_.Sar() && archive_version_) || played_.Wii() ||
                 ((played_.Ds() || played_.Dse() || (played_.Driver() && played_.Driver()->WritesSfz())) &&
                  archive_version_));
+    // A mixdown renders sequence sounds, and Rockstar's stream player has none.
     case Command::kExportAudioMixdown:
         return history_ && !preview_ && document != nullptr && document->native && archive_version_ && !Settling() &&
-               (played_.Sar() || played_.Wii() || song::OnGbaOrDs(played_));
+               (played_.Sar() || played_.Wii() || song::OnGbaOrDs(played_)) && !played_.Rockstar();
     case Command::kExportOtherConsole:
         return exports && sequence_ && archive_version_ &&
                (((played_.Sar() || played_.Wii()) && document->native->tables) || song::OnGbaOrDs(played_));

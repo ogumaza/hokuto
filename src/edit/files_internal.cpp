@@ -237,6 +237,18 @@ void TakeWavDetails(const xsflib::WavContents& wav, IncomingWave& incoming)
     incoming.dropped = wav.dropped;
 }
 
+std::vector<int16_t> MonoOf(std::span<const std::vector<int16_t>> channels)
+{
+    std::vector<int16_t> samples(channels[0].size());
+    for (std::size_t i = 0; i < samples.size(); i++)
+    {
+        const int sum = channels.size() == 2 ? channels[0][i] + channels[1][i] : 2 * channels[0][i];
+        samples[i] = static_cast<int16_t>(std::lround(sum / 2.0));
+    }
+
+    return samples;
+}
+
 void AddNoise(std::span<const int16_t> original, std::span<const int16_t> decoded, NoiseSums& sums)
 {
     for (std::size_t i = 0; i < std::min(original.size(), decoded.size()); i++)

@@ -414,6 +414,13 @@ void App::StartItemExport(const BrowserPlace& place)
         StartGbaItemExport(place);
         return;
     }
+
+    // A stream of Rockstar's stream player is exported as a WAV file.
+    if (played_.Rockstar())
+    {
+        StartRockstarItemExport(place);
+        return;
+    }
     StartSarItemExport(place);
 }
 
@@ -589,6 +596,11 @@ std::string App::WiiItemFileName(const Export& job) const
 
 void App::StartItemWork(Export& job)
 {
+    if (played_.Rockstar())
+    {
+        StartRockstarItemWork(job);
+        return;
+    }
     if (played_.Gba() && job.item->kind == song::ItemKind::kBank &&
         (job.Target() == ExportTarget::kItemFile || job.Target() == ExportTarget::kAiff))
     {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Replace… of an item of a file of the DS, DSE, the GBA or another of the GBA's drivers.
+// Replace… of an item of a file of the DS, DSE, Rockstar's stream player, the GBA or another of the GBA's drivers.
 
 #include <cstddef>
 #include <exception>
@@ -12,17 +12,20 @@
 
 #include "app/app.h"
 #include "app/app_internal.h"
+#include "app/replace_ds_views.h"
 #include "edit/ds_streams.h"
 #include "edit/ds_waves.h"
 #include "edit/gba_voices.h"
 #include "edit/konami_samples.h"
 #include "edit/midi_imports.h"
 #include "edit/replace.h"
+#include "edit/rockstar_streams.h"
 #include "format/drivers.h"
 #include "format/file.h"
 #include "format/kinds.h"
 #include "song/items.h"
 #include "song/konami.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -84,6 +87,59 @@ void App::StartDsReplace(const BrowserPlace& place)
     }
 
     ShowDialog(Dialog::kReplace);
+}
+
+void App::StartRockstarReplace(const BrowserPlace& place)
+{
+    // Only the streams take a file. The file comes from the dialog. The program reads it in a later frame.
+    const auto group = static_cast<std::size_t>(place.group);
+    if (group != kSoundsGroup || place.child >= 0)
+    {
+        return;
+    }
+
+    replace_.ForgetTargets();
+    replace_.stream = browser_[group].items[static_cast<std::size_t>(place.item)].number;
+    ShowDialog(Dialog::kReplace);
+}
+
+void App::OpenRockstarReplacement(const std::string& path)
+{
+    const std::optional<uint32_t> stream = std::exchange(replace_.stream, std::nullopt);
+    if (!history_ || !played_.Rockstar() || !stream || *stream >= played_.Rockstar()->records.size())
+    {
+        return;
+    }
+
+    // The file, read as the replacement reads it.
+    const std::filesystem::path file = xsflib::PathFromUtf8(path);
+    const std::string name = xsflib::Utf8(file.filename());
+    std::vector<uint8_t> bytes;
+    if (!ReadChosenFile(file, bytes))
+    {
+        return;
+    }
+
+    FollowArchiveVersion();
+    edit::IncomingRockstarStream incoming;
+    try
+    {
+        incoming = edit::ReadIncomingRockstarStream(bytes, played_.Rockstar()->records.at(*stream));
+    }
+    catch (const std::exception& error)
+    {
+        ShowMessage(format::CantText("replace " + song::RockstarStreamName(*stream) + " with " + name, error.what()));
+        return;
+    }
+
+    // The edit starts from the version that the history has reached. The Replace window says why it can't be made.
+    ReplaceSource source = SourceAt(history_->Current(), played_.Rockstar(), *stream, name);
+    auto [result, error] =
+        TryEdit([&] { return edit::WithRockstarStream(*source.file, *stream, incoming.wave.bytes); });
+    Replacement replacement{std::move(source), {}, std::nullopt, std::nullopt, std::move(bytes), std::nullopt, {}};
+    replacement.stream = stream;
+    replacement.view = MakeRockstarStreamReplaceView(replacement.source, incoming, std::move(result), std::move(error));
+    replace_.shown = std::move(replacement);
 }
 
 void App::StartDseReplace(const BrowserPlace& place)

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <exception>
 #include <future>
+#include <memory>
 #include <utility>
 
 #include "ntdlib/sar/decode.h"
@@ -19,6 +20,7 @@
 #include "edit/ds_streams.h"
 #include "edit/ds_waves.h"
 #include "edit/dse_banks.h"
+#include "edit/effects.h"
 #include "edit/streams.h"
 #include "edit/waves.h"
 #include "format/drivers.h"
@@ -26,6 +28,7 @@
 #include "format/kinds.h"
 #include "song/items.h"
 #include "song/preview.h"
+#include "song/rockstar.h"
 #include "song/streams.h"
 
 namespace hokuto::app
@@ -92,8 +95,9 @@ void App::UpdateProperties()
     const bool ds = played_.Ds() && properties_wave_;
     const bool ds_stream = played_.Ds() && properties_stream_;
     const bool dse = played_.Dse() && properties_wave_;
+    const bool rockstar = played_.Rockstar() && properties_stream_;
     const bool listed =
-        wii || wii_stream || ds || ds_stream || dse ||
+        wii || wii_stream || ds || ds_stream || dse || rockstar ||
         (played_.Sar() && (properties_wave_ ? properties_wave_->wave_archive < played_.Sar()->WaveArchives().size()
                                             : *properties_stream_ < played_.Sar()->Sounds().size()));
     if (document == nullptr || !archive_version_ || !listed)
@@ -137,6 +141,19 @@ bool App::RebuildWaveView(bool wii, bool wii_stream, bool ds, bool ds_stream, bo
 {
     try
     {
+        // A stream of Rockstar's stream player shows its values. A version without the stream closes the window.
+        if (played_.Rockstar())
+        {
+            if (*properties_stream_ >= played_.Rockstar()->records.size())
+            {
+                CloseProperties();
+                return false;
+            }
+            wave_view_ = MakeRockstarStreamView(*played_.Rockstar(), *properties_stream_);
+            wave_view_version_ = archive_version_;
+            return true;
+        }
+
         // On the DS and on DSE, a version without the wave or the stream closes the window.
         if (dse || ds_stream || ds)
         {
@@ -354,6 +371,22 @@ void App::PlayProperties()
 {
     if (!wave_view_ || wave_view_->samples.empty())
     {
+        return;
+    }
+
+    // A stream of Rockstar's stream player plays as the game's channel plays it, in the file's mixing mode.
+    if (played_.Rockstar() && properties_stream_)
+    {
+        try
+        {
+            PlayAlone(std::make_unique<song::RockstarStreamPreview>(played_.Rockstar(), *properties_stream_,
+                                                                    edit::ModelMixing(FileMixing())));
+            wave_state_.playing = true;
+        }
+        catch (const std::exception& error)
+        {
+            ShowMessage("Can't play this stream. " + format::AsSentence(error.what()));
+        }
         return;
     }
 

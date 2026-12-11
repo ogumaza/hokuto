@@ -54,6 +54,7 @@
 #include "song/items.h"
 #include "song/midi_export.h"
 #include "song/played.h"
+#include "song/rockstar.h"
 #include "song/streams.h"
 
 namespace hokuto::cli::hok_parts
@@ -97,6 +98,13 @@ void WriteItem(const std::filesystem::path& folder, std::string name, std::span<
     WriteOutput(xsflib::Utf8(folder / xsflib::PathFromUtf8(name)), bytes);
 }
 
+// The file name and the bytes of an item.
+struct NamedBytes
+{
+    std::string name;
+    std::vector<uint8_t> bytes;
+};
+
 // Writes items into one folder and counts the items that fail. Two items whose names differ only in case would share a
 // file on macOS and Windows. The second one then gets an index after its name (WriteItem).
 class ItemWriter
@@ -126,6 +134,20 @@ public:
             std::fprintf(stderr, "%s\n", error.what());
             failed_++;
         }
+    }
+
+    // Writes the item that `make` gives as Write does, and adds 1 to `count` once the item is written. An exception
+    // from `make` or the write is reported and counts as an item that failed.
+    template <typename Make>
+    void TryWrite(Make make, uint32_t index, std::size_t& count)
+    {
+        const auto step = [&]
+        {
+            const NamedBytes item = make();
+            Write(item.name, item.bytes, index);
+            count++;
+        };
+        Try(step);
     }
 
     std::size_t Failed() const
@@ -251,14 +273,13 @@ std::size_t WriteArchiveWavs(const ArchiveInput& input, const Archive& archive, 
             const std::size_t waves = song::WaveCountOf(archive, wave_archive);
             for (std::size_t wave = 0; wave < waves; wave++)
             {
-                const auto write_wave = [&]
+                const auto number = static_cast<uint32_t>(wave);
+                const auto item = [&]
                 {
-                    const auto number = static_cast<uint32_t>(wave);
-                    writer.Write(song::WavFileName(archive, wave_archive, number, waves),
-                                 song::WaveAsWav(archive, wave_archive, number), wave_archive);
-                    count++;
+                    return NamedBytes{song::WavFileName(archive, wave_archive, number, waves),
+                                      song::WaveAsWav(archive, wave_archive, number)};
                 };
-                writer.Try(write_wave);
+                writer.TryWrite(item, wave_archive, count);
             }
         };
         writer.Try(write_waves);
@@ -274,12 +295,11 @@ std::size_t WriteArchiveWavs(const ArchiveInput& input, const Archive& archive, 
         }
 
         const auto sound = static_cast<uint32_t>(i);
-        const auto write_wave_sound = [&]
+        const auto item = [&]
         {
-            writer.Write(song::WaveSoundWavFileName(archive, sound), song::WaveSoundAsWav(archive, sound), sound);
-            wave_sounds++;
+            return NamedBytes{song::WaveSoundWavFileName(archive, sound), song::WaveSoundAsWav(archive, sound)};
         };
-        writer.Try(write_wave_sound);
+        writer.TryWrite(item, sound, wave_sounds);
     }
 
     std::size_t streams = 0;
@@ -541,13 +561,12 @@ std::size_t WriteDseWavs(const ArchiveInput& input, const std::filesystem::path&
         for (const uint32_t wave : song::DseBankWaves(*set.banks[bank].bank))
         {
             const song::Item item{.kind = song::ItemKind::kWave, .index = bank, .wave = wave};
-            const auto step = [&]
+            const auto named = [&]
             {
-                writer.Write(song::DseItemFileName(set, item, set.banks[bank].bank->waves.size()),
-                             song::DseItemBytes(set, item), bank);
-                waves_written++;
+                return NamedBytes{song::DseItemFileName(set, item, set.banks[bank].bank->waves.size()),
+                                  song::DseItemBytes(set, item)};
             };
-            writer.Try(step);
+            writer.TryWrite(named, bank, waves_written);
         }
     }
 
@@ -614,6 +633,29 @@ std::size_t WriteDsItems(const ArchiveInput& input, const std::filesystem::path&
     return writer.Failed();
 }
 
+// Writes each stream of Rockstar's stream player of `input` into `folder` as a WAV file of the 8-bit samples that the
+// game plays, under the name STRM_ and its number in two digits (song::RockstarWavFileName). A stream that can't be
+// decoded is reported and left out. Returns the number left out.
+std::size_t WriteRockstarWavs(const ArchiveInput& input, const std::filesystem::path& folder)
+{
+    namespace song = hokuto::song;
+    const song::RockstarSet& set = *input.played.Rockstar();
+    ItemWriter writer(folder);
+    std::size_t streams = 0;
+    for (const uint32_t stream : song::RockstarStreams(set))
+    {
+        const auto item = [&]
+        {
+            return NamedBytes{song::RockstarWavFileName(set, stream),
+                              song::PcmAsWav(song::RockstarStreamPcm(set, stream), song::RockstarStreamName(stream))};
+        };
+        writer.TryWrite(item, stream, streams);
+    }
+    std::printf("Wrote %s.\n", Counted(streams, "stream", "streams").c_str());
+
+    return writer.Failed();
+}
+
 // Writes each wave of the DS's archive of `input` into `folder` as a WAV file, then each stream, each under the name of
 // its file with .wav. A wave or a stream that can't be decoded is reported and left out. Returns the number left out.
 std::size_t WriteDsWavs(const ArchiveInput& input, const std::filesystem::path& folder)
@@ -634,28 +676,25 @@ std::size_t WriteDsWavs(const ArchiveInput& input, const std::filesystem::path& 
         for (std::size_t i = 0; i < waves; i++)
         {
             const song::Item item{song::ItemKind::kWave, wave_archive, static_cast<uint32_t>(i)};
-            const auto step = [&]
+            const auto named = [&]
             {
-                writer.Write(
+                return NamedBytes{
                     wav_name(item, waves),
-                    song::PcmAsWav(song::DsWavePcm(archive, wave_archive, item.wave), song::DsItemName(archive, item)),
-                    wave_archive);
-                waves_written++;
+                    song::PcmAsWav(song::DsWavePcm(archive, wave_archive, item.wave), song::DsItemName(archive, item))};
             };
-            writer.Try(step);
+            writer.TryWrite(named, wave_archive, waves_written);
         }
     }
 
     for (const uint32_t stream : song::DsStreams(archive))
     {
         const song::Item item{song::ItemKind::kStream, stream, 0};
-        const auto step = [&]
+        const auto named = [&]
         {
-            writer.Write(wav_name(item, 0),
-                         song::PcmAsWav(song::DsStreamPcm(archive, stream), song::DsItemName(archive, item)), stream);
-            streams++;
+            return NamedBytes{wav_name(item, 0),
+                              song::PcmAsWav(song::DsStreamPcm(archive, stream), song::DsItemName(archive, item))};
         };
-        writer.Try(step);
+        writer.TryWrite(named, stream, streams);
     }
 
     std::printf("Wrote WAV files of %s and %s.\n", Counted(waves_written, "wave", "waves").c_str(),

@@ -476,7 +476,7 @@ std::vector<std::string> GrowthWarnings(const format::ArchiveGrowth& growth, boo
     return warnings;
 }
 
-std::vector<std::string> DseGrowthWarnings(std::size_t before, std::size_t after)
+std::vector<std::string> SoundFilesGrowthWarnings(std::size_t before, std::size_t after)
 {
     if (after <= before)
     {
@@ -486,7 +486,7 @@ std::vector<std::string> DseGrowthWarnings(std::size_t before, std::size_t after
     return {"The sound files " + SizeChangeText(before, after, true) + "."};
 }
 
-std::vector<std::string> DsImageWarnings(std::size_t before, std::size_t after)
+std::vector<std::string> DsImageWarnings(std::size_t before, std::size_t after, format::Engine engine)
 {
     if (after <= before)
     {
@@ -496,9 +496,10 @@ std::vector<std::string> DsImageWarnings(std::size_t before, std::size_t after)
     std::vector<std::string> warnings = {"The image " + SizeChangeText(before, after) + "."};
     if (after >= 2 * before)
     {
-        warnings.push_back(
-            "The sound archive no longer fits the original ROM chip. The image grows to the next chip size, and the "
-            "header is updated to match. A flash cartridge must have room for the new size.");
+        warnings.push_back(std::string(engine == format::Engine::kRockstar ? "The streams no longer fit"
+                                                                           : "The sound archive no longer fits") +
+                           " the original ROM chip. The image grows to the next chip size, and the header is updated "
+                           "to match. A flash cartridge must have room for the new size.");
     }
 
     return warnings;

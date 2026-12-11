@@ -27,6 +27,7 @@ enum class Family : uint8_t
     kNitroComposer, // the DS SDK's NITRO-Composer
     kDse,           // Procyon Studio's Digital Sound Elements on the DS
     kGbaDriver,     // the GBA's other drivers (format/drivers.h)
+    kRockstar,      // Rockstar's stream player on the DS: streams in a ROM.WAD, without sequences (song/rockstar.h)
 };
 
 // The consoles that the engines run on. song::Console is another type: the engine whose player reads a sequence.
@@ -53,7 +54,9 @@ struct EngineFacts
     bool creatable;                            // NewFile makes a new file of the engine
     bool strict_only;                          // the engine plays in strict mixing only
     bool hosts_other_consoles;                 // sounds of other consoles may play on the engine
-    std::string_view library; // the sound library or driver, where it isn't the title: empty for DSE and a GBA driver
+
+    // The sound library or driver, where it isn't the title: empty for DSE, Rockstar and a GBA driver.
+    std::string_view library;
 };
 
 // The sound library of the Wii U and the 3DS.
@@ -87,6 +90,8 @@ inline constexpr std::array<EngineFacts, kEngineCount> kEngineFacts = {{
      false, false, ""},
     {Engine::kKrawall, Family::kGbaDriver, Platform::kGba, 14, "krawall", std::nullopt, "Krawall", false, false, false,
      ""},
+    {Engine::kRockstar, Family::kRockstar, Platform::kDs, 15, "rockstar", std::nullopt, "Rockstar's stream player",
+     false, false, false, ""},
 }};
 
 // The facts of `engine`.

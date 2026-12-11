@@ -22,6 +22,7 @@
 #include "song/aac.h"
 #include "song/items.h"
 #include "song/preview.h"
+#include "song/rockstar.h"
 #include "song/streams.h"
 
 namespace hokuto::app
@@ -52,6 +53,11 @@ void App::PlayPreview(const BrowserPlace& place)
     if (played_.Driver())
     {
         PlayDriverPreview(place);
+        return;
+    }
+    if (played_.Rockstar())
+    {
+        PlayRockstarPreview(place);
         return;
     }
 
@@ -237,6 +243,23 @@ void App::PlayDsPreview(const BrowserPlace& place)
                        : wave ? "Can't play this wave. "
                               : "Can't play this stream. ";
     PlayBrowserPreview(place, what, make);
+}
+
+void App::PlayRockstarPreview(const BrowserPlace& place)
+{
+    // A stream of Rockstar's stream player plays as the game's channel plays it, in the file's mixing mode.
+    const std::optional<ListedPlace> entry = ListedAt(place);
+    if (!entry || entry->group != kSoundsGroup || place.child >= 0)
+    {
+        return;
+    }
+
+    const auto make = [&]() -> std::unique_ptr<audio::Renderer>
+    {
+        return std::make_unique<song::RockstarStreamPreview>(played_.Rockstar(), entry->number,
+                                                             edit::ModelMixing(FileMixing()));
+    };
+    PlayBrowserPreview(place, "Can't play this stream. ", make);
 }
 
 void App::PlayWiiPreview(const BrowserPlace& place)

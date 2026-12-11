@@ -202,6 +202,15 @@ inline constexpr std::array<EngineRow, format::kEngineCount> kEngineRows = {{
         .file_target = std::nullopt,
         .filters = ArchiveFilters::kGbaRom,
     },
+    {
+        .engine = format::Engine::kRockstar,
+        .hardware = kDsHardware,
+        .fx_channels = 0,
+        .kinds = {},                 // the stream player plays one channel, without an aux bus
+        .song_target = std::nullopt, // the streams have no sequence
+        .file_target = std::nullopt,
+        .filters = ArchiveFilters::kDsImage,
+    },
 }};
 
 // The row of `engine`.

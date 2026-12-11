@@ -230,6 +230,8 @@ bool RunsEffect(format::Engine engine, format::EffectKind kind)
         return false; // Quintet's driver has no effects
     case format::Engine::kKrawall:
         return false; // Krawall has no effects on a bus
+    case format::Engine::kRockstar:
+        return false; // Rockstar's stream player plays one channel, without an aux bus
     case format::Engine::kSwitch:
         break;
     }

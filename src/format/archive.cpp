@@ -187,11 +187,12 @@ std::vector<uint8_t> JoinPieces(const NativeArchive& native, std::span<const ntd
         {
             return native.engine == Engine::kWii
                        ? ntdlib::rsar::Join(BuildOfWiiArchive(native), sequences, pieces, fields)
-                   : native.engine == Engine::kGba ? agblib::mp2k::Join(sequences, pieces, fields, mp2k_options)
-                   : native.engine == Engine::kDs  ? ntdlib::sdat::Join(sequences, pieces, fields)
-                   : native.engine == Engine::kDse ? ntdlib::dse::Join(sequences, pieces, fields)
-                   : native.driver                 ? DriverOf(native.engine)->Join(native, sequences, pieces, fields)
-                                                   : ntdlib::sar::Join(FlavorOf(native), sequences, pieces, fields);
+                   : native.engine == Engine::kGba      ? agblib::mp2k::Join(sequences, pieces, fields, mp2k_options)
+                   : native.engine == Engine::kDs       ? ntdlib::sdat::Join(sequences, pieces, fields)
+                   : native.engine == Engine::kDse      ? ntdlib::dse::Join(sequences, pieces, fields)
+                   : native.engine == Engine::kRockstar ? RockstarPairBytes(pieces)
+                   : native.driver ? DriverOf(native.engine)->Join(native, sequences, pieces, fields)
+                                   : ntdlib::sar::Join(FlavorOf(native), sequences, pieces, fields);
         });
 }
 

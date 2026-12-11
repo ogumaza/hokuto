@@ -89,7 +89,8 @@ std::string UnknownSoundKind(Number sound)
 
 inline constexpr char kReservedChunkId[] = "a chunk that Hokuto doesn't read can't have the ID ";
 
-inline constexpr char kCartridgeOnDs[] = "a cartridge image belongs to a sound archive or a set of files of the DS";
+inline constexpr char kCartridgeOnDs[] =
+    "a cartridge image belongs to a sound archive, a set of files or the streams of the DS";
 inline constexpr char kUnnamedChoices[] =
     " holds the encoder's choices, and no sequence file of the native archive or its group files names it";
 inline constexpr char kOtherConsoleChoices[] =
@@ -112,5 +113,10 @@ inline constexpr char kNoLayout[] = "Can't lay out the archive from the model: "
 
 inline constexpr char kBesideArchiveBytes[] = " contains the bytes of a file next to the archive";
 inline constexpr char kStartWithoutSequence[] = " starts at an item, but its file contains no sequence";
+
+// The refusal of an image whose streams of Rockstar's stream player play through code of a release that ntdlib doesn't
+// know (ntdlib::rockstar::GameOf). The import and the set of streams refuse it.
+inline constexpr char kUnknownRockstarRelease[] =
+    "Hokuto supports only the North American release of Grand Theft Auto: Chinatown Wars";
 
 } // namespace hokuto::format

@@ -120,6 +120,10 @@ xsflib::WavContents ReadWavFile(std::span<const uint8_t> bytes);
 // its loops and their kinds, and what the read dropped.
 void TakeWavDetails(const xsflib::WavContents& wav, IncomingWave& incoming);
 
+// The samples of `channels`, one channel or two of the same length, in one channel: the mean of the two, rounded to the
+// nearest sample, or the one channel's samples.
+std::vector<int16_t> MonoOf(std::span<const std::vector<int16_t>> channels);
+
 // The sums of the squares of samples and of their errors, for a signal-to-noise ratio.
 struct NoiseSums
 {

@@ -336,12 +336,7 @@ IncomingWave ReadIncomingDsWave(std::span<const uint8_t> bytes, sar::WaveEncodin
     const std::vector<std::vector<int16_t>> channels =
         DsWavSamples(bytes, loop, rate, kHighestDsRate, "wave", incoming);
     incoming.encoding = encoding;
-    std::vector<int16_t> samples(channels[0].size());
-    for (std::size_t i = 0; i < samples.size(); i++)
-    {
-        const int sum = channels.size() == 2 ? channels[0][i] + channels[1][i] : 2 * channels[0][i];
-        samples[i] = static_cast<int16_t>(std::lround(sum / 2.0));
-    }
+    const std::vector<int16_t> samples = MonoOf(channels);
 
     try
     {
@@ -421,12 +416,10 @@ IncomingWave ReadIncomingGbaSample(std::span<const uint8_t> bytes, std::optional
     incoming.encoding = sar::WaveEncoding::kPcm8;
     incoming.channels = 1;
 
-    std::vector<int16_t> samples(channels[0].size());
+    const std::vector<int16_t> samples = MonoOf(channels);
     NoiseSums sums;
     for (std::size_t i = 0; i < samples.size(); i++)
     {
-        const int sum = channels.size() == 2 ? channels[0][i] + channels[1][i] : 2 * channels[0][i];
-        samples[i] = static_cast<int16_t>(std::lround(sum / 2.0));
         const int narrow = static_cast<int8_t>(wave::EncodePcm8(samples[i]));
         const double error = static_cast<double>(samples[i]) - static_cast<double>(narrow * 256);
         sums.signal += static_cast<double>(samples[i]) * static_cast<double>(samples[i]);

@@ -72,6 +72,9 @@ std::size_t WriteDriverWavs(const ArchiveInput& input, const std::filesystem::pa
 std::size_t WriteDriverSoundFonts(const ArchiveInput& input, const std::filesystem::path& folder, bool sfz);
 std::size_t WriteDriverItems(const ArchiveInput& input, const std::filesystem::path& folder);
 
+// The streams of Rockstar's stream player of `input`: each stream as a WAV file, for both `hok items` and `hok wav`.
+std::size_t WriteRockstarWavs(const ArchiveInput& input, const std::filesystem::path& folder);
+
 // The sounds of `all` that `chosen` names, by name or by number, in the order of `all`. With none chosen, it returns
 // them all. Throws std::runtime_error for a name that `input` doesn't contain. `driver` names the driver of the archive
 // that the command took from an input of more than one archive, or is empty (hok_mixdown.cpp).

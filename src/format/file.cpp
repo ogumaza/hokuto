@@ -686,7 +686,7 @@ void AddArchiveChunks(const File& file, std::vector<std::pair<std::string, std::
 
     if (native && native->cartridge)
     {
-        if (native->engine != Engine::kDs && native->engine != Engine::kDse)
+        if (FactsOf(native->engine).platform != Platform::kDs)
         {
             throw std::invalid_argument(kCartridgeOnDs);
         }
@@ -789,7 +789,7 @@ std::optional<NativeArchive> ReadNativeChunks(const std::map<std::string, std::s
 
     if (const auto cartridge = known.find(std::string(kCartridgeChunk)); cartridge != known.end())
     {
-        if (!native || (native->engine != Engine::kDs && native->engine != Engine::kDse))
+        if (!native || FactsOf(native->engine).platform != Platform::kDs)
         {
             Damaged("it contains a cartridge image, but no native DS archive");
         }

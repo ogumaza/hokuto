@@ -17,6 +17,7 @@
 #include "app/replace_view.h"
 #include "edit/ds_new_items.h"
 #include "edit/files.h"
+#include "edit/rockstar_streams.h"
 #include "format/file.h"
 #include "song/ds.h"
 #include "song/sequence.h"
@@ -77,6 +78,13 @@ ReplaceView MakeDsImportView(const ReplaceSource& source, edit::DsNewItem kind, 
 ReplaceView MakeDsStreamReplaceView(const ReplaceSource& source, const edit::IncomingWave& incoming, bool wav,
                                     const edit::WaveChanges& changes, std::optional<format::File> result,
                                     std::string error);
+
+// The Replace window of a stream of Rockstar's stream player: `incoming`, the stream of a WAV file, replaces stream
+// `source.sound`. `result` contains the version that the edit makes, or `error` why it can't be made. The window offers
+// no choices. Its warnings give the silence that pads the stream to whole chunks, or to the fewest chunks of IMA-ADPCM
+// that the game plays in full, what the WAV file loses, and the new size.
+ReplaceView MakeRockstarStreamReplaceView(const ReplaceSource& source, const edit::IncomingRockstarStream& incoming,
+                                          std::optional<format::File> result, std::string error);
 
 // The Import window of a new DS stream of `incoming`, named `name`. Its settings copy stream `source.sound`, one of
 // `source.models`, or else the default settings of Hokuto. The edit of the window uses the bytes that `view.wave`

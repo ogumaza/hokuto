@@ -9,7 +9,7 @@ if (CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND NOT DEFINED ENV{MAC
 endif()
 # The program shows this version. The file properties of the Windows program and the Info.plist of the macOS app show
 # it too.
-project(hokuto VERSION 2.3.1 LANGUAGES C CXX)
+project(hokuto VERSION 2.4.0 LANGUAGES C CXX)
 # On macOS, the menu bar and the title bar come from AppKit, through Objective-C++.
 if (APPLE)
     enable_language(OBJCXX)
@@ -296,7 +296,7 @@ add_library(hokuto_song STATIC src/song/aac.cpp src/song/archive.cpp src/song/au
             src/song/ubimilan.cpp src/song/midi_export.cpp src/song/played.cpp src/song/player.cpp src/song/preview.cpp
             src/song/preview_ds.cpp src/song/preview_gba.cpp src/song/sequence.cpp src/song/sequence_brownie.cpp
             src/song/sequence_ds.cpp src/song/sequence_konami.cpp src/song/sequence_krawall.cpp
-            src/song/sequence_quintet.cpp src/song/sequence_rare.cpp src/song/sequence_rd2.cpp
+            src/song/rockstar.cpp src/song/sequence_quintet.cpp src/song/sequence_rare.cpp src/song/sequence_rd2.cpp
             src/song/sequence_timing.cpp src/song/sequence_ubimilan.cpp src/song/sequence_variables.cpp
             src/song/console_ctr.cpp src/song/console_ds.cpp src/song/console_gba.cpp src/song/console_switch_wiiu.cpp
             src/song/console_wii.cpp src/song/sequence_model.cpp src/song/sequence_preview.cpp
@@ -307,7 +307,7 @@ target_link_libraries(hokuto_song PUBLIC hokuto_audio hokuto_driver_rules hokuto
                       ntdlib::dse_layout agblib::brownie_player agblib::konami_player agblib::krawall_player
                       agblib::mp2k_player
                       agblib::quintet_player agblib::rare_player agblib::rd2_player ntdlib::ntr_profiles
-                      agblib::ubimilan_player
+                      agblib::ubimilan_player ntdlib::rockstar
                       ntdlib::nwsnd_commands ntdlib::nwsnd_lengths ntdlib::nx ntdlib::rsar ntdlib::rsar_layout
                       ntdlib::rvl_snd ntdlib::sar ntdlib::sar_layout ntdlib::sequence_export
                       ntdlib::sequence_export_dse agblib::sequence_export_konami agblib::sequence_export_mp2k
@@ -357,6 +357,7 @@ hokuto_set_options(hokuto_measure)
 # the GBA's ROMs into files and back. ntdlib cuts an archive into pieces through its rsar layout on the Wii, and agblib
 # through its mp2k layout on the GBA. seqlib names the group files that an export writes.
 add_library(hokuto_format STATIC src/format/archive.cpp src/format/archive_ds.cpp src/format/archive_gba.cpp
+            src/format/archive_rockstar.cpp
             src/format/archive_tables.cpp src/format/brownie.cpp src/format/codes.cpp src/format/command_values.cpp
             src/format/drivers.cpp src/format/file.cpp src/format/file_archives.cpp src/format/file_checks.cpp
             src/format/file_chunks.cpp src/format/file_sequences.cpp src/format/file_starts.cpp src/format/kinds.cpp
@@ -369,9 +370,9 @@ target_include_directories(hokuto_format PUBLIC src)
 target_link_libraries(hokuto_format PUBLIC hokuto_driver_rules hokuto_dse_files agblib::brownie ntdlib::commands
                       agblib::konami
                       agblib::krawall agblib::mp2k agblib::quintet agblib::rare agblib::rd2 agblib::ubimilan ntdlib::ntr
-                      ntdlib::rsar_layout ntdlib::sar ntdlib::sar_layout ntdlib::sdat_cut ntdlib::dse_layout
-                      xsflib::common ntdlib::cafe_sequence_starts ntdlib::ctr_starting_tracks PRIVATE ntdlib::ntr_snd
-                      seqlib::seqlib)
+                      ntdlib::rockstar ntdlib::rsar_layout ntdlib::sar ntdlib::sar_layout ntdlib::sdat_cut
+                      ntdlib::dse_layout xsflib::common ntdlib::cafe_sequence_starts ntdlib::ctr_starting_tracks
+                      PRIVATE ntdlib::ntr_snd seqlib::seqlib)
 hokuto_set_options(hokuto_format)
 
 # hok, the command-line tool: sound archives into .hok files and back, the text form and the model form. It also writes
@@ -418,7 +419,8 @@ add_library(hokuto_edit STATIC src/edit/aac_streams.cpp src/edit/banks.cpp src/e
             src/edit/quintet.cpp src/edit/rare.cpp src/edit/rd2.cpp src/edit/rd2_tracks.cpp src/edit/ubimilan.cpp
             src/edit/new_items.cpp src/edit/new_stream_items.cpp src/edit/note_blocks.cpp src/edit/note_rewrite.cpp
             src/edit/note_wait_edits.cpp src/edit/notes.cpp src/edit/other_console.cpp src/edit/other_console_parts.cpp
-            src/edit/reach.cpp src/edit/replace.cpp src/edit/single_bank.cpp src/edit/sound_font_banks.cpp
+            src/edit/reach.cpp src/edit/replace.cpp src/edit/rockstar_streams.cpp src/edit/single_bank.cpp
+            src/edit/sound_font_banks.cpp
             src/edit/sound_font_imports.cpp src/edit/sound_font_voices.cpp src/edit/sfz_imports.cpp
             src/edit/sfz_parser.cpp src/edit/streams.cpp src/edit/subroutines.cpp src/edit/tables.cpp
             src/edit/timelines.cpp src/edit/to_ds.cpp src/edit/to_wii.cpp src/edit/track_common.cpp
@@ -662,8 +664,10 @@ endif()
 # read of each song of a ROM.
 # hokuto_check_konami_samples checks the edits of the samples of Konami's driver on a ROM. hokuto_check_ds_layout checks
 # the import and the export of the sound archives of DS images, with longer sequences, and hokuto_check_dse_layout of
-# their DSE files. hokuto_check_layout checks ntdlib's cutting and joining of sound archives and its additions to their
-# tables: the round trip, the tables after every sequence grows, and new files, sounds, banks, wave archives and groups.
+# their DSE files. hokuto_check_rockstar checks the streams of Rockstar's stream player in a DS image: the import, the
+# samples, the export and Replace…. hokuto_check_layout checks ntdlib's cutting and joining of sound archives and its
+# additions to their tables: the round trip, the tables after every sequence grows, and new files, sounds, banks, wave
+# archives and groups.
 # hokuto_check_edits edits every note command of a sound archive, and checks what ntdlib's performer plays afterwards.
 # hokuto_check_gba_edits does the same for the songs of GBA ROMs. hokuto_check_gba_voices edits the voices and patterns
 # of GBA ROMs as the Bank Editor does, and checks the ROM and the level of a held note. hokuto_check_gba_sources writes
@@ -727,6 +731,9 @@ if (HOKUTO_TOOLS)
     add_executable(hokuto_check_dse_layout tools/check_dse_layout.cpp)
     target_link_libraries(hokuto_check_dse_layout PRIVATE hokuto_format hokuto_song)
     hokuto_set_options(hokuto_check_dse_layout)
+    add_executable(hokuto_check_rockstar tools/check_rockstar.cpp)
+    target_link_libraries(hokuto_check_rockstar PRIVATE hokuto_edit hokuto_format hokuto_song)
+    hokuto_set_options(hokuto_check_rockstar)
     add_executable(hokuto_check_driver_playback tools/check_driver_playback.cpp tools/check_driver_playback_commands.cpp
                    tools/check_driver_playback_reference.cpp)
     target_link_libraries(hokuto_check_driver_playback PRIVATE hokuto_check_support)
@@ -983,6 +990,7 @@ if (BUILD_TESTING)
     xsflib_add_project_test(hokuto item_views hokuto_item_views)
     xsflib_add_project_test(hokuto gba_item_views hokuto_item_views)
     xsflib_add_project_test(hokuto ds_item_views hokuto_item_views)
+    xsflib_add_project_test(hokuto rockstar hokuto_item_views)
     xsflib_add_project_test(hokuto dse_banks hokuto_item_views)
     xsflib_add_project_test(hokuto dse_files hokuto_edit)
     # The windows of DSE's banks and waves, drawn without a display. Their sources belong to the program.

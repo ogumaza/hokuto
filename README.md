@@ -19,6 +19,7 @@ song as MIDI with SoundFont 2 or SFZ, or move it to another console.
 | Wii | NintendoWare for the Wii (NW4R SND) | `.brsar` |
 | DS | NITRO-Composer | `.sdat`, or a cartridge image (`.nds`) |
 | DS | Procyon Studio's Digital Sound Elements (DSE) | a cartridge image (`.nds`) |
+| DS | Rockstar's stream player (Grand Theft Auto: Chinatown Wars) | a cartridge image (`.nds`) |
 | GBA | MusicPlayer2000, Konami's driver, Nintendo R&D2's driver, Brownie Brown's driver, Ubisoft Milan's driver, Rare's driver, Quintet's driver or Krawall | a ROM (`.gba`) |
 
 Hokuto works with files that you've extracted from your games. It doesn't decrypt anything. Keep the extracted folders
@@ -117,6 +118,11 @@ tools.
   them, and Replace… takes no songs or samples. On Konami's driver, Replace… takes samples but no songs. GBA songs
   export as MIDI with SoundFont 2, and only those of Konami's driver export as SFZ too.
 - File > Import adds nothing to DSE files yet, and a DSE bank can't come from a SoundFont 2 or SFZ file.
+- With Rockstar's stream player, Hokuto opens only the North American release of Grand Theft Auto: Chinatown Wars. A
+  stream keeps its sample rate and encoding. The game plays whole chunks of 49,152 samples of IMA-ADPCM or 98,304 of
+  8-bit PCM, about 3 s and 6 s at 16 kHz. A replaced stream therefore ends with up to one chunk of silence. The game
+  cuts a stream of IMA-ADPCM that is shorter than three chunks, and Hokuto pads a short one with silence to three
+  chunks.
 - In an SFZ export of the DS or DSE, a region's `pan` can pass the documented range of -100 to 100. The driver adds
   the region's pan to the track's pan, and the file writes the sum as it is. The user guide's "The MIDI files" says
   more.

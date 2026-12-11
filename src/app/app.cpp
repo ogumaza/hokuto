@@ -775,10 +775,15 @@ void App::DrawZoneSpace()
 
 std::string App::ArrangementHint() const
 {
-    // Without a sequence sound in the browser, the hint names the menus that add one, or else the File menu.
+    // Without a sequence sound in the browser, the hint names the menus that add one, or else the File menu. Rockstar's
+    // stream player has no sequences, and those menus stay grey: the hint points to the streams.
     if (Document() == nullptr)
     {
         return "Use the File menu to open a file or import a sound archive.";
+    }
+    if (played_.Rockstar())
+    {
+        return "This file has streams and no sequences. Click a stream in the browser to hear it.";
     }
     if (browser_[kSequencesGroup].items.empty())
     {

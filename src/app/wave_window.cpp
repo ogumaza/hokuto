@@ -115,6 +115,11 @@ const char* const kDsStreamEncodingTip =
 const char* const kTracksTip =
     "Tracks of the stream sound, from the archive table. Each track sets the volume and pan of its channels.";
 const char* const kRegionsTip = "Stream regions. Hokuto doesn't support streams with regions.";
+const char* const kRockstarEndTip =
+    "One past the last sample that plays: the end of the stream's first pass. The game restarts a stream from its "
+    "start, and Hokuto can't add a loop.";
+const char* const kRockstarRateTip = "Playback sample rate. Hokuto can't change the rate of these streams yet.";
+const char* const kRockstarEncodingTip = "Sample encoding. Hokuto can't change the encoding of these streams yet.";
 
 const char* EncodingName(sar::WaveEncoding encoding)
 {
@@ -662,8 +667,9 @@ void DrawLoopFields(const WaveView& view, WaveWindowState& state, const ShownIte
     // Without a loop, the end is where the wave stops. It takes input either way.
     const bool ends_loop = !view.stream && values.loop;
     FieldLabel(ends_loop ? "Loop end" : "End",
-               view.ds ? (view.stream ? kDsStreamEndTip : kDsEndTip)
-                       : (view.stream ? kStreamEndTip : (ends_loop ? kLoopEndTip : kEndTip)));
+               view.rockstar ? kRockstarEndTip
+               : view.ds     ? (view.stream ? kDsStreamEndTip : kDsEndTip)
+                             : (view.stream ? kStreamEndTip : (ends_loop ? kLoopEndTip : kEndTip)));
     const std::optional<std::string> typed_end = NumberBox("##end", values.loop_end, state, item, !view.ds, busy);
     NoteCell(TimeOf(values.loop_end, values.rate));
     const uint32_t least = values.loop ? values.loop_start + 1 : 1;
@@ -704,7 +710,10 @@ void DrawFormatFields(const WaveView& view, WaveWindowState& state, const ShownI
     const ImVec4 kMuted = ImGui::ColorConvertU32ToFloat4(theme::kTextMuted);
 
     // The rate, typed.
-    FieldLabel("Rate", view.dse ? kDseRateTip : view.ds ? (view.stream ? kDsStreamRateTip : kDsRateTip) : kRateTip);
+    FieldLabel("Rate", view.rockstar ? kRockstarRateTip
+                       : view.dse    ? kDseRateTip
+                       : view.ds     ? (view.stream ? kDsStreamRateTip : kDsRateTip)
+                                     : kRateTip);
     const std::optional<std::string> typed_rate = NumberBox("##rate", values.rate, state, item, true, busy);
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -724,9 +733,10 @@ void DrawFormatFields(const WaveView& view, WaveWindowState& state, const ShownI
     }
 
     // The encoding, from the encodings that the item can take. Each switch is as wide as the longest name.
-    FieldLabel("Encoding", view.dse  ? kDseEncodingTip
-                           : view.ds ? (view.stream ? kDsStreamEncodingTip : kDsEncodingTip)
-                                     : kEncodingTip);
+    FieldLabel("Encoding", view.rockstar ? kRockstarEncodingTip
+                           : view.dse    ? kDseEncodingTip
+                           : view.ds     ? (view.stream ? kDsStreamEncodingTip : kDsEncodingTip)
+                                         : kEncodingTip);
     std::vector<std::string> names;
     std::vector<uint8_t> lit;
     float widest = 0.0f;
@@ -792,7 +802,9 @@ void DrawWaveButtons(const WaveView& view, WaveWindowState& state, bool busy, Im
                      WaveEdit& edit)
 {
     const ImVec2 button(Px(kButtonHeight), Px(kButtonHeight));
-    const char* play_tip = state.playing ? "Stop" : "Play from the start, looping until you press Stop";
+    const char* play_tip = state.playing   ? "Stop"
+                           : view.rockstar ? "Play from the start, as the game plays the stream"
+                                           : "Play from the start, looping until you press Stop";
     if (IconButton("##play", state.playing ? Icon::kStop : Icon::kPlay, button, state.playing, theme::kPlay, play_tip))
     {
         (state.playing ? edit.stop : edit.play) = true;
@@ -803,16 +815,18 @@ void DrawWaveButtons(const WaveView& view, WaveWindowState& state, bool busy, Im
     {
         edit.replace = true;
     }
-    ItemTooltip(view.dse      ? "Replace the wave with a WAV file."
-                : view.stream ? "Replace the stream with a WAV or stream file."
-                              : "Replace the wave with a WAV or wave file.");
+    ItemTooltip(view.dse        ? "Replace the wave with a WAV file."
+                : view.rockstar ? "Replace the stream with a WAV file."
+                : view.stream   ? "Replace the stream with a WAV or stream file."
+                                : "Replace the wave with a WAV or wave file.");
     ImGui::SameLine(0.0f, Px(kGap) * 0.5f);
     if (ImGui::Button("Export…", ImVec2(0.0f, Px(kButtonHeight))))
     {
         edit.export_item = true;
     }
-    ItemTooltip(std::string("Export the ") + (view.stream ? "stream" : "wave") +
-                " in its original format or as a WAV file.");
+    ItemTooltip(view.rockstar ? std::string("Export the stream as a WAV file.")
+                              : std::string("Export the ") + (view.stream ? "stream" : "wave") +
+                                    " in its original format or as a WAV file.");
     ImGui::EndDisabled();
     ImGui::SameLine(origin.x + room.x - button.x - ImGui::GetWindowPos().x);
     if (IconButton("##snap", Icon::kSnap, button, state.snap, theme::kAccent, "Snap loop markers to zero crossings"))
@@ -889,17 +903,19 @@ WaveEdit DrawWaveWindow(const WaveView& view, WaveWindowState& state, const Show
     const ImVec2 room = ImGui::GetContentRegionAvail();
     DrawWaveButtons(view, state, busy, origin, room, edit);
 
-    // The waveform, then the fields in two tables side by side, then the facts across the bottom.
+    // The waveform, then the fields in two tables side by side, then the facts across the bottom. The fields of a
+    // stream of Rockstar's stream player only show its values.
+    const bool fields_busy = busy || view.rockstar;
     const float waveform_top = origin.y + Px(kButtonHeight) + Px(kGap);
-    DrawWaveform(view, state, busy, ImVec2(origin.x, waveform_top), ImVec2(room.x, Px(kWaveformHeight)), edit);
+    DrawWaveform(view, state, fields_busy, ImVec2(origin.x, waveform_top), ImVec2(room.x, Px(kWaveformHeight)), edit);
     const float fields_top = waveform_top + Px(kWaveformHeight) + Px(kGap) * 1.5f;
     const float half = (room.x - Px(kGap) * 2.0f) * 0.5f;
-    ImGui::BeginDisabled(busy);
+    ImGui::BeginDisabled(fields_busy);
     ImGui::SetCursorScreenPos(ImVec2(origin.x, fields_top));
-    DrawLoopFields(view, state, item, half, busy, edit);
+    DrawLoopFields(view, state, item, half, fields_busy, edit);
     const float loop_bottom = ImGui::GetCursorScreenPos().y;
     ImGui::SetCursorScreenPos(ImVec2(origin.x + half + Px(kGap) * 2.0f, fields_top));
-    DrawFormatFields(view, state, item, half, busy, edit);
+    DrawFormatFields(view, state, item, half, fields_busy, edit);
     const float format_bottom = ImGui::GetCursorScreenPos().y;
     ImGui::EndDisabled();
     const float facts_top = std::max(loop_bottom, format_bottom) + Px(kGap);
@@ -909,12 +925,17 @@ WaveEdit DrawWaveWindow(const WaveView& view, WaveWindowState& state, const Show
     DrawWaveFacts(view, state, origin, room, facts_top);
     ImGui::End();
 
-    // A busy window takes no edits. Play and Stop still work.
+    // A busy window takes no edits. Play and Stop still work. A stream of Rockstar's stream player takes Replace… and
+    // Export… only.
     if (busy)
     {
         edit.values.reset();
         edit.replace = false;
         edit.export_item = false;
+    }
+    if (view.rockstar)
+    {
+        edit.values.reset();
     }
 
     return edit;

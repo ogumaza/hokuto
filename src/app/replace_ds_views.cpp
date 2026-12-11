@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// The views of the DS's Replace and Import windows: a sequence, a bank, a wave archive, a wave and a stream.
+// The views of the DS's Replace and Import windows: a sequence, a bank, a wave archive, a wave and a stream, and a
+// stream of Rockstar's stream player.
 
 #include "app/replace_ds_views.h"
 
@@ -17,6 +18,8 @@
 #include <vector>
 
 #include "ntdlib/commands/sequence.h"
+#include "ntdlib/rockstar/player.h"
+#include "ntdlib/rockstar/streams.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sdat/cut.h"
 #include "ntdlib/sdat/formats.h"
@@ -36,9 +39,11 @@
 #include "edit/files.h"
 #include "edit/midi_imports.h"
 #include "edit/replace.h"
+#include "edit/rockstar_streams.h"
 #include "format/file.h"
 #include "song/ds.h"
 #include "song/items.h"
+#include "song/rockstar.h"
 
 namespace hokuto::app
 {
@@ -62,6 +67,8 @@ using replace_common::OfferPresentLoop;
 using replace_common::PairedDrumNotes;
 using replace_common::PairedProgram;
 using replace_common::RateChangeText;
+using replace_common::ResampledLine;
+using replace_common::SignalToNoiseText;
 using replace_common::WavePlayersText;
 using replace_common::WaveSizeLine;
 using replace_common::WavSourceLine;
@@ -636,6 +643,93 @@ ReplaceView MakeDsStreamReplaceView(const ReplaceSource& source, const edit::Inc
     const auto [present, added] = SizeTexts(changes.size, incoming.bytes.size());
     view.warnings.push_back(std::string("The current stream is ") + EncodingText(changes.encoding) + " (" + present +
                             "). The new one is " + EncodingText(incoming.encoding) + " (" + added + ").");
+
+    return view;
+}
+
+ReplaceView MakeRockstarStreamReplaceView(const ReplaceSource& source, const edit::IncomingRockstarStream& incoming,
+                                          std::optional<format::File> result, std::string error)
+{
+    // The stream and the WAV file that replaces it. The source line gives the WAV file's channels.
+    const ntdlib::rockstar::StreamRecord& record = source.played.Rockstar()->records.at(source.sound);
+    const edit::IncomingWave& wave = incoming.wave;
+    edit::IncomingWave wav = wave;
+    wav.channels = incoming.wav_channels;
+    ReplaceView view;
+    view.sequence = false;
+    view.title = "Replace " + song::RockstarStreamName(source.sound);
+    view.heading = "WAV file";
+    view.source = WavSourceLine(source.file_name, wav);
+    view.wave = wave.bytes;
+    view.result = std::move(result);
+    view.error = std::move(error);
+
+    // The game plays a stream in whole chunks, and a stream of IMA-ADPCM in kLeastAdpcmChunks at least: the channel
+    // cuts a shorter one. The new stream ends with silence up to the end of its last chunk.
+    const std::size_t chunk = record.adpcm ? ntdlib::rockstar::kAdpcmChunkSamples : ntdlib::rockstar::kPcmChunkSamples;
+    if (incoming.padding > 0)
+    {
+        const std::string least =
+            record.adpcm ? ", and at least " + std::to_string(ntdlib::rockstar::kLeastAdpcmChunks) + " of them" : "";
+        view.warnings.push_back("The game plays a stream in whole chunks of " + LengthText(chunk, record.rate) + least +
+                                ". The new stream ends with " + LengthText(incoming.padding, record.rate) +
+                                " of silence.");
+    }
+
+    // A stream that plays once goes silent as its last chunk starts (ntdlib::rockstar::OneShotSamples).
+    const song::RockstarSet& set = *source.played.Rockstar();
+    const auto new_bytes = static_cast<uint32_t>(wave.bytes.size());
+    const uint32_t heard =
+        ntdlib::rockstar::OneShotSamples(*set.game, source.sound, ntdlib::rockstar::Resized(record, new_bytes));
+    if (heard > 0 && heard < incoming.samples)
+    {
+        const std::string fix = incoming.padding > 0
+                                    ? "With more than " + LengthText(incoming.padding, record.rate) + " of silence"
+                                    : "With silence";
+        view.warnings.push_back("The game stops a stream that plays once as its last chunk starts. The last " +
+                                LengthText(incoming.samples - heard, record.rate) + " of the WAV file don't play. " +
+                                fix + " at the end of the file, all of it plays.");
+    }
+
+    // What the WAV file loses.
+    if (wave.loops > 0)
+    {
+        view.warnings.push_back("A stream has no loop. The loop in the WAV file is ignored.");
+    }
+    if (incoming.wav_channels == 2)
+    {
+        view.warnings.push_back("The two channels of the WAV file are mixed to one.");
+    }
+    if (wave.rate != wave.wav_rate)
+    {
+        view.warnings.push_back(ResampledLine(wave));
+    }
+    if (wave.signal_to_noise)
+    {
+        view.warnings.push_back(std::string("The game plays 8-bit samples of the ") + EncodingText(wave.encoding) +
+                                " data (" + SignalToNoiseText(*wave.signal_to_noise) + ").");
+    }
+    if (wave.dropped > 0)
+    {
+        view.warnings.push_back("The WAV data ends with " + Grouped(wave.dropped) + " " +
+                                xsflib::Plural(wave.dropped,
+                                               "byte that doesn't form a complete sample frame. It's ignored.",
+                                               "bytes that don't form a complete sample frame. They're ignored."));
+    }
+
+    // The sizes. The streams after this one move, and a larger stream file moves the files after it in the image.
+    const auto [present, added] = SizeTexts(record.size, wave.bytes.size());
+    std::string sizes = std::string("The current stream is ") + EncodingText(wave.encoding) + " (" + present +
+                        "). The new one is " + added + ".";
+    if (wave.bytes.size() > record.size)
+    {
+        sizes += " The streams after it move, and so do the files after strippedwav.bin in the cartridge image.";
+    }
+    else if (wave.bytes.size() < record.size)
+    {
+        sizes += " The streams after it move.";
+    }
+    view.warnings.push_back(std::move(sizes));
 
     return view;
 }

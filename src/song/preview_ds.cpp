@@ -23,6 +23,7 @@
 #include "xsflib/binary.h"
 #include "xsflib/rip/length.h"
 
+#include "song/console_model.h"
 #include "song/preview.h"
 #include "song/preview_parts.h"
 
@@ -172,8 +173,7 @@ uint64_t DsNotePreview::RingFrames()
 
 int DsNotePreview::SampleRate() const
 {
-    return enhanced_ ? static_cast<int>(std::lround(ntdlib::ntr::kEnhancedRate))
-                     : static_cast<int>(ntdlib::ntr::kOutputRate);
+    return console_model::DsSampleRate(enhanced_ ? Mixing::kEnhanced : Mixing::kStrict);
 }
 
 std::size_t DsNotePreview::Render(float* out, std::size_t frames)
@@ -351,8 +351,7 @@ uint64_t DseNotePreview::LongestFrames()
 
 int DseNotePreview::SampleRate() const
 {
-    return enhanced_ ? static_cast<int>(std::lround(ntdlib::ntr::kEnhancedRate))
-                     : static_cast<int>(ntdlib::ntr::kOutputRate);
+    return console_model::DsSampleRate(enhanced_ ? Mixing::kEnhanced : Mixing::kStrict);
 }
 
 std::size_t DseNotePreview::Render(float* out, std::size_t frames)

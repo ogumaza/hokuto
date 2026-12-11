@@ -19,6 +19,7 @@
 #include "app/app_internal.h"
 #include "app/engine_names.h"
 #include "edit/replace.h"
+#include "edit/rockstar_streams.h"
 #include "format/archive.h"
 #include "format/drivers.h"
 #include "format/file.h"
@@ -456,12 +457,13 @@ void App::BuildArchive(const std::shared_ptr<const format::File>& version)
 {
     try
     {
-        played_ = played_.Gba()      ? song::Played(GbaRomOf(*version))
-                  : played_.Driver() ? song::Played(DriverRomOf(*version))
-                  : played_.Ds()     ? song::Played(DsArchiveOf(*version, played_.Ds()->game))
-                  : played_.Dse()    ? song::Played(DseSetOf(*version))
-                  : played_.Wii()    ? song::Played(WiiArchiveOf(*version, file_name_))
-                                     : song::Played(SarArchiveOf(*version, file_name_));
+        played_ = played_.Gba()        ? song::Played(GbaRomOf(*version))
+                  : played_.Driver()   ? song::Played(DriverRomOf(*version))
+                  : played_.Ds()       ? song::Played(DsArchiveOf(*version, played_.Ds()->game))
+                  : played_.Dse()      ? song::Played(DseSetOf(*version))
+                  : played_.Rockstar() ? song::Played(edit::RockstarSetOfFile(*version))
+                  : played_.Wii()      ? song::Played(WiiArchiveOf(*version, file_name_))
+                                       : song::Played(SarArchiveOf(*version, file_name_));
         archive_version_ = version;
         FollowItems();
     }
@@ -511,10 +513,14 @@ void App::ListBrowser()
     }
 
     // The DS, DSE and the GBA's drivers keep no wave sound files. DSE and the GBA's drivers keep their songs under
-    // Sequences, and no other sound (H-490).
-    browser_[kWaveSoundFilesGroup].hidden =
-        played_.Ds() != nullptr || played_.Dse() != nullptr || played_.Gba() != nullptr || played_.Driver() != nullptr;
+    // Sequences, and no other sound (H-490). Rockstar's stream player keeps only streams, under Sounds.
+    const bool rockstar = played_.Rockstar() != nullptr;
+    browser_[kWaveSoundFilesGroup].hidden = played_.Ds() != nullptr || played_.Dse() != nullptr ||
+                                            played_.Gba() != nullptr || played_.Driver() != nullptr || rockstar;
     browser_[kSoundsGroup].hidden = played_.Dse() != nullptr || played_.Gba() != nullptr || played_.Driver() != nullptr;
+    browser_[kSequencesGroup].hidden = rockstar;
+    browser_[kBanksGroup].hidden = rockstar;
+    browser_[kWavesGroup].hidden = rockstar;
 
     // Replace… replaces a whole bank. The Bank Editor edits one of its programs.
     browser_[kBanksGroup].children_replace_note =
@@ -544,6 +550,11 @@ void App::ListBrowser()
     if (played_.Driver())
     {
         ListDriverBrowser();
+        return;
+    }
+    if (rockstar)
+    {
+        ListRockstarBrowser();
         return;
     }
 
@@ -760,21 +771,12 @@ void App::FollowItems()
         return;
     }
 
-    // A ROM's edits keep its songs, and DSE's edits keep its sounds. The DS's edits can add sounds, and each version
-    // contains the sequences of its sounds.
-    const std::size_t sounds = browser_[kSoundsGroup].items.size() + browser_[kSequencesGroup].items.size();
-    const bool same =
-        played_.Gba() || played_.Dse() || played_.Driver() ||
-        (played_.Ds()    ? false
-         : played_.Wii() ? sounds == played_.Wii()->Sounds().size() &&
-                               browser_[kBanksGroup].items.size() == played_.Wii()->Banks().size() &&
-                               browser_[kWavesGroup].items.size() == song::WaveArchivesOf(*played_.Wii()).size()
-                         : sounds == played_.Sar()->Sounds().size() &&
-                               browser_[kBanksGroup].items.size() == played_.Sar()->Banks().size() &&
-                               browser_[kWavesGroup].items.size() == played_.Sar()->WaveArchives().size());
-
     // The places of the sequences and of the starts follow the version that the archive came from.
-    if (!same)
+    const song::ListedItems listed{
+        .sounds = browser_[kSoundsGroup].items.size() + browser_[kSequencesGroup].items.size(),
+        .banks = browser_[kBanksGroup].items.size(),
+        .waves = browser_[kWavesGroup].items.size()};
+    if (!song::SequencePlacesStay(played_, listed))
     {
         ReadFileSequences();
     }

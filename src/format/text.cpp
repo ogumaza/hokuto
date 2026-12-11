@@ -30,6 +30,7 @@
 
 #include "format/codes.h"
 #include "format/drivers.h"
+#include "format/engines.h"
 #include "format/file.h"
 #include "format/messages.h"
 #include "format/model.h"
@@ -235,7 +236,7 @@ void WriteChunks(TextOut& out, const File& file, const NativeArchive* native)
 
     if (native && native->cartridge)
     {
-        if (native->engine != Engine::kDs && native->engine != Engine::kDse)
+        if (FactsOf(native->engine).platform != Platform::kDs)
         {
             throw std::invalid_argument(kCartridgeOnDs);
         }

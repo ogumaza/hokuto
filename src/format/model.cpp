@@ -428,6 +428,10 @@ Model ModelOf(const File& file)
     {
         throw xsflib::FormatError("Hokuto keeps DSE files only in their native form");
     }
+    if (file.native->engine == Engine::kRockstar)
+    {
+        throw xsflib::FormatError("Hokuto keeps the streams of Rockstar's stream player only in their native form");
+    }
 
     // The archive that the sequences without the encoder's choices build, and its items.
     File plain = file;
@@ -607,6 +611,9 @@ File NewFile(Engine engine)
 
     case Engine::kDse:
         throw std::invalid_argument("Can't create a new DSE file. DSE files come from a game image.");
+
+    case Engine::kRockstar:
+        throw std::invalid_argument("Can't create a new file of Rockstar's streams. They come from a game image.");
 
     // The GBA's other drivers are refused above.
     case Engine::kKonami:

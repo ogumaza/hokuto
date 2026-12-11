@@ -23,6 +23,7 @@
 
 #include "ntdlib/dse/sets.h"
 #include "ntdlib/ntr/rom_writer.h"
+#include "ntdlib/rockstar/streams.h"
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/layout.h"
@@ -157,6 +158,37 @@ File ImportDseImage(std::span<const uint8_t> image);
 // xsflib::FormatError for a directory that doesn't fit the set.
 File ImportDseSet(std::span<const uint8_t> set);
 
+// Whether `image`, a DS cartridge image, contains streams of Rockstar's stream player: a container ROM.TOC and ROM.WAD
+// with the stream table strippedwavheader.bin (ntdlib::rockstar::ReadStreamTable). An image, a container or a table
+// that doesn't read gives false: another game can keep files of those names.
+bool HoldsRockstarStreams(std::span<const uint8_t> image);
+
+// A file made from the streams of `image`, a DS cartridge image of a game that Rockstar's stream player plays, with
+// Engine::kRockstar. The file has no sequences. Its native archive holds the two files of the streams as pieces: the
+// table, then the bytes of each stream on its sectors (ntdlib::rockstar::SectorsOf), in the order of the streams'
+// numbers. The file keeps the files' size as the game's size, and the image as its cartridge. Throws
+// xsflib::FormatError for an image that ntdlib can't read, an image without streams, and an image whose code isn't a
+// release that ntdlib knows (ntdlib::rockstar::GameOf).
+File ImportRockstarImage(std::span<const uint8_t> image);
+
+// The two files of the streams that `pieces`, the pieces of a native archive of Engine::kRockstar, hold: the table in
+// the first piece, and each stream's bytes in a piece of its own. Each stream starts where the sectors of the stream
+// before end, and the table's offsets follow (ntdlib::rockstar::WriteStreams). Throws std::invalid_argument for pieces
+// that hold no table, or not one stream for each record of the table, and xsflib::FormatError for a table that doesn't
+// read.
+ntdlib::rockstar::StreamFiles RockstarFilesOf(std::span<const ntdlib::sar::Piece> pieces);
+
+// The two files of the streams that `pieces` hold, as ExportArchive joins them: strippedwav.bin, then
+// strippedwavheader.bin, in the order of ROM.WAD. The exceptions are those of RockstarFilesOf.
+std::vector<uint8_t> RockstarPairBytes(std::span<const ntdlib::sar::Piece> pieces);
+
+// The two files of the streams of `file`, a file of Engine::kRockstar. Throws std::invalid_argument for a file of
+// another engine, and the exceptions of RockstarFilesOf.
+ntdlib::rockstar::StreamFiles RockstarFilesOf(const File& file);
+
+// The cartridge that keeps `image`, without the 0xFF bytes at its end.
+Cartridge CartridgeOf(std::span<const uint8_t> image);
+
 // Whether `bytes` start as a DS cartridge image: their header contains the CRC-16 of the Nintendo logo, 0xCF56, at
 // 0x15C.
 bool IsDsImage(std::span<const uint8_t> bytes);
@@ -182,17 +214,25 @@ struct DsImageExport
     std::vector<ntdlib::ntr::StaleHash> stale;
 };
 
-// The cartridge image of `file`, a file of a DS cartridge image. A set of DSE files writes each of its files that
-// changed under its path in the image. It refuses a changed file inside a pack (DseFilesOf), with a message that names
-// the file and the pack. An unchanged file inside a pack stays as it is. Otherwise the archive that ExportArchive
-// builds replaces the archive of the game. When the archive or the set keeps the bytes of the game, the image comes
-// back byte for byte. Otherwise ntdlib writes the image again with the new bytes of the archive's file
-// (ntdlib::ntr::WithFiles). The items after the file move by multiples of 0x200 bytes, and the FAT, the header and its
-// CRC follow. With `keys`, the digest of a DSi image gets new hashes. Without them, its hashes of the bytes that
-// changed are stale. An archive that shares its file with other bytes keeps its size: nothing tells Hokuto what points
-// into those bytes. Throws std::invalid_argument for a file without a cartridge, for such an archive of another size
-// and for a changed DSE file inside a pack, and the exceptions of ExportArchive and ntdlib::ntr::WithFiles.
+// The cartridge image of `file`, a file of a DS cartridge image. A file of Rockstar's streams writes the two files of
+// its streams into the image's ROM.WAD when they differ from the image's (ntdlib::rockstar::WithWadFiles). A larger
+// stream file moves the files after it in ROM.WAD, and the image grows past its chip's capacity when it must. A set of
+// DSE files writes each of its files that changed under its path in the image. It refuses a changed file inside a pack
+// (DseFilesOf), with a message that names the file and the pack. An unchanged file inside a pack stays as it is.
+// Otherwise the archive that ExportArchive builds replaces the archive of the game. When the archive or the set keeps
+// the bytes of the game, the image comes back byte for byte. Otherwise ntdlib writes the image again with the new bytes
+// of the archive's file (ntdlib::ntr::WithFiles). The items after the file move by multiples of 0x200 bytes, and the
+// FAT, the header and its CRC follow. With `keys`, the digest of a DSi image gets new hashes. Without them, its hashes
+// of the bytes that changed are stale. An archive that shares its file with other bytes keeps its size: nothing tells
+// Hokuto what points into those bytes. Throws std::invalid_argument for a file without a cartridge, for such an archive
+// of another size and for a changed DSE file inside a pack, and the exceptions of ExportArchive and
+// ntdlib::ntr::WithFiles.
 DsImageExport ExportDsImage(const File& file, const std::optional<ntdlib::ntr::DsiKeys>& keys = std::nullopt);
+
+// The cartridge image of `file`, a file of Rockstar's streams, as ExportDsImage gives it. The image comes back byte
+// for byte when the two files of the streams hold the image's bytes. Throws std::invalid_argument for a file of another
+// engine or without a cartridge, and the exceptions of RockstarFilesOf and ntdlib::rockstar::WithWadFiles.
+DsImageExport ExportRockstarImage(const File& file, const std::optional<ntdlib::ntr::DsiKeys>& keys = std::nullopt);
 
 // Whether the file of the cartridge image of `file`, a file of a DS archive, contains other data beside the game's
 // archive. Such an archive keeps its size (ExportDsImage). An archive without a cartridge shares nothing.

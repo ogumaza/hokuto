@@ -136,6 +136,7 @@ FrameFacts FrameFactsOf(const Played& played, Mixing mixing)
                 enhanced ? agblib::agb::kEnhancedRate : played.Driver()->Rate()};
     case format::Family::kNitroComposer:
     case format::Family::kDse:
+    case format::Family::kRockstar:
         return {kDsFrameMs, DsFrameSamples(mixing), DsSampleRate(mixing)};
     }
 
@@ -196,6 +197,8 @@ std::unique_ptr<ConsoleModel> NewModel(const Played& played, const Sequence& seq
         return NewDsModel(*played.Ds(), options.mixing, options.dry, options.console_channels, sequence.start_values);
     case format::Family::kDse:
         return NewDseModel(*played.Dse(), DseSoundTick(*played.Dse(), sequence.sound), options.mixing);
+    case format::Family::kRockstar:
+        throw std::logic_error("Rockstar's stream player plays no sequence");
     }
 
     throw std::logic_error("an unknown family of engines");

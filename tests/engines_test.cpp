@@ -89,6 +89,9 @@ constexpr std::array<ExpectedRow, hokuto::format::kEngineCount> kExpected = {{
      "GBA (Quintet's driver)", "the GBA engine (Quintet's driver)", ExportTarget::kSwitchSong, false},
     {Engine::kKrawall, 14, "krawall", std::nullopt, true, false, false, false, false, false, false, "Krawall",
      "GBA (Krawall)", "the GBA engine (Krawall)", ExportTarget::kSwitchSong, false},
+    {Engine::kRockstar, 15, "rockstar", std::nullopt, false, false, false, false, false, false, false,
+     "Rockstar's stream player", "DS (Rockstar's stream player)", "the DS engine (Rockstar's stream player)",
+     ExportTarget::kSwitchSong, false},
 }};
 
 // What the program's windows show of one engine.
@@ -115,6 +118,7 @@ constexpr std::array<ExpectedWindowRow, hokuto::format::kEngineCount> kExpectedW
     {Engine::kRare, 0, 0, ArchiveFilters::kGbaRom},
     {Engine::kQuintet, 0, 0, ArchiveFilters::kGbaRom},
     {Engine::kKrawall, 0, 0, ArchiveFilters::kGbaRom},
+    {Engine::kRockstar, 0, 0, ArchiveFilters::kDsImage},
 }};
 
 // The names of one engine in the program's text.
@@ -145,6 +149,8 @@ constexpr std::array<ExpectedNames, hokuto::format::kEngineCount> kExpectedNames
     {Engine::kRare, "GBA", "Rare's driver", "Rare's driver on the GBA sound hardware", "Rare's"},
     {Engine::kQuintet, "GBA", "Quintet's driver", "Quintet's driver on the GBA sound hardware", "Quintet's"},
     {Engine::kKrawall, "GBA", "Krawall", "Krawall on the GBA sound hardware", "Krawall's"},
+    {Engine::kRockstar, "DS", "Rockstar's stream player", "Rockstar's stream player on the DS sound unit",
+     "Rockstar's"},
 }};
 
 // Whether the table has a row for each engine, in the order of the enum. std::array fills a missing row with zeros

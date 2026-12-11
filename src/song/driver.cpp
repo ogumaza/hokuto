@@ -27,6 +27,7 @@
 #include "song/brownie.h"
 #include "song/konami.h"
 #include "song/krawall.h"
+#include "song/pcm.h"
 #include "song/quintet.h"
 #include "song/rare.h"
 #include "song/rd2.h"
@@ -121,13 +122,15 @@ ntdlib::commands::Command ValueCommand(ntdlib::commands::Kind kind, int64_t valu
 std::vector<uint8_t> Pcm8Wav(const agblib::agb::Rom& rom, uint32_t address, uint32_t length, bool is_unsigned,
                              std::optional<WavLoop> loop, uint32_t rate)
 {
-    seqlib::Pcm out;
-    out.channels.emplace_back(length);
+    // An unsigned sample less 128 is the signed byte with its top bit flipped.
+    std::vector<int8_t> points(length);
     for (uint32_t i = 0; i < length; ++i)
     {
-        const int point = is_unsigned ? rom.U8(address + i) - 128 : rom.S8(address + i);
-        out.channels[0][i] = static_cast<int16_t>(point * 256);
+        points[i] = static_cast<int8_t>(is_unsigned ? rom.U8(address + i) ^ 0x80 : rom.U8(address + i));
     }
+
+    seqlib::Pcm out;
+    out.channels.push_back(Pcm16Of(points));
 
     if (loop)
     {
