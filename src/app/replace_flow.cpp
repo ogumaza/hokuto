@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +21,7 @@
 #include "app/replace_ds_views.h"
 #include "app/replace_sequence_views.h"
 #include "app/replace_view.h"
+#include "edit/ds_banks.h"
 #include "edit/ds_new_items.h"
 #include "edit/files.h"
 #include "edit/groups.h"
@@ -251,13 +254,31 @@ std::function<format::File()> ReplaceFlow::DsImportEdit() const
         slots = ChosenDsSlots(edit::DsBankSlots(shown->wav), rows, song::DsWaveArchives(*source.played.Ds()));
     }
 
+    // A MIDI file's copies of other banks' instruments go into the new sound's bank first. The rows' programs play the
+    // copies. Copies placed in another bank would leave them silent, and the edit refuses them.
     const std::vector<uint32_t> bank(edit::kMidiBankSlots, values.bank);
-    return [file = source.file, kind, name = NameOf(view), bytes = shown->wav, values, slots,
-            maps = MidiMapsOf(view, source, bank)]
+    std::vector<edit::DsInstrumentCopy> copies;
+    if (kind == edit::DsNewItem::kSequence)
     {
-        format::File made = kind == edit::DsNewItem::kSequence ? edit::AddDsSequenceSound(*file, name, bytes, values)
-                            : kind == edit::DsNewItem::kBank   ? edit::AddDsBank(*file, name, bytes, slots)
-                                                               : edit::AddDsWaveArchive(*file, name, bytes);
+        copies = source.ds_copies;
+    }
+    const bool other_bank = !copies.empty() && source.midi_bank != values.bank;
+    const std::optional<uint32_t> wave_archive =
+        NewWaveArchiveOf(source.wave_archive_choices, *source.played.Ds(), values.bank);
+    return [file = source.file, played = source.played, kind, name = NameOf(view), bytes = shown->wav, values, slots,
+            maps = MidiMapsOf(view, source, bank), copies = std::move(copies), other_bank, wave_archive]
+    {
+        if (other_bank)
+        {
+            throw std::invalid_argument("The instruments were copied for another bank. Choose the programs again.");
+        }
+
+        const format::File base =
+            copies.empty() ? *file
+                           : edit::WithDsInstrumentCopies(*file, *played.Ds(), values.bank, copies, wave_archive);
+        format::File made = kind == edit::DsNewItem::kSequence ? edit::AddDsSequenceSound(base, name, bytes, values)
+                            : kind == edit::DsNewItem::kBank   ? edit::AddDsBank(base, name, bytes, slots)
+                                                               : edit::AddDsWaveArchive(base, name, bytes);
         KeepMidiMaps(made, maps);
         return made;
     };

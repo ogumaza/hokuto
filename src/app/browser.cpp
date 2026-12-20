@@ -376,10 +376,10 @@ void DrawGroupRow(ImDrawList* draw, const BrowserGroup& group, int index, const 
     // keeps the click from the row until the button comes up and the new menu opens.
     DrawItemMenu(group, item, place, state, editor, edits, grey);
 
-    // A wave drags to the Bank Editor, with its name beside the pointer.
-    if (child && item.children_drag && !grey && ImGui::BeginDragDropSource())
+    // A wave or an instrument drags to the Bank Editor, with its name beside the pointer.
+    if (child && item.children_drag != nullptr && !grey && ImGui::BeginDragDropSource())
     {
-        ImGui::SetDragDropPayload(kWavePayload, &place, sizeof(place));
+        ImGui::SetDragDropPayload(item.children_drag, &place, sizeof(place));
         ImGui::TextUnformatted(name.c_str());
         ImGui::EndDragDropSource();
     }

@@ -100,9 +100,9 @@ struct Settings
 // The system's dialogs: File > Open gives a Hokuto file, File > Save As the file to save to, File > Import > Sound
 // Archive a sound archive, File > Import > Sequence, Bank, Wave Archive, Wave, Wave Sound File, Audio File and Stream a
 // file to bring in as new items, and the Export window the file to export to, or the folder for a wave archive's WAV
-// files and a bank's SFZ files, and the Export Audio Mixdown window the folder of its files. The browser's Replace… gives the file to put in the place of a sound's sequence, of a
-// bank's, a wave archive's or a wave sound's file, of a wave or of a stream. Choose… in Studio Setup selects the file
-// of the DSi's digest key.
+// files and a bank's SFZ files, and the Export Audio Mixdown window the folder of its files. The browser's Replace…
+// gives the file to put in the place of a sound's sequence, of a bank's, a wave archive's or a wave sound's file, of a
+// wave or of a stream. Choose… in Studio Setup selects the file of the DSi's digest key.
 enum class Dialog
 {
     kOpen,
@@ -295,6 +295,15 @@ struct PendingEdit
     std::optional<uint32_t> open_bank;
 };
 
+// WAV or SWAV files dropped on a DS bank: each file's wave as a wave file of the DS, the files' names, and the region
+// of the drop, or nothing for the list of programs.
+struct DsDroppedFiles
+{
+    std::vector<std::vector<uint8_t>> waves;
+    std::vector<std::string> names;
+    std::optional<std::pair<uint32_t, std::size_t>> region;
+};
+
 // A replacement from the browser's Replace…, or an import from File > Import, until the user makes it or cancels
 // it: what it starts from, what the Replace window shows, and for a file in the place of another, the file's kind.
 // For a WAV file in the place of a wave, `wave` gives the wave's index in the wave archive of `source.sound`, and
@@ -325,6 +334,11 @@ struct Replacement
 
     // A file of the DS that comes in as a new item, with its bytes in `wav`.
     std::optional<edit::DsNewItem> ds_new = std::nullopt;
+
+    // The Bank Editor's paste of an instrument on the DS, or its drop of WAV and SWAV files, into bank `source.sound`,
+    // while the user chooses the wave archive of the new waves.
+    std::optional<edit::DsInstrumentCopy> ds_paste = std::nullopt;
+    std::optional<DsDroppedFiles> ds_drop = std::nullopt;
 
     // A MIDI file that comes into a GBA file: its bytes, and the songs that the window offers (song::GbaSongs). A
     // GBA ROM always contains a song that plays (song::LoadGbaRom). Only this import fills `gba_songs`.
@@ -423,6 +437,19 @@ struct WaitingBankDrop
 {
     std::vector<std::string> paths;
     BankDrop drop;
+};
+
+// The instrument that Edit > Copy took from the Bank Editor, for Edit > Paste into another bank: its program, and its
+// name for the Undo History, such as "program 3 of BANK_PIANO". On the DS, `ds` contains the instrument with the bytes
+// of its waves. On the 3DS, the Wii U and the Switch, `bank_file` contains the bank's file. On the Wii, `wii_bank`
+// contains the bank's model. A paste of the later consoles reads the waves from the archive.
+struct CopiedInstrument
+{
+    uint32_t program = 0;
+    std::string name;
+    std::optional<edit::DsCopiedInstrument> ds;
+    std::vector<uint8_t> bank_file;
+    std::optional<ntdlib::sar::BankFile> wii_bank;
 };
 
 } // namespace hokuto::app

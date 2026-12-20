@@ -7,14 +7,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ntdlib/sdat/formats.h"
 
 #include "app/replace_view.h"
+#include "edit/ds_banks.h"
 #include "edit/ds_new_items.h"
 #include "edit/files.h"
 #include "edit/rockstar_streams.h"
@@ -97,5 +100,50 @@ ReplaceView MakeDsStreamImportView(const ReplaceSource& source, const edit::Inco
 // go in.
 ReplaceView MakeDsNewWaveView(const ReplaceSource& source, const edit::IncomingWave& incoming, bool wav,
                               std::optional<format::File> result, std::string error);
+
+// The wave archive that `choices` gives bank `bank` for the new waves of copied instruments, while a slot of the bank
+// names it. Otherwise nothing: the wave archive of the bank's first slot takes them (edit::DsInstrumentCopyPlan).
+std::optional<uint32_t> NewWaveArchiveOf(const std::map<uint32_t, uint32_t>& choices, const song::DsArchive& archive,
+                                         uint32_t bank);
+
+// Whether the copies of `plan` ask which wave archive takes their waves: they add a wave, and the slots of bank `bank`
+// name two or more wave archives.
+bool AsksForWaveArchive(const song::DsArchive& archive, uint32_t bank, const edit::DsCopyPlan& plan);
+
+// Fills `view` for the copies `copies` in bank `bank`, with new waves in `wave_archive` (NewWaveArchiveOf): the
+// Copied waves menu where the copies ask for a wave archive (AsksForWaveArchive), and the lines on the waves for the
+// warnings.
+void OfferCopiedWaves(ReplaceView& view, const song::DsArchive& archive, uint32_t bank,
+                      std::span<const edit::DsInstrumentCopy> copies, std::optional<uint32_t> wave_archive);
+
+// The Paste Instrument window of `copy` in bank `bank` of the archive `source.played.Ds()`, with new waves in
+// `wave_archive`. Without a result, the view says why the paste can't be made.
+ReplaceView MakeDsPasteView(const ReplaceSource& source, const edit::DsInstrumentCopy& copy, uint32_t bank,
+                            std::optional<uint32_t> wave_archive);
+
+// What WAV or SWAV files dropped on a DS bank make: the bank's model with the name and the programs of the edit
+// (edit::WithDroppedDsWaves), the new version of `file`, and the places of the new waves.
+struct DsWaveDrop
+{
+    edit::DroppedDsWaves dropped;
+    format::File file;
+    edit::DsNewWaves added;
+};
+
+// The drop of `waves`, each a wave file of the DS, on bank `bank` of `archive`, the archive that `file` builds, with
+// the new waves in `wave_archive` (edit::DsNewWavePlaces). `region` is the region of the drop, or nothing for the list
+// of programs. Throws std::invalid_argument with a message for the user as edit::DsNewWavePlaces,
+// edit::WithDroppedDsWaves, edit::WithDsNewWaves and edit::WithDsBankModel do.
+DsWaveDrop DsWaveDropOf(const format::File& file, const song::DsArchive& archive, uint32_t bank,
+                        std::optional<std::pair<uint32_t, std::size_t>> region,
+                        std::span<const std::vector<uint8_t>> waves, std::optional<uint32_t> wave_archive);
+
+// The window of the drop of `waves`, the files `names`, on bank `bank` of the archive `source.played.Ds()`
+// (DsWaveDropOf). Where the slots of the bank name two or more wave archives, its menu chooses the one that takes the
+// waves. Without a result, the view says why the drop can't be made. Throws std::invalid_argument with a message for
+// the user as edit::WithDroppedDsWaves does.
+ReplaceView MakeDsWaveDropView(const ReplaceSource& source, uint32_t bank, const std::vector<std::string>& names,
+                               std::optional<std::pair<uint32_t, std::size_t>> region,
+                               std::span<const std::vector<uint8_t>> waves, std::optional<uint32_t> wave_archive);
 
 } // namespace hokuto::app

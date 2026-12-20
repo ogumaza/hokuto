@@ -39,6 +39,7 @@ namespace
 {
 
 using bank_editor_parts::AcceptedWave;
+using bank_editor_parts::AcceptInstrument;
 using bank_editor_parts::AcceptWave;
 using bank_editor_parts::BankEditorLayout;
 using bank_editor_parts::BankLayoutOf;
@@ -368,6 +369,10 @@ void DrawDsPrograms(const DsBankView& view, BankEditorState& state, const ShownI
     {
         edit.wave = wave;
         edit.drop = BankDrop{std::nullopt, 60, 64};
+    }
+    if (const std::optional<BrowserPlace> instrument = AcceptInstrument(); instrument && !busy)
+    {
+        edit.instrument = instrument;
     }
 
     // Add makes an instrument of one region at the first free program after the selected one: the first wave of the

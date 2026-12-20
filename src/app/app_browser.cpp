@@ -579,6 +579,7 @@ void App::ListSarBrowser()
         {
             browser_[kBanksGroup].items.back().edit = kOpenBankEditor;
             browser_[kBanksGroup].items.back().children_edit = kOpenBankEditor;
+            browser_[kBanksGroup].items.back().children_drag = kInstrumentPayload;
         }
     }
     for (std::size_t i = 0; i < played_.Sar()->WaveArchives().size(); i++)
@@ -590,7 +591,7 @@ void App::ListSarBrowser()
         if (native)
         {
             browser_[kWavesGroup].items.back().children_edit = kWaveProperties;
-            browser_[kWavesGroup].items.back().children_drag = true;
+            browser_[kWavesGroup].items.back().children_drag = kWavePayload;
         }
     }
 
@@ -746,16 +747,18 @@ void App::ListWiiBrowser()
     ListWiiWaveArchives(archive, replaces, browser_);
     ListWiiWaveSoundFiles(archive, replaces, browser_);
 
-    // A bank opens in the Bank Editor, and a wave archive's wave in its properties. A wave drags onto a bank.
+    // A bank opens in the Bank Editor, and a wave archive's wave in its properties. A wave and an instrument drag onto
+    // a bank.
     for (BrowserItem& item : browser_[kBanksGroup].items)
     {
         item.edit = kOpenBankEditor;
         item.children_edit = kOpenBankEditor;
+        item.children_drag = kInstrumentPayload;
     }
     for (BrowserItem& item : browser_[kWavesGroup].items)
     {
         item.children_edit = kWaveProperties;
-        item.children_drag = true;
+        item.children_drag = kWavePayload;
     }
 }
 

@@ -110,11 +110,17 @@ int KeyAt(const MapGeometry& map, float x);
 // The velocity of the row at `y`, from 0 to 127.
 int VelocityAt(const MapGeometry& map, float y);
 
+// The place in the browser that a payload of the browser's drags holds, or nothing for a payload of another size.
+std::optional<BrowserPlace> PlaceOfPayload(const ImGuiPayload& payload);
+
 // A wave dropped from the browser on the open drag target: its place, or nothing.
 std::optional<BrowserPlace> AcceptedWave();
 
 // A wave dropped from the browser on the last item: its place, or nothing.
 std::optional<BrowserPlace> AcceptWave();
+
+// An instrument of a bank dropped from the browser on the last item: its place, or nothing.
+std::optional<BrowserPlace> AcceptInstrument();
 
 // The keyboard under the map, one key in each of the map's columns. A press sounds the key, and a drag across the keys
 // sounds each in turn. A press near a key's bottom sounds it louder. The `covered` keys, such as the keys of the

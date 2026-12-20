@@ -43,39 +43,15 @@ constexpr std::size_t kParamBytes = 12;
 // The most words of the start of a loop: its field has 16 bits.
 constexpr uint32_t kMostLoopStart = 0xFFFF;
 
-// A wave archive's file: its ID, and the file as ntdlib reads it.
-struct FoundWave
+// The file of wave archive `wave_archive` of `archive`, with wave `wave` in it. Throws std::invalid_argument with a
+// message for the user as DsWaveArchiveOf does, and for a wave past its waves.
+DsWaveArchiveFile FindWave(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave)
 {
-    uint32_t file_id = 0;
-    sdat::WaveArchive parsed;
-};
-
-// The file of wave archive `wave_archive` of `archive`, with wave `wave` in it. Throws std::runtime_error with a
-// message for the user for a wave archive that is missing from the archive, a file that can't be read, and a wave past
-// its waves.
-FoundWave FindWave(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave)
-{
-    const std::string name = song::DsWaveArchiveName(archive, wave_archive);
-    const sdat::Archive& sdat_archive = archive.archive;
-    if (wave_archive >= sdat_archive.wave_archives.size() || !sdat_archive.wave_archives[wave_archive])
-    {
-        throw std::runtime_error(song::NoItemRefusal(name));
-    }
-
-    FoundWave found;
-    found.file_id = sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits;
-    try
-    {
-        found.parsed = sdat::WaveArchive::Parse(sdat_archive.File(found.file_id));
-    }
-    catch (const xsflib::FormatError& error)
-    {
-        throw std::runtime_error("Can't read " + name + ": " + error.what() + ".");
-    }
-
+    DsWaveArchiveFile found = DsWaveArchiveOf(archive, wave_archive);
     if (wave >= found.parsed.waves.size())
     {
-        throw std::runtime_error(name + " has no wave " + std::to_string(wave) + ".");
+        throw std::invalid_argument(song::DsWaveArchiveName(archive, wave_archive) + " has no wave " +
+                                    std::to_string(wave) + ".");
     }
 
     return found;
@@ -131,6 +107,29 @@ std::vector<uint8_t> EncodeDsWave(std::span<const int16_t> samples, uint32_t rat
     return bytes;
 }
 
+DsWaveArchiveFile DsWaveArchiveOf(const song::DsArchive& archive, uint32_t wave_archive)
+{
+    const std::string name = song::DsWaveArchiveName(archive, wave_archive);
+    const sdat::Archive& sdat_archive = archive.archive;
+    if (wave_archive >= sdat_archive.wave_archives.size() || !sdat_archive.wave_archives[wave_archive])
+    {
+        throw std::invalid_argument(song::NoItemRefusal(name));
+    }
+
+    DsWaveArchiveFile found;
+    found.file_id = sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits;
+    try
+    {
+        found.parsed = sdat::WaveArchive::Parse(sdat_archive.File(found.file_id));
+    }
+    catch (const xsflib::FormatError& error)
+    {
+        throw std::invalid_argument("Can't read " + name + ": " + error.what() + ".");
+    }
+
+    return found;
+}
+
 bool SameDsTimer(uint32_t first, uint32_t second)
 {
     return first != 0 && second != 0 ? sdat::kTimerClockHz / first == sdat::kTimerClockHz / second : first == second;
@@ -138,7 +137,7 @@ bool SameDsTimer(uint32_t first, uint32_t second)
 
 DsWaveValues DsWaveValuesOf(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave)
 {
-    const FoundWave found = FindWave(archive, wave_archive, wave);
+    const DsWaveArchiveFile found = FindWave(archive, wave_archive, wave);
     const sdat::Wave& present = found.parsed.waves[wave];
     DsWaveValues values;
     values.rate = song::DsWaveRate(present);
@@ -167,16 +166,7 @@ format::File WithDsWave(const format::File& file, const song::DsArchive& archive
         throw std::invalid_argument("The file contains no DS sound archive.");
     }
 
-    FoundWave found;
-    try
-    {
-        found = FindWave(archive, wave_archive, wave);
-    }
-    catch (const std::runtime_error& error)
-    {
-        throw std::invalid_argument(error.what());
-    }
-
+    const DsWaveArchiveFile found = FindWave(archive, wave_archive, wave);
     const sdat::Wave& present = found.parsed.waves[wave];
     const bool same_rate = values.rate == song::DsWaveRate(present);
     if (!same_rate)
@@ -267,36 +257,24 @@ struct LaidOutWaves
 
 LaidOutWaves LaidOutWavesOf(const song::DsArchive& archive, uint32_t wave_archive)
 {
-    const std::string name = song::DsWaveArchiveName(archive, wave_archive);
-    const sdat::Archive& sdat_archive = archive.archive;
-    if (wave_archive >= sdat_archive.wave_archives.size() || !sdat_archive.wave_archives[wave_archive])
+    const DsWaveArchiveFile found = DsWaveArchiveOf(archive, wave_archive);
+    const std::span<const uint8_t> file = archive.archive.File(found.file_id);
+    std::vector<std::vector<uint8_t>> waves = WaveBytesOf(found.parsed, file);
+    if (!std::ranges::equal(sdat::WaveArchiveFile(waves), file))
     {
-        throw std::invalid_argument(song::NoItemRefusal(name));
-    }
-
-    const uint32_t file_id = sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits;
-
-    sdat::WaveArchive parsed;
-    try
-    {
-        parsed = sdat::WaveArchive::Parse(sdat_archive.File(file_id));
-    }
-    catch (const xsflib::FormatError& error)
-    {
-        throw std::invalid_argument("Can't read " + name + ": " + error.what() + ".");
-    }
-
-    std::vector<std::vector<uint8_t>> waves = WaveBytesOf(parsed, sdat_archive.File(file_id));
-    if (!std::ranges::equal(sdat::WaveArchiveFile(waves), sdat_archive.File(file_id)))
-    {
-        throw std::invalid_argument(name +
+        throw std::invalid_argument(song::DsWaveArchiveName(archive, wave_archive) +
                                     " doesn't use the standard layout. Hokuto can't change the size of its waves.");
     }
 
-    return {file_id, std::move(waves)};
+    return {found.file_id, std::move(waves)};
 }
 
 } // namespace
+
+void CheckDsWaveLayout(const song::DsArchive& archive, uint32_t wave_archive)
+{
+    LaidOutWavesOf(archive, wave_archive);
+}
 
 format::File WithDsWaveBytes(const format::File& file, const song::DsArchive& archive, uint32_t wave_archive,
                              uint32_t wave, std::span<const uint8_t> bytes)
@@ -336,7 +314,7 @@ bool IsDsWaveFile(std::span<const uint8_t> bytes)
 
 WaveChanges ChangesOfDsWave(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave)
 {
-    const FoundWave found = FindWave(archive, wave_archive, wave);
+    const DsWaveArchiveFile found = FindWave(archive, wave_archive, wave);
     const sdat::Archive& sdat_archive = archive.archive;
     const sdat::Wave& present = found.parsed.waves[wave];
     WaveChanges changes;

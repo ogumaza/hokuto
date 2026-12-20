@@ -469,6 +469,58 @@ void TestBankEdits(sar::Flavor flavor)
                     "The bank and the archive are for different consoles.");
 }
 
+// An instrument of another bank file comes into the archive's bank whole (edit::BankWithInstrumentCopy, through
+// ntdlib's sar::WithInstruments). Its program 4 plays the ramps, which the bank's table of waves names already, and its
+// program 5 a wave that the table doesn't name. The bank's other instruments stay, and the copy's waves take the
+// entries of WithInstrumentOf's model. The file keeps no model of the bank, and gives the bytes back. A program with an
+// instrument, and a program of the other bank without one, are refused.
+void TestInstrumentCopies(sar::Flavor flavor)
+{
+    const File file = hokuto::format::ImportArchive(TestArchive(flavor), flavor);
+    const std::shared_ptr<const sar::SoundArchive> archive = Load(file);
+    const sar::BankFile model = hokuto::edit::BankModelOf(file, *archive, kBank);
+    sar::BankFile other;
+    other.flavor = flavor;
+    other.waves = {{kWavesId, kRamps}, {kWavesId, 7}};
+    other.instruments.resize(6);
+    sar::BankFile::Region quieter;
+    quieter.values.volume = 80;
+    sar::BankFile::Region seventh;
+    seventh.values.wave_id_index = 1;
+    other.instruments[4].emplace().key_regions = {{0, 59, {quieter}}};
+    other.instruments[5].emplace().key_regions = {{0, 127, {seventh}}};
+    const std::vector<uint8_t> other_bytes = other.Write();
+    const sar::BankFile other_read = sar::BankFile::Read(other_bytes);
+
+    const std::vector<uint8_t> named = hokuto::edit::BankWithInstrumentCopy(*archive, kBank, other_bytes, 4, 1);
+    const std::vector<uint8_t> added = hokuto::edit::BankWithInstrumentCopy(*archive, kBank, other_bytes, 5, 3);
+    const sar::BankFile named_model = hokuto::edit::WithInstrumentOf(model, other_read, 4, 1);
+    const sar::BankFile added_model = hokuto::edit::WithInstrumentOf(model, other_read, 5, 3);
+
+    const sar::BankFile named_read = sar::BankFile::Read(named);
+    XSFLIB_CHECK(named_read.instruments == named_model.instruments && named_read.waves == model.waves);
+    XSFLIB_CHECK(hokuto::edit::RegionsOf(*named_read.instruments.at(1)).at(0).values.wave_id_index == 1 &&
+                 hokuto::edit::RegionsOf(*named_read.instruments.at(1)).at(0).values.volume == 80);
+    const sar::BankFile added_read = sar::BankFile::Read(added);
+    XSFLIB_CHECK(added_read.instruments == added_model.instruments && added_read.waves == added_model.waves);
+    XSFLIB_CHECK(added_read.waves.size() == 3 && added_read.waves[2] == sar::WaveId(kWavesId, 7));
+    XSFLIB_CHECK(added_read.instruments.at(0) == model.instruments[0] &&
+                 added_read.instruments.at(2) == model.instruments[2]);
+
+    const File edited = hokuto::edit::WithBankFile(file, *archive, kBank, named);
+    XSFLIB_CHECK(edited.banks.empty() && ComesBack(edited));
+    const std::shared_ptr<const sar::SoundArchive> after = Load(edited);
+    XSFLIB_CHECK(std::ranges::equal(hokuto::song::ItemFile(*after, {hokuto::song::ItemKind::kBank, kBank, 0}), named));
+
+    XSFLIB_CHECK(ErrorOf<std::invalid_argument>(
+                     [&] { hokuto::edit::BankWithInstrumentCopy(*archive, kBank, other_bytes, 4, 0); })
+                     .starts_with("Can't copy the instrument."));
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithInstrumentOf(model, other_read, 3, 1); }),
+                    "Program 3 has no instrument.");
+    SEQLIB_CHECK_EQ(ErrorOf<std::invalid_argument>([&] { hokuto::edit::WithInstrumentOf(model, other_read, 4, 0); }),
+                    "Program 0 already has an instrument.");
+}
+
 // A wave's loop, rate and encoding.
 void TestWaveEdits(sar::Flavor flavor)
 {
@@ -867,6 +919,37 @@ void TestWiiBankEdits()
     XSFLIB_CHECK(holding_bank.version == 0x0102 && holding_bank.instruments.empty() && holding_bank.waves == held);
 }
 
+// An instrument of another file of the Wii comes into the bank through the model (edit::WithInstrumentOf): a copy of
+// the bank's sine instrument that plays the wave sound file's sine takes a copy of that wave after the bank's waves. A
+// copy of an instrument of the same bank plays the bank's wave, and the wave data stays.
+void TestWiiInstrumentCopy()
+{
+    const File file = hokuto::format::ImportWiiArchive(WiiArchive());
+    const std::shared_ptr<const rsar::SoundArchive> archive = LoadWii(file);
+    const sar::BankFile model = hokuto::edit::BankModelOf(*archive, kBank);
+    sar::BankFile other = model;
+    other.waves = {{kWiiSoundWaves, 1}};
+    other.instruments = {model.instruments[0]};
+
+    const File after =
+        hokuto::edit::WithBankModel(file, *archive, kBank, hokuto::edit::WithInstrumentOf(model, other, 0, 4));
+    const std::shared_ptr<const rsar::SoundArchive> after_archive = LoadWii(after);
+    const sar::BankFile read = hokuto::edit::BankModelOf(*after_archive, kBank);
+    SEQLIB_REQUIRE(read.instruments.size() == 5 && read.instruments[4]);
+    std::vector<Region> copied = hokuto::edit::RegionsOf(*read.instruments[4]);
+    SEQLIB_REQUIRE(copied.size() == 1);
+    XSFLIB_CHECK(copied[0].values.wave_id_index == 2);
+    copied[0].values.wave_id_index = 0;
+    XSFLIB_CHECK(copied == hokuto::edit::RegionsOf(*model.instruments[0]));
+    const std::vector<rsar::WaveFile> waves = hokuto::edit::WavesOf(*after_archive, kWiiBankFile);
+    XSFLIB_CHECK(waves.size() == 3 && waves[2] == hokuto::edit::WavesOf(*archive, kWiiWaveSoundsFile)[1]);
+
+    const sar::BankFile same = hokuto::edit::WithInstrumentOf(model, model, 2, 5);
+    XSFLIB_CHECK(same.waves == model.waves && same.instruments[5] == model.instruments[2]);
+    const File kept = hokuto::edit::WithBankModel(file, *archive, kBank, same);
+    XSFLIB_CHECK(WiiCopies(kept, kWiiBankFile, true) == WiiCopies(file, kWiiBankFile, true));
+}
+
 // A wave of the Wii's bank: a loop and a rate keep its samples, and the loop starts with the decoder's state. 16-bit
 // PCM holds the decoded samples. The bank's other wave and its instruments stay. A wave of the wave sound file whose
 // loop starts between frames keeps its loop through a new rate. A loop that moves there has to start at a frame. PCM8
@@ -1011,11 +1094,13 @@ int main()
             for (const sar::Flavor flavor : {sar::Flavor::kNx, sar::Flavor::kCafe})
             {
                 TestBankEdits(flavor);
+                TestInstrumentCopies(flavor);
                 TestWaveEdits(flavor);
                 TestWaveSoundEdits(flavor);
                 TestBankWaves(flavor);
             }
             TestWiiBankEdits();
+            TestWiiInstrumentCopy();
             TestWiiWaveEdits();
             TestWiiWaveSoundEdits();
             for (const sar::Flavor flavor : {sar::Flavor::kNx, sar::Flavor::kCafe, sar::Flavor::kCtr})

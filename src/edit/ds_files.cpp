@@ -57,8 +57,9 @@ const sdat::WaveArchiveInfo& WaveArchiveInfoOf(const song::DsArchive& archive, u
     return *sdat_archive.wave_archives[wave_archive];
 }
 
-// The regions of `instrument` that can play a wave of a wave archive.
-std::vector<sdat::Region> RegionsOf(const sdat::Instrument& instrument)
+} // namespace
+
+std::vector<sdat::Region> DsWaveRegionsOf(const sdat::Instrument& instrument)
 {
     std::vector<sdat::Region> regions = instrument.regions;
     regions.push_back(instrument.region);
@@ -66,8 +67,6 @@ std::vector<sdat::Region> RegionsOf(const sdat::Instrument& instrument)
 
     return regions;
 }
-
-} // namespace
 
 sdat::Bank ReadDsBank(std::span<const uint8_t> bytes)
 {
@@ -173,7 +172,7 @@ std::vector<std::string> DsBankWarnings(const song::DsArchive& archive, uint32_t
     std::size_t silent = 0;
     for (const sdat::Instrument& instrument : incoming.instruments)
     {
-        for (const sdat::Region& region : RegionsOf(instrument))
+        for (const sdat::Region& region : DsWaveRegionsOf(instrument))
         {
             const bool slot = region.wave_archive < info.wave_archives.size() &&
                               info.wave_archives[region.wave_archive] != kNoWaveArchive;
@@ -242,7 +241,7 @@ std::vector<std::string> DsWaveArchiveWarnings(const song::DsArchive& archive, u
 
         for (const sdat::Instrument& instrument : bank.instruments)
         {
-            for (const sdat::Region& region : RegionsOf(instrument))
+            for (const sdat::Region& region : DsWaveRegionsOf(instrument))
             {
                 silent += region.wave_archive < info->wave_archives.size() &&
                                   info->wave_archives[region.wave_archive] == wave_archive && region.wave >= waves

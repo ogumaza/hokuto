@@ -41,6 +41,7 @@ namespace
 {
 
 namespace sar = ntdlib::sar;
+using bank_editor_parts::AcceptInstrument;
 using bank_editor_parts::AcceptWave;
 using bank_editor_parts::BankEditorLayout;
 using bank_editor_parts::BankLayoutOf;
@@ -451,6 +452,10 @@ void DrawPrograms(const BankView& view, BankEditorState& state, const ShownItem&
     {
         edit.wave = wave;
         edit.drop = BankDrop{std::nullopt, 60, 64};
+    }
+    if (const std::optional<BrowserPlace> instrument = AcceptInstrument(); instrument && !busy)
+    {
+        edit.instrument = instrument;
     }
 
     // Add makes an instrument at the first free program after the selected one (WithAddedInstrument). Duplicate copies

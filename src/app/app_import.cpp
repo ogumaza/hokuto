@@ -107,6 +107,7 @@ void App::OpenDsImport(std::vector<uint8_t> bytes, const std::string& name, edit
     Replacement replacement{std::move(source), {}, std::nullopt, std::nullopt, {}, std::nullopt, {}};
     replacement.wav = std::move(bytes);
     replacement.ds_new = kind;
+    replacement.source.wave_archive_choices = new_wave_archives_;
     try
     {
         // A MIDI file's first bank proposes the pairings of its map.

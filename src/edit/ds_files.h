@@ -37,6 +37,9 @@ void CheckDsRecord(const std::vector<std::optional<Record>>& records, uint32_t i
     }
 }
 
+// The regions of `instrument` that play a wave of a wave archive.
+std::vector<ntdlib::sdat::Region> DsWaveRegionsOf(const ntdlib::sdat::Instrument& instrument);
+
 // The DS files in `bytes`: a bank, a wave archive, a sequence file and a stream. Each throws std::invalid_argument with
 // a message for the user for bytes that ntdlib can't read as such a file.
 ntdlib::sdat::Bank ReadDsBank(std::span<const uint8_t> bytes);

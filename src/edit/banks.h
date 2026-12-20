@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,13 @@ ntdlib::sar::BankFile WithRegions(ntdlib::sar::BankFile bank, uint32_t program, 
 // The entry of `wave` in the table of waves of `bank`: the first that names it, or a new one at the table's end.
 uint32_t WaveEntry(ntdlib::sar::BankFile& bank, ntdlib::sar::WaveId wave);
 
+// `bank` with a copy of the instrument at `program` of `from`, another bank's model, at program `to`. Each wave of the
+// copy takes the entry of `bank`'s table of waves that names it (WaveEntry). Throws std::invalid_argument with a
+// message for the user for a program of `from` without an instrument, a region whose wave's entry is past the table of
+// `from`, and as WithNewInstrument does for `to`.
+ntdlib::sar::BankFile WithInstrumentOf(ntdlib::sar::BankFile bank, const ntdlib::sar::BankFile& from, uint32_t program,
+                                       uint32_t to);
+
 // The model of bank `bank` of `archive`, the archive that `file` builds: the file's model where the user edited the
 // bank, or the model that ntdlib reads from the bank's file. Throws std::invalid_argument with a message for the user
 // for a bank past the archive's list and a bank that NintendoWare's tools didn't lay out.
@@ -104,6 +112,20 @@ ntdlib::sar::BankFile BankModelOf(const format::File& file, const ntdlib::sar::S
 // refuses.
 format::File WithBankModel(const format::File& file, const ntdlib::sar::SoundArchive& archive, uint32_t bank,
                            ntdlib::sar::BankFile model);
+
+// The bytes of bank `bank` of `archive` with a copy of the instrument at `program` of `from`, a bank file of the
+// archive's console, at program `to` (ntdlib's sar::WithInstruments). The copy holds the whole instrument, byte for
+// byte, and plays the same waves. The bank's other bytes stay. Throws std::invalid_argument with a message for the user
+// for a program `to` with an instrument, a program `program` without one, and a bank file that ntdlib can't read.
+std::vector<uint8_t> BankWithInstrumentCopy(const ntdlib::sar::SoundArchive& archive, uint32_t bank,
+                                            std::span<const uint8_t> from, uint32_t program, uint32_t to);
+
+// `file` with `bytes`, a bank file, as bank `bank`'s file of `archive`, the archive that `file` builds. Every copy of
+// the bank's file takes the bytes, and the file keeps no model of the bank. Where they can, the groups that load the
+// bank take the wave archives that its waves name and that they lack, as WithBankModel does. Throws as ReplaceFile
+// does.
+format::File WithBankFile(const format::File& file, const ntdlib::sar::SoundArchive& archive, uint32_t bank,
+                          std::span<const uint8_t> bytes);
 
 // The groups of `archive`, the archive that `file` builds, that load bank `bank` and lack a wave archive that its waves
 // name, by their places in the group table. A game that loads such a group plays the waves of that wave archive only

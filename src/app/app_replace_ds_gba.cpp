@@ -388,6 +388,7 @@ void App::OpenDsReplacement(const std::string& path)
         {
             source.midi_drums = edit::DrumNotesOf(bytes);
             source.midi = std::move(bytes);
+            source.wave_archive_choices = new_wave_archives_;
             if (const std::optional<uint32_t> bank = song::DsBankOf(*played_.Ds(), source.sound))
             {
                 ProposeDsMidiMap(source, *bank);

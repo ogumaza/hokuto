@@ -152,7 +152,7 @@ void FillDrumRows(ReplaceView& view, const ReplaceSource& source)
 
 bool Holds(const ProgramRow& row)
 {
-    return std::ranges::find(row.choices, static_cast<uint32_t>(row.target)) != row.choices.end();
+    return row.copy || std::ranges::find(row.choices, static_cast<uint32_t>(row.target)) != row.choices.end();
 }
 
 void AddProgramWarnings(const std::vector<ProgramRow>& rows, std::size_t undecided, std::vector<std::string>& warnings,

@@ -376,13 +376,38 @@ void App::ApplyDseChoice(ReplaceChoice choice)
 void App::ApplyDsChoice(ReplaceChoice choice)
 {
     const ReplaceView& view = replace_.shown->view;
-    if (choice == ReplaceChoice::kPlay && !view.wave.empty())
+    if (choice == ReplaceChoice::kPlayRow)
+    {
+        PlayDsProgramRow();
+    }
+    else if (choice == ReplaceChoice::kPlay && !view.wave.empty())
     {
         PlayNewDsWave();
     }
     else if (choice == ReplaceChoice::kPlay && view.playable)
     {
         PlayMapping();
+    }
+    else if (choice == ReplaceChoice::kChange && replace_.shown->ds_paste)
+    {
+        Replacement& shown = *replace_.shown;
+        shown.view =
+            MakeDsPasteView(shown.source, *shown.ds_paste, shown.source.sound, ChosenNewWaveArchive(shown.view));
+    }
+    else if (choice == ReplaceChoice::kReplace && replace_.shown->ds_paste && view.result)
+    {
+        FinishDsPaste();
+    }
+    else if (choice == ReplaceChoice::kChange && replace_.shown->ds_drop)
+    {
+        Replacement& shown = *replace_.shown;
+        const DsDroppedFiles& files = *shown.ds_drop;
+        shown.view = MakeDsWaveDropView(shown.source, shown.source.sound, files.names, files.region, files.waves,
+                                        ChosenNewWaveArchive(shown.view));
+    }
+    else if (choice == ReplaceChoice::kReplace && replace_.shown->ds_drop && view.result)
+    {
+        FinishDsWaveDrop();
     }
     else if (choice == ReplaceChoice::kChange && replace_.shown->stream && view.encoding)
     {
@@ -435,8 +460,7 @@ void App::ApplyDsChoice(ReplaceChoice choice)
     {
         // A MIDI file's rows give new commands.
         ReplaceSource& source = replace_.shown->source;
-        source.midi_programs = ChosenPrograms(view);
-        source.drum_notes = ChosenDrumNotes(view);
+        TakeMidiChoices(source, view);
         replace_.shown->wav = ReadDsMidi(source);
         replace_.shown->view = MakeDsSequenceReplaceView(source, replace_.shown->wav);
     }
@@ -476,6 +500,29 @@ void App::ApplyRockstarChoice(ReplaceChoice choice)
         format::File result = std::move(*replace_.shown->view.result);
         replace_.shown.reset();
         Do("Replace Stream", std::move(details), std::move(result));
+    }
+}
+
+void App::PlayDsProgramRow()
+{
+    // The row's button plays a note of the instrument that its menu shows: a program of the song's bank, or the
+    // instrument of another bank that the row copies.
+    ReplaceView& view = replace_.shown->view;
+    if (!view.played_row || *view.played_row >= view.programs.size() || !view.ds_bank)
+    {
+        return;
+    }
+
+    const OtherInstrument played = RowInstrument(view, view.programs[*view.played_row]);
+    try
+    {
+        PlayReplacePreview(std::make_unique<song::DsNotePreview>(
+            *replace_.shown->source.played.Ds(), played.bank, static_cast<int>(played.program),
+            edit::ModelMixing(replace_.shown->source.file->mixing)));
+    }
+    catch (const std::exception& error)
+    {
+        ShowMessage(format::CantText("play the instrument", error.what()));
     }
 }
 
@@ -524,8 +571,7 @@ void App::ChangeDsNewItem()
         }
         else
         {
-            source.midi_programs = ChosenPrograms(view);
-            source.drum_notes = ChosenDrumNotes(view);
+            TakeMidiChoices(source, view);
         }
         replace_.shown->wav = ReadDsMidi(source);
     }
@@ -551,6 +597,7 @@ void App::ImportDsNewItem()
         sequence ? std::optional(static_cast<uint32_t>(source.played.Ds()->archive.sequences.size())) : std::nullopt;
     const std::optional<uint32_t> open_bank =
         source.new_bank ? std::optional(static_cast<uint32_t>(source.played.Ds()->archive.banks.size())) : std::nullopt;
+    KeepNewWaveArchive(view);
     StartEdit(replace_.DsImportEdit(), std::move(action), std::move(details), select);
     if (replace_.shown && replace_.shown->pending)
     {
@@ -575,6 +622,7 @@ void App::ReplaceDsItem()
         : kind == edit::FileKind::kWaveArchive ? song::DsItemName(*played_.Ds(), {song::ItemKind::kWaveArchive, item})
                                                : song::DsSoundName(*played_.Ds(), item);
     std::string details = name + " from " + replace_.shown->source.file_name;
+    KeepNewWaveArchive(view);
     format::File result = std::move(*replace_.shown->view.result);
     if (const std::optional<uint32_t> bank = song::DsBankOf(*played_.Ds(), item); bank && !kind)
     {

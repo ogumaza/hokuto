@@ -743,6 +743,12 @@ Drag waves from the browser, or WAV and `.bfwav` files from your desktop:
 - Several on the map make one-key regions upward from the drop point, like a drum kit.
 - Waves on the program list make an instrument each, over every key, with the root key at C3.
 
+To copy an instrument from another bank, select it and choose Edit > Copy. Then open the other bank, click in its
+editor and choose Edit > Paste. You can also drag an instrument from the browser onto the program list. The copy goes
+to the first free program and keeps every region and value. On the Switch, the Wii U and the 3DS, the copy names the
+same waves in their wave archives, and groups that load the bank take the wave archives where they can. A Wii bank
+takes a copy of each wave that it doesn't already keep.
+
 WAV files come in as DSP-ADPCM. A Wii bank keeps its waves inside the bank, listed in Waves under the bank name. A
 region that uses another wave gets a copy. A Wii bank can't keep an instrument without regions. In a Wii bank, Add
 therefore makes an instrument that plays the bank's first wave over every key. In a Wii bank without waves, drag a wave
@@ -780,7 +786,11 @@ keys and key ranges show as rows.
 - Make Key Split and Make Drum Set add regions, and Keep This Region goes back to one. Split, Delete Region and the Keys
   fields change the ranges.
 - Wave Archives… chooses the wave archives in the four slots of the bank.
-- Drop WAV or SWAV files, or drag a wave from a wave archive in those slots.
+- Drop WAV or SWAV files, or drag a wave from a wave archive in those slots. When the bank has more than one wave
+  archive, a window asks which one takes the dropped files.
+- Edit > Copy and Paste, or a drag from the browser onto the program list, copy an instrument from another bank. Waves
+  that the bank's wave archives don't have are copied, each wave once. When the bank has more than one wave archive, a
+  window asks which one takes them.
 
 Value edits keep the archive size. Region edits rewrite the bank file.
 
@@ -970,9 +980,13 @@ when its file is shared.
 A note that outlasts a pass of the loop ends where the next pass starts. The warnings list such notes and anything left
 out.
 
-**Instruments** maps each program of the file to a program of the bank, starting with the same number. **Drum notes**
-maps each note on channel 10 to a program and key, for banks that keep each drum as a separate instrument. The `.hok`
-file remembers the mappings for each bank.
+**Instruments** maps each program of the file to a program of the bank, starting with the same number. On the DS,
+the menu also lists the instruments of the other banks under each bank's name. Choose one, and the instrument is copied
+into the song's bank when you confirm the window. The copy goes to a free program that no other row or drum note
+plays. When the bank has more than one wave archive, Copied waves chooses the one that takes the new waves. The play
+button beside a row plays the instrument that its menu shows. **Drum notes** maps each note on
+channel 10 to a program and key, for banks that keep each drum as a separate instrument. The `.hok` file remembers the
+mappings for each bank.
 
 ### Wii items
 
@@ -1429,7 +1443,7 @@ On the Mac, use Command for Ctrl and Option for Alt.
 | Move notes a semitone or an octave | Up or Down, with Shift for an octave |
 | Delete notes, commands or a region | Delete or Backspace |
 | Quantize | Q |
-| Cut, copy, paste notes | Ctrl+X, Ctrl+C, Ctrl+V |
+| Cut, copy, paste notes; copy and paste an instrument in the Bank Editor | Ctrl+X, Ctrl+C, Ctrl+V |
 | Reset a fader, send or pan | Ctrl-click it |
 | Reset a region value, effect parameter or variable | Ctrl-click its slider |
 | Type an effect parameter or a variable | Double-click its slider |

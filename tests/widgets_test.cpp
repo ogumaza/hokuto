@@ -3,11 +3,11 @@
 // Tests the text of the program's controls (app/widgets.h) without a display: FitText's cuts, and the tooltip of the
 // lines that it cuts, such as the name and the details of a row of the Undo History. Dear ImGui's default font measures
 // the text. Each width comes from the text's width in that font. The cuts then don't rest on the font's metrics. Also
-// tests Return in the search field of a menu (FilteredCombo). The mouse and the keys reach Dear ImGui through its queue
-// of events.
-// A field of an info line that the user opened before the program turned busy checks BusyInfoEntry. Escape in a field
-// of an info line puts the value back (InfoEntry). WaitingValues keeps a typed value for its item only, and only while
-// its version exists. A dialog window opens in the middle at its measured size (BeginDialogWindow).
+// tests Return in the search field of a menu (FilteredCombo), and the search of a menu with headings. The mouse and the
+// keys reach Dear ImGui through its queue of events. A field of an info line that the user opened before the program
+// turned busy checks BusyInfoEntry. Escape in a field of an info line puts the value back (InfoEntry). WaitingValues
+// keeps a typed value for its item only, and only while its version exists. A dialog window opens in the middle at its
+// measured size (BeginDialogWindow).
 
 #include "app/widgets.h"
 
@@ -90,73 +90,128 @@ void TestCutLinesTooltip()
     XSFLIB_CHECK(CutLinesTooltip(no_details) == name);
 }
 
-// Return in a menu's search field chooses the one item left and closes the menu. A click on the item does the same.
-// With more than one item left, Return chooses nothing.
-void TestFilteredComboReturn()
+// A FilteredCombo of `items` under `sections` in a window of its own, without a display. Each call draws a frame
+// after the event that it sends: a click that opens the menu, typed text or Return.
+class ComboHarness
 {
-    hokuto::testing::CreateHeadlessContext();
-    const std::vector<std::string> items = {"BANK_PIANO", "BANK_STRINGS", "BANK_BRASS"};
+public:
+    ComboHarness(std::vector<std::string> items, std::vector<app::ComboSection> sections)
+        : items_(std::move(items)), sections_(std::move(sections))
+    {
+        (void)Draw();
+    }
+
+    void Open()
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        (void)Frame([&] { io.AddMousePosEvent(field_.x + 20.0f, field_.y + ImGui::GetFrameHeight() * 0.5f); });
+        (void)Frame([&] { io.AddMouseButtonEvent(ImGuiMouseButton_Left, true); });
+        (void)Frame([&] { io.AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
+        (void)Draw();
+        (void)Draw();
+    }
+
+    void Type(const std::string& text)
+    {
+        for (const char c : text)
+        {
+            (void)Frame([c] { ImGui::GetIO().AddInputCharacter(static_cast<unsigned int>(c)); });
+        }
+    }
+
+    bool Enter()
+    {
+        const bool pressed = Frame([] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); });
+        const bool released = Frame([] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); });
+
+        return pressed || released;
+    }
+
+    static bool MenuOpen()
+    {
+        return !ImGui::GetCurrentContext()->OpenPopupStack.empty();
+    }
+
     int chosen = 0;
-    std::array<char, 128> filter{};
-    ImVec2 field;
-    const auto draw = [&]
+
+private:
+    bool Draw()
     {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImVec2(400.0f, 300.0f));
         ImGui::Begin("Menu");
-        field = ImGui::GetCursorScreenPos();
-        const bool changed = app::FilteredCombo("##bank", items, chosen, nullptr, filter, 200.0f);
+        field_ = ImGui::GetCursorScreenPos();
+        const bool changed = app::FilteredCombo("##bank", items_, chosen, nullptr, filter_, 200.0f, sections_);
         ImGui::End();
         hokuto::testing::EndHeadlessFrame();
 
         return changed;
-    };
-    const auto frame = [&](const std::function<void()>& event)
+    }
+
+    bool Frame(const std::function<void()>& event)
     {
         event();
-        return draw();
-    };
-    const auto open = [&]
-    {
-        ImGuiIO& io = ImGui::GetIO();
-        (void)frame([&] { io.AddMousePosEvent(field.x + 20.0f, field.y + ImGui::GetFrameHeight() * 0.5f); });
-        (void)frame([&] { io.AddMouseButtonEvent(ImGuiMouseButton_Left, true); });
-        (void)frame([&] { io.AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
-        (void)draw();
-        (void)draw();
-    };
-    const auto type = [&](const std::string& text)
-    {
-        for (const char c : text)
-        {
-            (void)frame([c] { ImGui::GetIO().AddInputCharacter(static_cast<unsigned int>(c)); });
-        }
-    };
-    const auto enter = [&]
-    {
-        const bool pressed = frame([] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); });
-        const bool released = frame([] { ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); });
+        return Draw();
+    }
 
-        return pressed || released;
-    };
-    (void)draw();
+    std::vector<std::string> items_;
+    std::vector<app::ComboSection> sections_;
+    std::array<char, 128> filter_{};
+    ImVec2 field_;
+};
 
-    open();
-    const bool menu_opened = !ImGui::GetCurrentContext()->OpenPopupStack.empty();
-    type("strings");
-    const bool chose_one = enter();
-    const bool closed_after_one = ImGui::GetCurrentContext()->OpenPopupStack.empty();
-    const int chosen_after_one = chosen;
+// Return in a menu's search field chooses the one item left and closes the menu. A click on the item does the same.
+// With more than one item left, Return chooses nothing.
+void TestFilteredComboReturn()
+{
+    hokuto::testing::CreateHeadlessContext();
+    ComboHarness combo({"BANK_PIANO", "BANK_STRINGS", "BANK_BRASS"}, {});
 
-    open();
-    type("bank");
-    const bool chose_of_three = enter();
-    const bool open_after_three = !ImGui::GetCurrentContext()->OpenPopupStack.empty();
+    combo.Open();
+    const bool menu_opened = ComboHarness::MenuOpen();
+    combo.Type("strings");
+    const bool chose_one = combo.Enter();
+    const bool closed_after_one = !ComboHarness::MenuOpen();
+    const int chosen_after_one = combo.chosen;
+
+    combo.Open();
+    combo.Type("bank");
+    const bool chose_of_three = combo.Enter();
+    const bool open_after_three = ComboHarness::MenuOpen();
 
     XSFLIB_CHECK(menu_opened);
     XSFLIB_CHECK(chose_one && chosen_after_one == 1 && closed_after_one);
-    XSFLIB_CHECK(!chose_of_three && chosen == 1 && open_after_three);
+    XSFLIB_CHECK(!chose_of_three && combo.chosen == 1 && open_after_three);
+    ImGui::DestroyContext();
+}
+
+// The search finds an item under a heading by the heading's text too. A program's text that only one item holds
+// chooses it, and so does the name of a bank with one program. The name of a bank with two programs leaves both, and
+// Return chooses nothing.
+void TestFilteredComboSections()
+{
+    hokuto::testing::CreateHeadlessContext();
+    ComboHarness combo({"Program 0", "Program 0", "Program 2"}, {{0, "BANK_PIANO"}, {1, "BANK_STRINGS"}});
+
+    combo.Open();
+    combo.Type("program 2");
+    const bool chose_one = combo.Enter();
+    const bool closed_after_one = !ComboHarness::MenuOpen();
+
+    combo.Open();
+    combo.Type("piano");
+    const bool chose_by_heading = combo.Enter();
+    const int chosen_by_heading = combo.chosen;
+
+    combo.Open();
+    combo.Type("strings");
+    const bool chose_of_two = combo.Enter();
+    const bool open_after_two = ComboHarness::MenuOpen();
+
+    XSFLIB_CHECK(chose_one && closed_after_one);
+    XSFLIB_CHECK(chose_by_heading && chosen_by_heading == 0);
+    XSFLIB_CHECK(!chose_of_two && combo.chosen == 0 && open_after_two);
     ImGui::DestroyContext();
 }
 
@@ -597,6 +652,7 @@ int main()
                                     {
                                         TestCutLinesTooltip();
                                         TestFilteredComboReturn();
+                                        TestFilteredComboSections();
                                         TestBusyInfoEntry(false);
                                         TestBusyInfoEntry(true);
                                         TestInfoEntryEscape();

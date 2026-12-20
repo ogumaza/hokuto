@@ -54,6 +54,7 @@ bool BeginBankEditorWindow(const std::string& title, BankEditorState& state, boo
         BeginDialogWindow(title.c_str(), open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (!visible)
     {
+        state.focused = false;
         state.sounding = -1;
         state.window_min = ImVec2();
         state.window_max = ImVec2();
@@ -64,6 +65,10 @@ bool BeginBankEditorWindow(const std::string& title, BankEditorState& state, boo
     state.window_min = ImGui::GetWindowPos();
     state.window_max =
         ImVec2(state.window_min.x + ImGui::GetWindowWidth(), state.window_min.y + ImGui::GetWindowHeight());
+
+    // The menu bar takes the focus while one of its menus is open. Edit > Copy and Paste still reach the window.
+    state.focused =
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || (state.focused && MenuBarFocused());
 
     return true;
 }
@@ -172,18 +177,24 @@ int VelocityAt(const MapGeometry& map, float y)
     return std::clamp(static_cast<int>(std::floor((map.max.y - y) / map.velocity)), 0, kHighest);
 }
 
+std::optional<BrowserPlace> PlaceOfPayload(const ImGuiPayload& payload)
+{
+    if (payload.DataSize != static_cast<int>(sizeof(BrowserPlace)))
+    {
+        return std::nullopt;
+    }
+
+    BrowserPlace dropped;
+    std::copy_n(static_cast<const char*>(payload.Data), sizeof(BrowserPlace), reinterpret_cast<char*>(&dropped));
+    return dropped;
+}
+
 std::optional<BrowserPlace> AcceptedWave()
 {
     std::optional<BrowserPlace> place;
     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kWavePayload))
     {
-        if (payload->DataSize == static_cast<int>(sizeof(BrowserPlace)))
-        {
-            BrowserPlace dropped;
-            std::copy_n(static_cast<const char*>(payload->Data), sizeof(BrowserPlace),
-                        reinterpret_cast<char*>(&dropped));
-            place = dropped;
-        }
+        place = PlaceOfPayload(*payload);
     }
     ImGui::EndDragDropTarget();
 
@@ -193,6 +204,23 @@ std::optional<BrowserPlace> AcceptedWave()
 std::optional<BrowserPlace> AcceptWave()
 {
     return ImGui::BeginDragDropTarget() ? AcceptedWave() : std::nullopt;
+}
+
+std::optional<BrowserPlace> AcceptInstrument()
+{
+    if (!ImGui::BeginDragDropTarget())
+    {
+        return std::nullopt;
+    }
+
+    std::optional<BrowserPlace> place;
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kInstrumentPayload))
+    {
+        place = PlaceOfPayload(*payload);
+    }
+    ImGui::EndDragDropTarget();
+
+    return place;
 }
 
 void DrawKeyboard(const std::optional<std::pair<int, int>>& covered, std::optional<int> root, BankEditorState& state,

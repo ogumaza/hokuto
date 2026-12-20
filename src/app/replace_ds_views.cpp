@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -32,6 +33,7 @@
 #include "app/replace_common.h"
 #include "app/replace_view.h"
 #include "edit/converter.h"
+#include "edit/ds_banks.h"
 #include "edit/ds_files.h"
 #include "edit/ds_new_items.h"
 #include "edit/ds_streams.h"
@@ -41,6 +43,7 @@
 #include "edit/replace.h"
 #include "edit/rockstar_streams.h"
 #include "format/file.h"
+#include "format/kinds.h"
 #include "song/ds.h"
 #include "song/items.h"
 #include "song/rockstar.h"
@@ -145,8 +148,45 @@ ReplaceView MakeDsFileReplaceView(const ReplaceSource& source, edit::FileKind ki
 namespace
 {
 
+// The menu of the programs' rows on the DS bank `bank`: its programs, then the other banks' instruments under each
+// bank's name.
+InstrumentMenu InstrumentMenuOf(const std::vector<BankPrograms>& banks, uint32_t bank)
+{
+    InstrumentMenu menu;
+    const auto add = [&menu](const BankPrograms& listed)
+    {
+        if (listed.programs.empty())
+        {
+            return;
+        }
+
+        menu.sections.push_back({menu.items.size(), listed.name});
+        for (const uint32_t program : listed.programs)
+        {
+            menu.items.push_back("Program " + std::to_string(program));
+            menu.places.push_back({listed.bank, program});
+        }
+    };
+
+    // The song's bank comes first.
+    const auto song_bank = std::ranges::find(banks, bank, &BankPrograms::bank);
+    if (song_bank != banks.end())
+    {
+        add(*song_bank);
+    }
+    for (const BankPrograms& other : banks)
+    {
+        if (other.bank != bank)
+        {
+            add(other);
+        }
+    }
+
+    return menu;
+}
+
 // The rows of a MIDI file's programs and drum notes on the DS bank `bank`, and the warnings about the programs that are
-// missing from the bank.
+// missing from the bank. A row that takes another bank's instrument names its copy among the warnings.
 void FillDsMidiRows(ReplaceView& view, const ReplaceSource& source, uint32_t bank)
 {
     const song::DsArchive& archive = *source.played.Ds();
@@ -161,9 +201,34 @@ void FillDsMidiRows(ReplaceView& view, const ReplaceSource& source, uint32_t ban
         row.target = found != source.midi_programs.end() ? found->second : program.number;
         row.bank = name;
         row.choices = choices;
+        if (const auto copy = source.midi_copies.find(program); copy != source.midi_copies.end())
+        {
+            row.copy = copy->second;
+        }
     }
     FillDrumRows(view, source, name, choices);
     AddProgramWarnings(view.programs, selections.undecided, view.warnings, false);
+
+    view.ds_bank = bank;
+    if (source.ds_banks)
+    {
+        view.instrument_menu = std::make_shared<const InstrumentMenu>(InstrumentMenuOf(*source.ds_banks, bank));
+    }
+    std::string copies;
+    for (const edit::DsInstrumentCopy& copy : source.ds_copies)
+    {
+        copies += (copies.empty() ? "" : ", ") + copy.instrument.name + " to program " + std::to_string(copy.to);
+    }
+    if (!copies.empty())
+    {
+        view.warnings.push_back("Instruments copied into " + name + ": " + copies + ".");
+        OfferCopiedWaves(view, archive, bank, source.ds_copies,
+                         NewWaveArchiveOf(source.wave_archive_choices, archive, bank));
+    }
+    if (!source.copies_error.empty())
+    {
+        view.error = source.copies_error;
+    }
 }
 
 } // namespace
@@ -207,12 +272,25 @@ ReplaceView MakeDsSequenceReplaceView(const ReplaceSource& source, std::span<con
         OfferDsSounds(view, archive, std::move(sounds));
     }
 
+    if (!view.error.empty())
+    {
+        return view;
+    }
     try
     {
+        // The copies of other banks' instruments go into the sound's bank after the new commands. Neither edit moves
+        // what the other reads of the archive.
         view.result = edit::ReplaceDsSequence(*source.file, archive, source.sound, bytes);
+        if (!source.ds_copies.empty() && source.midi_bank)
+        {
+            view.result =
+                edit::WithDsInstrumentCopies(*view.result, archive, *source.midi_bank, source.ds_copies,
+                                             NewWaveArchiveOf(source.wave_archive_choices, archive, *source.midi_bank));
+        }
     }
-    catch (const std::invalid_argument& error)
+    catch (const std::exception& error)
     {
+        view.result.reset();
         view.error = error.what();
     }
 
@@ -793,9 +871,102 @@ ReplaceView MakeDsStreamImportView(const ReplaceSource& source, const edit::Inco
     return view;
 }
 
+namespace
+{
+
+// The programs of each bank of `archive`, for the menus of the programs' rows.
+std::vector<BankPrograms> BankProgramsOf(const song::DsArchive& archive)
+{
+    std::vector<BankPrograms> banks;
+    for (const uint32_t bank : song::DsBanks(archive))
+    {
+        banks.push_back({bank, song::DsBankName(archive, bank), song::DsBankPrograms(archive, bank)});
+    }
+
+    return banks;
+}
+
+// The programs of the song's bank that the rows of the file's programs other than the copies, and the drum notes, play.
+// `commands` holds the file's commands before the rows' programs take their places (edit::DsMidiFile::song). A row
+// without a choice plays the program of its number.
+std::vector<uint32_t> ProgramsOfRows(const ReplaceSource& source, const ntdlib::commands::Sequence& commands)
+{
+    std::vector<uint32_t> played;
+    for (const edit::Program& program : edit::ProgramsSelected(commands, edit::kEmptySongStart).programs)
+    {
+        if (!source.midi_copies.contains(program))
+        {
+            const auto chosen = source.midi_programs.find(program);
+            played.push_back(
+                static_cast<uint32_t>(chosen != source.midi_programs.end() ? chosen->second : program.number));
+        }
+    }
+    for (const auto& [note, drum] : source.drum_notes)
+    {
+        played.push_back(static_cast<uint32_t>(drum.program));
+    }
+
+    return played;
+}
+
+// Gives each instrument of another bank that the rows chose a free program of the song's bank, and the file's programs
+// that take it that program. A free program that another row or a drum note plays stays free. An instrument that two
+// programs take comes in once. `commands` are as ProgramsOfRows takes them.
+void PlaceDsCopies(ReplaceSource& source, const ntdlib::commands::Sequence& commands)
+{
+    const song::DsArchive& archive = *source.played.Ds();
+    source.ds_copies.clear();
+    source.copies_error.clear();
+    if (source.midi_copies.empty() || !source.midi_bank)
+    {
+        return;
+    }
+
+    try
+    {
+        std::vector<OtherInstrument> taken;
+        for (const auto& [program, copy] : source.midi_copies)
+        {
+            if (std::ranges::find(taken, copy) == taken.end())
+            {
+                taken.push_back(copy);
+            }
+        }
+        const std::vector<uint32_t> free = edit::FreeDsPrograms(edit::DsBankModelOf(archive, *source.midi_bank),
+                                                                taken.size(), ProgramsOfRows(source, commands));
+        for (std::size_t i = 0; i < taken.size(); i++)
+        {
+            source.ds_copies.push_back({edit::DsInstrumentOf(archive, taken[i].bank, taken[i].program), free[i]});
+        }
+        for (const auto& [program, copy] : source.midi_copies)
+        {
+            const auto place = std::ranges::find(taken, copy) - taken.begin();
+            source.midi_programs[program] = static_cast<int>(free[static_cast<std::size_t>(place)]);
+        }
+    }
+    catch (const std::exception& error)
+    {
+        source.ds_copies.clear();
+        source.copies_error = error.what();
+    }
+}
+
+} // namespace
+
 std::vector<uint8_t> ReadDsMidi(ReplaceSource& source)
 {
+    if (!source.ds_banks)
+    {
+        source.ds_banks = std::make_shared<const std::vector<BankPrograms>>(BankProgramsOf(*source.played.Ds()));
+    }
+
+    // The copies' programs come from the rows of the file's commands. The file then plays them.
     edit::DsMidiFile midi = edit::DsFileOfMidi(source.midi, source.file_name, source.midi_programs, source.drum_notes);
+    PlaceDsCopies(source, midi.song);
+    if (!source.ds_copies.empty())
+    {
+        midi = edit::DsFileOfMidi(source.midi, source.file_name, source.midi_programs, source.drum_notes);
+    }
     source.incoming.midi = true;
     source.incoming.size = source.midi.size();
     source.incoming.sequence = std::move(midi.song);
@@ -809,6 +980,7 @@ void ProposeDsMidiMap(ReplaceSource& source, uint32_t bank)
     source.midi_bank = bank;
     source.drum_notes.clear();
     source.midi_programs.clear();
+    source.midi_copies.clear();
     const auto map = source.file->bank_maps.find(bank);
     if (map == source.file->bank_maps.end())
     {
@@ -825,6 +997,180 @@ void ProposeDsMidiMap(ReplaceSource& source, uint32_t bank)
             source.midi_programs[program] = *paired;
         }
     }
+}
+
+std::optional<uint32_t> NewWaveArchiveOf(const std::map<uint32_t, uint32_t>& choices, const song::DsArchive& archive,
+                                         uint32_t bank)
+{
+    const auto chosen = choices.find(bank);
+    if (chosen == choices.end())
+    {
+        return std::nullopt;
+    }
+
+    const std::vector<uint32_t> named = edit::DsBankWaveArchives(archive, bank);
+
+    return std::ranges::find(named, chosen->second) != named.end() ? std::optional(chosen->second) : std::nullopt;
+}
+
+bool AsksForWaveArchive(const song::DsArchive& archive, uint32_t bank, const edit::DsCopyPlan& plan)
+{
+    return !plan.added.empty() && edit::DsBankWaveArchives(archive, bank).size() > 1;
+}
+
+namespace
+{
+
+// Fills the menu of `view` with the wave archives of bank `bank`, on `wave_archive`.
+void OfferNewWaveArchives(ReplaceView& view, const song::DsArchive& archive, uint32_t bank, uint32_t wave_archive)
+{
+    view.new_wave_archives = edit::DsBankWaveArchives(archive, bank);
+    view.new_wave_names.clear();
+    for (const uint32_t each : view.new_wave_archives)
+    {
+        view.new_wave_names.push_back(song::DsWaveArchiveName(archive, each));
+    }
+    view.new_wave_archive =
+        static_cast<int>(std::ranges::find(view.new_wave_archives, wave_archive) - view.new_wave_archives.begin());
+}
+
+// Adds the lines on the new waves of bank `bank` to `warnings`: `count` new waves from wave `first` of `wave_archive`,
+// the `found` waves that the bank's wave archives already contain, and the other banks that the new waves reach.
+void AddNewWaveLines(std::vector<std::string>& warnings, const song::DsArchive& archive, uint32_t bank,
+                     uint32_t wave_archive, uint32_t first, std::size_t count, std::size_t found)
+{
+    const std::string name = song::DsWaveArchiveName(archive, wave_archive);
+    if (count == 1)
+    {
+        warnings.push_back("The new wave becomes wave " + std::to_string(first) + " of " + name + ".");
+    }
+    else if (count > 1)
+    {
+        warnings.push_back("The " + std::to_string(count) + " new waves become waves " + std::to_string(first) +
+                           " to " + std::to_string(first + count - 1) + " of " + name + ".");
+    }
+    if (found == 1)
+    {
+        warnings.push_back("1 wave is already in the wave archives of the bank and isn't copied.");
+    }
+    else if (found > 1)
+    {
+        warnings.push_back(std::to_string(found) +
+                           " waves are already in the wave archives of the bank and aren't copied.");
+    }
+
+    const std::vector<uint32_t> users = edit::DsBanksOfWaveArchive(archive, wave_archive);
+    const auto others =
+        static_cast<std::size_t>(std::ranges::count_if(users, [bank](uint32_t each) { return each != bank; }));
+    if (count > 0 && others == 1)
+    {
+        warnings.push_back("1 other bank uses " + name + " too.");
+    }
+    else if (count > 0 && others > 1)
+    {
+        warnings.push_back(std::to_string(others) + " other banks use " + name + " too.");
+    }
+}
+
+} // namespace
+
+void OfferCopiedWaves(ReplaceView& view, const song::DsArchive& archive, uint32_t bank,
+                      std::span<const edit::DsInstrumentCopy> copies, std::optional<uint32_t> wave_archive)
+{
+    const edit::DsCopyPlan plan = edit::DsInstrumentCopyPlan(archive, bank, copies, wave_archive);
+    if (AsksForWaveArchive(archive, bank, plan))
+    {
+        OfferNewWaveArchives(view, archive, bank, plan.wave_archive);
+    }
+    if (!plan.refusal.empty() && view.error.empty())
+    {
+        view.error = plan.refusal;
+    }
+    else if (plan.refusal.empty() && (!plan.added.empty() || plan.found > 0))
+    {
+        AddNewWaveLines(view.warnings, archive, bank, plan.wave_archive, plan.first_added.value_or(0),
+                        plan.added.size(), plan.found);
+    }
+}
+
+ReplaceView MakeDsPasteView(const ReplaceSource& source, const edit::DsInstrumentCopy& copy, uint32_t bank,
+                            std::optional<uint32_t> wave_archive)
+{
+    const song::DsArchive& archive = *source.played.Ds();
+    ReplaceView view;
+    view.sequence = false;
+    view.title = "Paste Instrument";
+    view.action = "Paste";
+    view.heading = "Instrument";
+    view.source = format::Capitalized(copy.instrument.name + ", as program " + std::to_string(copy.to) + " of " +
+                                      song::DsBankName(archive, bank));
+    view.ds_bank = bank;
+
+    try
+    {
+        OfferCopiedWaves(view, archive, bank, std::span(&copy, 1), wave_archive);
+        view.result = edit::WithDsInstrumentCopies(*source.file, archive, bank, std::span(&copy, 1), wave_archive);
+    }
+    catch (const std::exception& error)
+    {
+        view.result.reset();
+        view.error = error.what();
+    }
+
+    return view;
+}
+
+DsWaveDrop DsWaveDropOf(const format::File& file, const song::DsArchive& archive, uint32_t bank,
+                        std::optional<std::pair<uint32_t, std::size_t>> region,
+                        std::span<const std::vector<uint8_t>> waves, std::optional<uint32_t> wave_archive)
+{
+    const edit::DsNewWaves added = edit::DsNewWavePlaces(archive, bank, waves.size(), wave_archive);
+    edit::DroppedDsWaves dropped = edit::WithDroppedDsWaves(edit::DsBankModelOf(archive, bank), region, added.places);
+    format::File made = edit::WithDsBankModel(edit::WithDsNewWaves(file, archive, added.wave_archive, waves), archive,
+                                              bank, dropped.bank);
+
+    return {std::move(dropped), std::move(made), added};
+}
+
+ReplaceView MakeDsWaveDropView(const ReplaceSource& source, uint32_t bank, const std::vector<std::string>& names,
+                               std::optional<std::pair<uint32_t, std::size_t>> region,
+                               std::span<const std::vector<uint8_t>> waves, std::optional<uint32_t> wave_archive)
+{
+    // The edit's name and programs don't depend on the wave archive.
+    const song::DsArchive& archive = *source.played.Ds();
+    const edit::DroppedDsWaves planned = edit::WithDroppedDsWaves(edit::DsBankModelOf(archive, bank), region,
+                                                                  std::vector<edit::DsWavePlace>(waves.size()));
+    ReplaceView view;
+    view.sequence = false;
+    view.title = planned.name;
+    view.action = region ? "Change" : "Add";
+    view.heading = names.size() == 1 ? "File" : "Files";
+    const std::string files = names.size() == 1 ? names.front() : std::to_string(names.size()) + " files";
+    const std::string bank_name = song::DsBankName(archive, bank);
+    view.source = region ? files + ", as the wave of program " + std::to_string(region->first) + " of " + bank_name
+                         : files + ", as " + ProgramsText(planned.programs) + " of " + bank_name;
+    view.ds_bank = bank;
+    view.new_wave_heading = "Wave archive";
+    const std::vector<uint32_t> named = edit::DsBankWaveArchives(archive, bank);
+    if (named.size() > 1)
+    {
+        OfferNewWaveArchives(view, archive, bank, wave_archive.value_or(named.front()));
+    }
+
+    try
+    {
+        DsWaveDrop drop = DsWaveDropOf(*source.file, archive, bank, region, waves, wave_archive);
+        AddNewWaveLines(view.warnings, archive, bank, drop.added.wave_archive, drop.added.places.front().wave,
+                        waves.size(), 0);
+        view.result = std::move(drop.file);
+    }
+    catch (const std::exception& error)
+    {
+        view.result.reset();
+        view.error = error.what();
+    }
+
+    return view;
 }
 
 } // namespace hokuto::app

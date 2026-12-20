@@ -105,13 +105,53 @@ edit::ProgramMap ChosenPrograms(const ReplaceView& view)
     edit::ProgramMap programs;
     for (const ProgramRow& row : view.programs)
     {
-        if (row.target != row.program.number)
+        if (!row.copy && row.target != row.program.number)
         {
             programs[row.program] = row.target;
         }
     }
 
     return programs;
+}
+
+std::map<edit::Program, OtherInstrument> ChosenCopies(const ReplaceView& view)
+{
+    std::map<edit::Program, OtherInstrument> copies;
+    for (const ProgramRow& row : view.programs)
+    {
+        if (row.copy)
+        {
+            copies[row.program] = *row.copy;
+        }
+    }
+
+    return copies;
+}
+
+OtherInstrument RowInstrument(const ReplaceView& view, const ProgramRow& row)
+{
+    return row.copy ? *row.copy : OtherInstrument{*view.ds_bank, static_cast<uint32_t>(row.target)};
+}
+
+std::optional<uint32_t> ChosenNewWaveArchive(const ReplaceView& view)
+{
+    if (view.new_wave_archive < 0 || static_cast<std::size_t>(view.new_wave_archive) >= view.new_wave_archives.size())
+    {
+        return std::nullopt;
+    }
+
+    return view.new_wave_archives[static_cast<std::size_t>(view.new_wave_archive)];
+}
+
+void TakeMidiChoices(ReplaceSource& source, const ReplaceView& view)
+{
+    source.midi_programs = ChosenPrograms(view);
+    source.midi_copies = ChosenCopies(view);
+    source.drum_notes = ChosenDrumNotes(view);
+    if (const std::optional<uint32_t> wave_archive = ChosenNewWaveArchive(view); wave_archive && view.ds_bank)
+    {
+        source.wave_archive_choices[*view.ds_bank] = *wave_archive;
+    }
 }
 
 format::MidiDrumNotes ChosenDrumNotes(const ReplaceView& view)

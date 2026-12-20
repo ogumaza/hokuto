@@ -4,6 +4,7 @@
 
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,8 @@
 
 #include "app/app.h"
 #include "app/app_internal.h"
+#include "app/replace_ds_views.h"
+#include "edit/ds_banks.h"
 #include "edit/ds_waves.h"
 #include "edit/dse_banks.h"
 #include "format/file.h"
@@ -168,6 +171,11 @@ void App::ApplyDsBankEdit(const BankEdit& bank_edit)
         DropWaveOnDsBank(*bank_edit.wave, bank_edit.drop);
         return;
     }
+    if (bank_edit.instrument)
+    {
+        DropInstrumentOnBank(*bank_edit.instrument);
+        return;
+    }
 
     // A new model or new slots build the archive again, and the view shows them at once.
     if (bank_edit.ds_model || bank_edit.ds_slots)
@@ -231,7 +239,7 @@ void App::ApplyDsBankEdit(const BankEdit& bank_edit)
 
 void App::DropFilesOnDsBank(const std::vector<std::string>& paths, const BankDrop& drop)
 {
-    std::vector<std::vector<uint8_t>> waves;
+    DsDroppedFiles files;
     for (const std::string& path : paths)
     {
         const std::filesystem::path file = xsflib::PathFromUtf8(path);
@@ -244,8 +252,9 @@ void App::DropFilesOnDsBank(const std::vector<std::string>& paths, const BankDro
 
         try
         {
-            waves.push_back(edit::IsDsWaveFile(bytes) ? edit::ReadIncomingDsWaveFile(bytes).bytes
-                                                      : edit::ReadIncomingDsWave(bytes).bytes);
+            files.waves.push_back(edit::IsDsWaveFile(bytes) ? edit::ReadIncomingDsWaveFile(bytes).bytes
+                                                            : edit::ReadIncomingDsWave(bytes).bytes);
+            files.names.push_back(name);
         }
         catch (const std::exception& error)
         {
@@ -254,22 +263,51 @@ void App::DropFilesOnDsBank(const std::vector<std::string>& paths, const BankDro
         }
     }
 
+    // Where the slots of the bank name two or more wave archives, the window asks which one takes the waves. Its view
+    // refuses what the drop refuses whatever the wave archive.
     try
     {
         FollowArchiveVersion();
-        const edit::DsNewWaves added = edit::DsNewWavePlaces(*played_.Ds(), *bank_editor_, waves.size());
-        edit::DroppedDsWaves dropped =
-            edit::WithDroppedDsWaves(edit::DsBankModelOf(*played_.Ds(), *bank_editor_),
-                                     DroppedDsRegion(*ds_bank_view_, bank_state_, drop), added.places);
-        format::File file =
-            edit::WithDsBankModel(edit::WithDsNewWaves(*Document(), *played_.Ds(), added.wave_archive, waves),
-                                  *played_.Ds(), *bank_editor_, dropped.bank);
-        DoDsBankDrop(std::move(dropped), std::move(file));
+        const song::DsArchive& archive = *played_.Ds();
+        const uint32_t bank = *bank_editor_;
+        files.region = DroppedDsRegion(*ds_bank_view_, bank_state_, drop);
+        const std::optional<uint32_t> wave_archive = NewWaveArchiveOf(new_wave_archives_, archive, bank);
+        if (edit::DsBankWaveArchives(archive, bank).size() > 1)
+        {
+            Replacement replacement{SourceAt(history_->Current(), played_.Ds(), bank, files.names.front()),
+                                    {},
+                                    std::nullopt,
+                                    std::nullopt,
+                                    {},
+                                    std::nullopt,
+                                    {}};
+            replacement.view =
+                MakeDsWaveDropView(replacement.source, bank, files.names, files.region, files.waves, wave_archive);
+            replacement.ds_drop = std::move(files);
+            replace_.shown = std::move(replacement);
+            return;
+        }
+
+        DsWaveDrop made = DsWaveDropOf(*Document(), archive, bank, files.region, files.waves, wave_archive);
+        DoDsBankDrop(std::move(made.dropped), std::move(made.file));
     }
     catch (const std::exception& error)
     {
         ShowMessage(error.what());
     }
+}
+
+void App::FinishDsWaveDrop()
+{
+    // The edit's name and programs don't depend on the wave archive.
+    KeepNewWaveArchive(replace_.shown->view);
+    const Replacement& shown = *replace_.shown;
+    edit::DroppedDsWaves dropped =
+        edit::WithDroppedDsWaves(edit::DsBankModelOf(*shown.source.played.Ds(), shown.source.sound),
+                                 shown.ds_drop->region, std::vector<edit::DsWavePlace>(shown.ds_drop->waves.size()));
+    format::File result = std::move(*replace_.shown->view.result);
+    replace_.shown.reset();
+    DoDsBankDrop(std::move(dropped), std::move(result));
 }
 
 void App::DropWaveOnDsBank(const BrowserPlace& place, const BankDrop& drop)

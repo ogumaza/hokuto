@@ -6,8 +6,10 @@
 #pragma once
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,6 +20,8 @@
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/sar/formats.h"
 
+#include "app/widgets.h"
+#include "edit/ds_banks.h"
 #include "edit/dse_files.h"
 #include "edit/files.h"
 #include "edit/gba_midi.h"
@@ -33,6 +37,32 @@
 
 namespace hokuto::app
 {
+
+// An instrument of a bank of the archive, by the bank's number and the program.
+struct OtherInstrument
+{
+    friend auto operator<=>(const OtherInstrument&, const OtherInstrument&) = default;
+
+    uint32_t bank = 0;
+    uint32_t program = 0;
+};
+
+// A bank of the archive: its number, its name and the programs that hold its instruments.
+struct BankPrograms
+{
+    uint32_t bank = 0;
+    std::string name;
+    std::vector<uint32_t> programs;
+};
+
+// The menu of a MIDI file's program on the DS: the programs of the song's bank, then the instruments of the archive's
+// other banks under each bank's name. `places` gives each item's instrument.
+struct InstrumentMenu
+{
+    std::vector<std::string> items;
+    std::vector<ComboSection> sections;
+    std::vector<OtherInstrument> places;
+};
 
 // What a replacement starts from: the version of the file, an archive that the version or an earlier one builds, where
 // each sound plays (edit::SoundPlaces), the sound, and the sequence file to put in, with the file's name. An import of
@@ -87,6 +117,17 @@ struct ReplaceSource
     edit::ProgramMap midi_programs;
     std::optional<uint32_t> midi_bank;
 
+    // On the DS: the instruments of other banks that the file's programs take, and each one's copy at a free program of
+    // the song's bank. The edit makes the copies (edit::WithDsInstrumentCopies). `copies_error` says why a copy can't
+    // be made. `ds_banks` holds the programs of the archive's banks for the rows' menus, read once.
+    std::map<edit::Program, OtherInstrument> midi_copies;
+    std::vector<edit::DsInstrumentCopy> ds_copies;
+    std::string copies_error;
+    std::shared_ptr<const std::vector<BankPrograms>> ds_banks;
+
+    // On the DS: the wave archive that takes the new waves of a bank, by the bank (NewWaveArchiveOf).
+    std::map<uint32_t, uint32_t> wave_archive_choices;
+
     // On DSE: the tracks or the bank that come in.
     std::optional<edit::DseIncomingSong> dse_song;
     std::optional<ntdlib::dse::WaveBank> dse_bank;
@@ -104,13 +145,15 @@ struct ReplaceStart
 };
 
 // A program that the new commands select, the bank in its slot of the sound, the bank's programs, and the program that
-// takes its place. A slot without a bank has no name and no programs.
+// takes its place. A slot without a bank has no name and no programs. On the DS, the program can instead take `copy`,
+// an instrument of another bank. The copy comes into the sound's bank at `target`.
 struct ProgramRow
 {
     edit::Program program;
     std::string bank;
     std::vector<uint32_t> choices;
     int target = 0;
+    std::optional<OtherInstrument> copy;
 };
 
 // A note of MIDI's drum channel and what plays it: a program of the bank, or -1 for the program that the file sets for
@@ -252,6 +295,20 @@ struct ReplaceView
     bool preparing = false;
     bool previewing = false;
 
+    // On the DS, the menu of the programs' rows (`programs`), and the song's bank. Each row's button plays the
+    // instrument that the row's menu shows. `played_row` is the row whose instrument plays.
+    std::shared_ptr<const InstrumentMenu> instrument_menu;
+    std::optional<uint32_t> ds_bank;
+    std::optional<std::size_t> played_row;
+
+    // On the DS, the menu of the wave archives of a bank that can take new waves: copied instruments' waves, or dropped
+    // WAV and SWAV files. It holds the wave archives, their names, and the chosen one by its place in the list, under
+    // `new_wave_heading`. The menu shows when the list isn't empty.
+    std::vector<uint32_t> new_wave_archives;
+    std::vector<std::string> new_wave_names;
+    int new_wave_archive = -1;
+    std::string new_wave_heading = "Copied waves";
+
     // The groups of the archive (edit::GroupOptions), and those that the item joins, by their indices in the archive's
     // group table. A menu lists the groups when `offers_groups` says so: when Hokuto can read the archive's tables.
     // `new_groups` holds the names of the new groups that the item joins. A new group's name can't be among
@@ -310,6 +367,7 @@ enum class ReplaceChoice
     kReplace, // Replace or Import, once the edit can be made
     kChange,  // another start, another program for a row, the tracks, another encoding, another name or another model
     kPlay,    // Play: the new wave, the new stream or the mapping
+    kPlayRow, // a row's button: the instrument that the row's menu shows (ReplaceView::played_row)
     kStop,    // Stop, while the preview plays
 };
 
@@ -334,6 +392,21 @@ edit::GbaVoiceMap ChosenGbaVoices(const ReplaceView& view);
 
 // The programs that the rows of `view` put in the place of others.
 edit::ProgramMap ChosenPrograms(const ReplaceView& view);
+
+// The instruments of other banks that the rows of `view` choose, by the program that each one takes the place of.
+std::map<edit::Program, OtherInstrument> ChosenCopies(const ReplaceView& view);
+
+// The instrument that `row`, a row of `view` on the DS, plays: the instrument of another bank that the row copies, or
+// else the program of the song's bank (ReplaceView::ds_bank) that the row takes. `view.ds_bank` has to be set.
+OtherInstrument RowInstrument(const ReplaceView& view, const ProgramRow& row);
+
+// The wave archive chosen in the menu of `view` for new waves on the DS, or nothing where the view has no menu.
+std::optional<uint32_t> ChosenNewWaveArchive(const ReplaceView& view);
+
+// Sets the choices of the rows of `view` for a MIDI file in `source`: the programs (ChosenPrograms), the instruments of
+// other banks (ChosenCopies), the drum notes (ChosenDrumNotes) and the wave archive of the copies' new waves
+// (ChosenNewWaveArchive).
+void TakeMidiChoices(ReplaceSource& source, const ReplaceView& view);
 
 // The moves and fixed values chosen in the rows of `view`.
 edit::VariableMap ChosenVariables(const ReplaceView& view);

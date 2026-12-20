@@ -128,6 +128,7 @@ void App::ListDsBrowser()
         browser_[kBanksGroup].items.back().edit = kOpenBankEditor;
         browser_[kBanksGroup].items.back().children_edit = kOpenBankEditor;
         browser_[kBanksGroup].items.back().replaces = true;
+        browser_[kBanksGroup].items.back().children_drag = kInstrumentPayload;
     }
     for (const uint32_t wave_archive : song::DsWaveArchives(archive))
     {
@@ -137,7 +138,7 @@ void App::ListDsBrowser()
         browser_[kWavesGroup].items.back().replaces = true;
         browser_[kWavesGroup].items.back().children_replace = true;
         browser_[kWavesGroup].items.back().children_edit = kWaveProperties;
-        browser_[kWavesGroup].items.back().children_drag = true;
+        browser_[kWavesGroup].items.back().children_drag = kWavePayload;
     }
 }
 

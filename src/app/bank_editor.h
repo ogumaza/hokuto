@@ -8,7 +8,8 @@
 // A wave dropped from the browser, or a WAV file or a wave file dropped from the system, makes a region. On the map,
 // one wave dropped on a region gives the region the wave. Other drops make a region of one key at each wave, from the
 // key under the drop up. A drum kit is such a map. Waves dropped on the list of programs make an instrument each, at
-// the free programs, with one region over every key and velocity.
+// the free programs, with one region over every key and velocity. An instrument of a bank dropped there, or pasted with
+// Edit > Paste, comes in as a copy at the first free program.
 //
 // A GBA voice group shows its programs the same way. A key split shows its runs of keys, and a drum kit its keys, each
 // with the voice that it plays. The fields edit a voice's values in place: a sample's sample and pitch, a square wave's
@@ -60,7 +61,8 @@ inline std::string BankEditorTitle(const std::string& name)
 
 // What the user did in the Bank Editor. `model` is the bank's new model, with the action's name and details for the
 // Undo History. `refused` holds a message for an edit that the bank can't take. `wave` names a wave that the user
-// dropped from the browser, and `drop` where it landed. On the GBA, `gba_voice` contains a voice's new values at its
+// dropped from the browser, and `drop` where it landed. `instrument` names an instrument of a bank that the user
+// dropped from the browser on the list of programs. On the GBA, `gba_voice` contains a voice's new values at its
 // address, and gets a new pattern when `gba_new_pattern` is set. `gba_pattern` contains a wave's new pattern at the
 // pattern's address. `gba_new` contains new voices at their programs, and `gba_cleared` the address of a voice to
 // clear. `gba_rows` contains a key split or a drum kit with the rows that its new tables contain, and
@@ -85,6 +87,7 @@ struct BankEdit
     std::string details;
     std::string refused;
     std::optional<BrowserPlace> wave;
+    std::optional<BrowserPlace> instrument;
     BankDrop drop;
 };
 
@@ -124,12 +127,14 @@ enum class RegionPart
 // keys and velocities that the user types. A sample of another of the GBA's drivers uses `typed_rate` and
 // `typed_loop`, the rate and the loop's start that the user types.
 // `typed_waiting` keeps the text of a typed field that the user ended while the program was busy (WaitingValues).
+// `focused` is set while the window or its menu bar has the focus, for Edit > Copy and Paste.
 // The program sets `settling` while it is busy only until it has settled the last edit: it lays out the edit's files
 // or builds its archive. A press on Add, Duplicate or Delete then waits in `waiting_press`, with the program that
 // was selected, and makes its edit in the first frame that takes edits.
 struct BankEditorState
 {
     bool reveal = true;
+    bool focused = false;
     std::optional<uint32_t> program;
     std::optional<std::pair<int, int>> region;
     std::optional<RegionPart> dragging;

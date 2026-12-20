@@ -230,11 +230,25 @@ void App::Execute(Command command)
         key_editor_.request = KeyRequest::kCut;
         break;
 
+    // In the Bank Editor, Copy and Paste take the selected instrument.
     case Command::kCopy:
+        if (PastesInstrument())
+        {
+            CopyInstrument();
+            break;
+        }
         key_editor_.request = KeyRequest::kCopy;
         break;
 
     case Command::kPaste:
+        if (PastesInstrument())
+        {
+            if (copied_instrument_)
+            {
+                PasteInstrument(*copied_instrument_);
+            }
+            break;
+        }
         key_editor_.request = KeyRequest::kPaste;
         break;
 
@@ -601,9 +615,11 @@ bool App::IsEnabled(Command command) const
     case Command::kCut:
         return key_editor_open_ && key_editor_.focused && !key_editor_.selected.empty() && !typing && settled;
     case Command::kCopy:
-        return key_editor_open_ && key_editor_.focused && !key_editor_.selected.empty() && !typing;
+        return (key_editor_open_ && key_editor_.focused && !key_editor_.selected.empty() && !typing) ||
+               (PastesInstrument() && bank_state_.program.has_value() && !typing);
     case Command::kPaste:
-        return key_editor_open_ && key_editor_.focused && !key_editor_.clipboard.empty() && !typing && settled;
+        return (key_editor_open_ && key_editor_.focused && !key_editor_.clipboard.empty() && !typing && settled) ||
+               (PastesInstrument() && copied_instrument_.has_value() && !typing);
     case Command::kSelectAll:
         return !typing && ((key_editor_open_ && key_editor_.focused) || (list_editor_open_ && list_editor_.focused));
     case Command::kAddTrack:

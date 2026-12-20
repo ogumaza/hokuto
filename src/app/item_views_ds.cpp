@@ -222,10 +222,8 @@ WaveView MakeDsWaveView(const song::DsArchive& archive, uint32_t wave_archive, u
 {
     namespace sdat = ntdlib::sdat;
     const edit::DsWaveValues values = edit::DsWaveValuesOf(archive, wave_archive, wave);
-    const sdat::Archive& sdat_archive = archive.archive;
-    const sdat::WaveArchive parsed = sdat::WaveArchive::Parse(
-        sdat_archive.File(sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits));
-    const sdat::Wave& present = parsed.waves[wave];
+    const edit::DsWaveArchiveFile found = edit::DsWaveArchiveOf(archive, wave_archive);
+    const sdat::Wave& present = found.parsed.waves[wave];
 
     // The window uses the names of the encodings on the later consoles. Another encoding makes the wave again.
     const sar::WaveEncoding encoding = sar::EncodingOf(present.encoding);
@@ -244,10 +242,8 @@ WaveView MakeDsWaveView(const song::DsArchive& archive, uint32_t wave_archive, u
 
     // The banks whose slots name the wave archive, and the programs whose regions play the wave from that slot.
     view.reach = DsWaveReach(archive, wave_archive, wave);
-    view.sizes.push_back(
-        song::DsWaveArchiveName(archive, wave_archive) + ": " +
-        Grouped(sdat_archive.files[sdat_archive.wave_archives[wave_archive]->file_id & sdat::kFileIdBits].size) +
-        " bytes");
+    view.sizes.push_back(song::DsWaveArchiveName(archive, wave_archive) + ": " +
+                         Grouped(archive.archive.files[found.file_id].size) + " bytes");
     view.sizes.emplace_back("Only a new encoding changes the size.");
 
     return view;

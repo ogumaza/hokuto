@@ -4,7 +4,6 @@
 // a file, with their wave data and warnings.
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -650,8 +649,7 @@ ReplaceView MakeWiiFileReplaceView(const ReplaceSource& source, const edit::Inco
     ReplaceView view;
     view.sequence = false;
     view.title = "Replace " + ReplacedName(archive, incoming.kind, source.sound);
-    view.heading = file;
-    view.heading[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(view.heading[0])));
+    view.heading = format::Capitalized(file);
     view.source = WiiIncomingSource(source, incoming);
     view.result = std::move(result);
     view.error = std::move(error);

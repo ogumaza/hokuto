@@ -831,6 +831,8 @@ void App::ShowPlay(ArchivePlay play)
     // The zones show no sequence until the user chooses one, and the transport runs over the empty song. The editors
     // of the last archive's items close.
     copied_track_.reset();
+    copied_instrument_.reset();
+    new_wave_archives_.clear();
     InstallPlay(std::move(play.version), std::move(play.played), std::move(play.sequences),
                 std::move(play.start_fields));
     sequence_.reset();
@@ -915,7 +917,7 @@ std::vector<BrowserGroup> App::ListedBrowserOf(std::size_t archive)
     {
         for (BrowserItem& item : group.items)
         {
-            item.children_drag = false;
+            item.children_drag = nullptr;
         }
     }
 
@@ -938,6 +940,8 @@ void App::ShowFront(std::size_t left)
     CloseSequence();
     CloseItemEditors();
     copied_track_.reset();
+    copied_instrument_.reset();
+    new_wave_archives_.clear();
     kept.version = archive_version_;
     kept.played = played_;
     kept.sequences = file_sequences_;

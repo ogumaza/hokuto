@@ -29,8 +29,9 @@ namespace hokuto::app
 // set. A click plays a child. A click plays an item without children too while `plays` is set, such as a wave sound.
 // `edit` names the menu item that opens the item in its editor, such as a bank in the Bank Editor, and a double-click
 // does the same. Without `edits`, the menu item shows disabled, with `edit_note` in its tooltip, and a double-click
-// opens nothing. `children_edit` does this for the children. The children drag while `children_drag` is set: a wave
-// archive's waves drag to the Bank Editor. The search finds an item by its children's names while `children_found` is
+// opens nothing. `children_edit` does this for the children. The children drag while `children_drag` names the type of
+// their payload: a wave archive's waves drag to the Bank Editor (kWavePayload), and so do a bank's instruments
+// (kInstrumentPayload). The search finds an item by its children's names while `children_found` is
 // set: a wave sound file's children name its wave sounds. An item whose file the archive lacks shows grey with its
 // children, and `missing` says why in their tooltips (song::MissingGroupNote). `number` is the item's index among the
 // archive's sounds, banks or wave archives, and `child_numbers` contains the numbers of the children: a bank's
@@ -52,13 +53,17 @@ struct BrowserItem
     bool edits = true;
     std::string edit_note;
     std::string children_edit;
-    bool children_drag = false;
+    const char* children_drag = nullptr;
     bool children_found = false;
     std::string missing;
 };
 
 // The type of the payload of a wave that the user drags from the browser. The payload holds the wave's BrowserPlace.
 inline constexpr char kWavePayload[] = "HOKUTO_WAVE";
+
+// The type of the payload of a bank's instrument that the user drags from the browser. The payload holds the
+// instrument's BrowserPlace.
+inline constexpr char kInstrumentPayload[] = "HOKUTO_INSTRUMENT";
 
 // A group of the file's items in the browser, such as its sequences.
 struct BrowserGroup

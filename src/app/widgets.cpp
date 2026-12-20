@@ -812,15 +812,30 @@ bool Matches(std::string_view item, std::string_view filter)
     return filter.empty() || std::search(item.begin(), item.end(), filter.begin(), filter.end(), same) != item.end();
 }
 
+int SectionOf(std::span<const ComboSection> sections, std::size_t item)
+{
+    const auto after = std::ranges::upper_bound(sections, item, {}, &ComboSection::first);
+    return static_cast<int>(after - sections.begin()) - 1;
+}
+
 bool FilteredCombo(const char* id, const std::vector<std::string>& items, int& chosen, const char* none,
-                   std::array<char, 128>& filter, float width)
+                   std::array<char, 128>& filter, float width, std::span<const ComboSection> sections,
+                   const char* preview)
 {
     const bool listed = chosen >= 0 && static_cast<std::size_t>(chosen) < items.size();
+    std::string shown_text = preview != nullptr ? preview
+                             : listed           ? items[static_cast<std::size_t>(chosen)]
+                             : none != nullptr  ? none
+                                                : "";
+    if (preview == nullptr && listed)
+    {
+        if (const int section = SectionOf(sections, static_cast<std::size_t>(chosen)); section >= 0)
+        {
+            shown_text = sections[static_cast<std::size_t>(section)].heading + ": " + shown_text;
+        }
+    }
     ImGui::SetNextItemWidth(width);
-    const std::string preview = ComboPreview(listed            ? items[static_cast<std::size_t>(chosen)]
-                                             : none != nullptr ? none
-                                                               : "");
-    if (!ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLargest))
+    if (!ImGui::BeginCombo(id, ComboPreview(shown_text).c_str(), ImGuiComboFlags_HeightLargest))
     {
         return false;
     }
@@ -837,29 +852,46 @@ bool FilteredCombo(const char* id, const std::vector<std::string>& items, int& c
     const bool entered = ImGui::InputTextWithHint("##filter", "Search", filter.data(), filter.size(),
                                                   ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::PopStyleVar();
+
+    // The rows: the items that match, each section's heading over them, as -2 minus the section's index.
     std::vector<int> shown;
+    std::size_t found = 0;
+    int last_found = -1;
     if (none != nullptr && Matches(none, filter.data()))
     {
         shown.push_back(-1);
+        ++found;
     }
+    int heading_shown = -1;
     for (std::size_t i = 0; i < items.size(); i++)
     {
-        if (Matches(items[i], filter.data()))
+        const int section = SectionOf(sections, i);
+        const bool heading_matches =
+            section >= 0 && Matches(sections[static_cast<std::size_t>(section)].heading, filter.data());
+        if (!heading_matches && !Matches(items[i], filter.data()))
         {
-            shown.push_back(static_cast<int>(i));
+            continue;
         }
+        if (section >= 0 && section != heading_shown)
+        {
+            shown.push_back(-2 - section);
+            heading_shown = section;
+        }
+        shown.push_back(static_cast<int>(i));
+        ++found;
+        last_found = static_cast<int>(i);
     }
-    if (shown.empty())
+    if (found == 0)
     {
         MutedText("No matches");
     }
 
     // Return in the field chooses the one item left and closes the menu, like a click on the item.
     bool changed = false;
-    if (entered && shown.size() == 1)
+    if (entered && found == 1)
     {
-        changed = shown.front() != chosen;
-        chosen = shown.front();
+        changed = last_found != chosen;
+        chosen = last_found;
         ImGui::CloseCurrentPopup();
     }
 
@@ -874,6 +906,11 @@ bool FilteredCombo(const char* id, const std::vector<std::string>& items, int& c
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
         {
             const int i = shown[static_cast<std::size_t>(row)];
+            if (i <= -2)
+            {
+                MutedText(sections[static_cast<std::size_t>(-2 - i)].heading.c_str());
+                continue;
+            }
             ImGui::PushID(i);
             const char* label = i < 0 ? none : items[static_cast<std::size_t>(i)].c_str();
             if (ImGui::Selectable(label, i == chosen))

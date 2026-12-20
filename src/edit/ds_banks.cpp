@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -22,6 +23,7 @@
 #include "xsflib/text.h"
 
 #include "edit/ds_files.h"
+#include "edit/ds_waves.h"
 #include "edit/messages.h"
 #include "edit/native_runs.h"
 #include "format/archive.h"
@@ -142,6 +144,35 @@ bool OneRegion(const sdat::Instrument& instrument)
 {
     return instrument.type != sdat::InstrumentType::kNone && instrument.type != sdat::InstrumentType::kDrumSet &&
            instrument.type != sdat::InstrumentType::kKeySplit;
+}
+
+// Wave archive `wave_archive` of `archive` as ntdlib reads it. `read` keeps each wave archive once it is read. Throws
+// std::invalid_argument as DsWaveArchiveOf does.
+const sdat::WaveArchive& ReadOnce(std::map<uint32_t, sdat::WaveArchive>& read, const song::DsArchive& archive,
+                                  uint32_t wave_archive)
+{
+    auto found = read.find(wave_archive);
+    if (found == read.end())
+    {
+        found = read.emplace(wave_archive, DsWaveArchiveOf(archive, wave_archive).parsed).first;
+    }
+
+    return found->second;
+}
+
+// The wave archives of bank `bank` (DsBankWaveArchives). Throws std::invalid_argument with a message for the user where
+// `wave_archive` is given and no slot names it.
+std::vector<uint32_t> NamedWaveArchives(const song::DsArchive& archive, uint32_t bank,
+                                        std::optional<uint32_t> wave_archive)
+{
+    std::vector<uint32_t> named = DsBankWaveArchives(archive, bank);
+    if (wave_archive && std::ranges::find(named, *wave_archive) == named.end())
+    {
+        throw std::invalid_argument("No slot of the bank names " + song::DsWaveArchiveName(archive, *wave_archive) +
+                                    ". Choose it under Wave Archives… first.");
+    }
+
+    return named;
 }
 
 } // namespace
@@ -456,24 +487,18 @@ sdat::Bank WithDsRegionWave(sdat::Bank bank, uint32_t program, std::size_t regio
     return bank;
 }
 
-DsNewWaves DsNewWavePlaces(const song::DsArchive& archive, uint32_t bank, std::size_t count)
+DsNewWaves DsNewWavePlaces(const song::DsArchive& archive, uint32_t bank, std::size_t count,
+                           std::optional<uint32_t> wave_archive)
 {
-    const sdat::Archive& tables = archive.archive;
-    CheckDsRecord(tables.banks, bank, "bank");
-
-    const std::array<uint16_t, 4>& slots = tables.banks[bank]->wave_archives;
-    const auto named = [&tables](uint16_t wave_archive)
-    {
-        return wave_archive < tables.wave_archives.size() && tables.wave_archives[wave_archive];
-    };
-    const auto slot = std::ranges::find_if(slots, named);
-    if (slot == slots.end())
+    CheckDsRecord(archive.archive.banks, bank, "bank");
+    const std::vector<uint32_t> named = NamedWaveArchives(archive, bank, wave_archive);
+    if (named.empty())
     {
         throw std::invalid_argument("The bank has no wave archive. Choose one under Wave Archives… first.");
     }
 
     DsNewWaves added;
-    added.wave_archive = *slot;
+    added.wave_archive = wave_archive.value_or(named.front());
     const std::size_t first = song::DsWaveCount(archive, added.wave_archive);
     if (first + count > kMostDsWaves)
     {
@@ -481,12 +506,49 @@ DsNewWaves DsNewWavePlaces(const song::DsArchive& archive, uint32_t bank, std::s
                                     " would have more than 65,536, the most that a region can refer to.");
     }
 
+    const uint16_t slot = *DsSlotOfWaveArchive(archive, bank, added.wave_archive);
     for (std::size_t k = 0; k < count; k++)
     {
-        added.places.push_back({static_cast<uint16_t>(slot - slots.begin()), static_cast<uint16_t>(first + k)});
+        added.places.push_back({slot, static_cast<uint16_t>(first + k)});
     }
 
     return added;
+}
+
+std::vector<uint32_t> DsBankWaveArchives(const song::DsArchive& archive, uint32_t bank)
+{
+    const sdat::Archive& tables = archive.archive;
+    std::vector<uint32_t> named;
+    if (bank >= tables.banks.size() || !tables.banks[bank])
+    {
+        return named;
+    }
+
+    for (const uint16_t wave_archive : tables.banks[bank]->wave_archives)
+    {
+        if (wave_archive < tables.wave_archives.size() && tables.wave_archives[wave_archive] &&
+            std::ranges::find(named, wave_archive) == named.end())
+        {
+            named.push_back(wave_archive);
+        }
+    }
+
+    return named;
+}
+
+std::vector<uint32_t> DsBanksOfWaveArchive(const song::DsArchive& archive, uint32_t wave_archive)
+{
+    std::vector<uint32_t> banks;
+    for (uint32_t bank = 0; bank < archive.archive.banks.size(); bank++)
+    {
+        const std::optional<sdat::BankInfo>& info = archive.archive.banks[bank];
+        if (info && std::ranges::find(info->wave_archives, wave_archive) != info->wave_archives.end())
+        {
+            banks.push_back(bank);
+        }
+    }
+
+    return banks;
 }
 
 std::optional<uint16_t> DsSlotOfWaveArchive(const song::DsArchive& archive, uint32_t bank, uint32_t wave_archive)
@@ -519,9 +581,20 @@ DroppedDsWaves WithDroppedDsWaves(sdat::Bank bank, std::optional<std::pair<uint3
                 {region->first}};
     }
 
+    std::vector<uint32_t> programs = FreeDsPrograms(bank, waves.size());
+    for (std::size_t k = 0; k < waves.size(); k++)
+    {
+        bank = WithNewDsInstrument(std::move(bank), programs[k], NewDsRegion(waves[k]));
+    }
+
+    return {std::move(bank), xsflib::Plural(waves.size(), "Add Instrument", "Add Instruments"), std::move(programs)};
+}
+
+std::vector<uint32_t> FreeDsPrograms(const sdat::Bank& bank, std::size_t count, std::span<const uint32_t> taken)
+{
     std::vector<uint32_t> programs;
     uint32_t next = 0;
-    for (const DsWavePlace& wave : waves)
+    while (programs.size() < count)
     {
         const std::optional<uint32_t> program = FreeDsProgram(bank, next);
         if (!program)
@@ -529,12 +602,245 @@ DroppedDsWaves WithDroppedDsWaves(sdat::Bank bank, std::optional<std::pair<uint3
             throw std::invalid_argument(kNoFreeProgramLeft);
         }
 
-        bank = WithNewDsInstrument(std::move(bank), *program, NewDsRegion(wave));
-        programs.push_back(*program);
+        if (std::ranges::find(taken, *program) == taken.end())
+        {
+            programs.push_back(*program);
+        }
         next = *program + 1;
     }
 
-    return {std::move(bank), xsflib::Plural(waves.size(), "Add Instrument", "Add Instruments"), std::move(programs)};
+    return programs;
+}
+
+DsCopiedInstrument DsInstrumentOf(const song::DsArchive& archive, uint32_t bank, uint32_t program)
+{
+    // Each refusal names the instrument.
+    const sdat::Archive& tables = archive.archive;
+    DsCopiedInstrument copied;
+    copied.name = "program " + std::to_string(program) + " of " + song::DsBankName(archive, bank);
+    const std::string refusal = "Can't copy " + copied.name + ". ";
+    try
+    {
+        sdat::Bank model = DsBankModelOf(archive, bank);
+        copied.instrument = InstrumentAt(model, program);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        throw std::invalid_argument(refusal + error.what());
+    }
+
+    copied.instrument.offset = 0;
+    copied.wave_archives = tables.banks[bank]->wave_archives;
+
+    // Each wave that a region plays comes once from its wave archive, read once.
+    std::map<uint32_t, sdat::WaveArchive> read;
+    for (const sdat::Region& region : DsWaveRegionsOf(copied.instrument))
+    {
+        const uint16_t wave_archive = region.wave_archive < copied.wave_archives.size()
+                                          ? copied.wave_archives[region.wave_archive]
+                                          : kNoWaveArchive;
+        if (wave_archive >= tables.wave_archives.size() || !tables.wave_archives[wave_archive])
+        {
+            throw std::invalid_argument(refusal + "A region plays a wave of slot " +
+                                        std::to_string(region.wave_archive) + ". The slot has no wave archive.");
+        }
+
+        const std::pair<uint32_t, uint32_t> key(wave_archive, region.wave);
+        if (copied.waves.contains(key))
+        {
+            continue;
+        }
+
+        const sdat::WaveArchive* parsed = nullptr;
+        try
+        {
+            parsed = &ReadOnce(read, archive, wave_archive);
+        }
+        catch (const std::invalid_argument& error)
+        {
+            throw std::invalid_argument(refusal + error.what());
+        }
+
+        if (region.wave >= parsed->waves.size())
+        {
+            throw std::invalid_argument(refusal + song::DsWaveArchiveName(archive, wave_archive) + " has no wave " +
+                                        std::to_string(region.wave) + ".");
+        }
+
+        copied.waves[key] = sdat::WaveBytes(parsed->waves[region.wave]);
+    }
+
+    return copied;
+}
+
+DsCopyPlan DsInstrumentCopyPlan(const song::DsArchive& archive, uint32_t bank, std::span<const DsInstrumentCopy> copies,
+                                std::optional<uint32_t> wave_archive)
+{
+    std::vector<uint32_t> order = NamedWaveArchives(archive, bank, wave_archive);
+
+    // The wave archives of the bank, the chosen one first. Each one's waves are read once.
+    DsCopyPlan plan;
+    if (!order.empty())
+    {
+        plan.wave_archive = wave_archive.value_or(order.front());
+        std::ranges::stable_partition(order, [&plan](uint32_t each) { return each == plan.wave_archive; });
+    }
+    std::map<uint32_t, std::vector<std::vector<uint8_t>>> read;
+    const auto waves_of = [&](uint32_t each) -> const std::vector<std::vector<uint8_t>>&
+    {
+        auto found = read.find(each);
+        if (found != read.end())
+        {
+            return found->second;
+        }
+
+        // A wave archive that can't be read contains none of the waves.
+        std::vector<std::vector<uint8_t>> waves;
+        try
+        {
+            for (const sdat::Wave& wave : DsWaveArchiveOf(archive, each).parsed.waves)
+            {
+                waves.push_back(sdat::WaveBytes(wave));
+            }
+        }
+        catch (const std::invalid_argument&)
+        {
+            waves.clear();
+        }
+
+        return read.emplace(each, std::move(waves)).first->second;
+    };
+
+    // Rule 1: the wave archive of the copy's wave is in a slot, with the same bytes at the same number.
+    const auto kept = [&](const std::pair<uint32_t, uint32_t>& key,
+                          std::span<const uint8_t> bytes) -> std::optional<DsWavePlace>
+    {
+        const std::optional<uint16_t> slot = DsSlotOfWaveArchive(archive, bank, key.first);
+        if (!slot || std::ranges::find(order, key.first) == order.end())
+        {
+            return std::nullopt;
+        }
+
+        const std::vector<std::vector<uint8_t>>& waves = waves_of(key.first);
+        const bool same = key.second < waves.size() && std::ranges::equal(waves[key.second], bytes);
+
+        return same ? std::optional(DsWavePlace{*slot, static_cast<uint16_t>(key.second)}) : std::nullopt;
+    };
+
+    // Rule 2: a wave archive of the bank contains the same bytes.
+    const auto same_bytes = [&](std::span<const uint8_t> bytes) -> std::optional<DsWavePlace>
+    {
+        for (const uint32_t each : order)
+        {
+            const std::vector<std::vector<uint8_t>>& waves = waves_of(each);
+            const auto same =
+                std::ranges::find_if(waves, [&](const auto& wave) { return std::ranges::equal(wave, bytes); });
+            if (same != waves.end() && same - waves.begin() <= 0xFFFF)
+            {
+                return DsWavePlace{*DsSlotOfWaveArchive(archive, bank, each),
+                                   static_cast<uint16_t>(same - waves.begin())};
+            }
+        }
+
+        return std::nullopt;
+    };
+
+    // Each wave of the copies, once, by the first rule that fits. Rule 3: every other wave is new, in the order of the
+    // copies. Two waves of the copies with the same bytes go in once.
+    std::map<std::pair<uint32_t, uint32_t>, std::size_t> added_keys;
+    for (const DsInstrumentCopy& copy : copies)
+    {
+        for (const auto& [key, bytes] : copy.instrument.waves)
+        {
+            if (plan.places.contains(key) || added_keys.contains(key))
+            {
+                continue;
+            }
+
+            if (const std::optional<DsWavePlace> place = kept(key, bytes))
+            {
+                plan.places[key] = *place;
+            }
+            else if (const std::optional<DsWavePlace> other = same_bytes(bytes))
+            {
+                plan.places[key] = *other;
+                plan.found++;
+            }
+            else
+            {
+                const auto same =
+                    std::ranges::find_if(plan.added, [&](const auto& wave) { return std::ranges::equal(wave, bytes); });
+                added_keys[key] = static_cast<std::size_t>(same - plan.added.begin());
+                if (same == plan.added.end())
+                {
+                    plan.added.push_back(bytes);
+                }
+            }
+        }
+    }
+
+    // The new waves' places in the chosen wave archive.
+    if (plan.added.empty())
+    {
+        return plan;
+    }
+    try
+    {
+        const DsNewWaves places = DsNewWavePlaces(archive, bank, plan.added.size(), wave_archive);
+        CheckDsWaveLayout(archive, places.wave_archive);
+        for (const auto& [key, index] : added_keys)
+        {
+            plan.places[key] = places.places[index];
+        }
+        plan.first_added = places.places.front().wave;
+    }
+    catch (const std::invalid_argument& error)
+    {
+        plan.refusal = error.what();
+    }
+
+    return plan;
+}
+
+format::File WithDsInstrumentCopies(const format::File& file, const song::DsArchive& archive, uint32_t bank,
+                                    std::span<const DsInstrumentCopy> copies, std::optional<uint32_t> wave_archive)
+{
+    sdat::Bank model = DsBankModelOf(archive, bank);
+    const DsCopyPlan plan = DsInstrumentCopyPlan(archive, bank, copies, wave_archive);
+    if (!plan.refusal.empty())
+    {
+        throw std::invalid_argument(plan.refusal);
+    }
+
+    // Each copy's regions play their waves from the bank's slots.
+    for (const DsInstrumentCopy& copy : copies)
+    {
+        sdat::Instrument instrument = copy.instrument.instrument;
+        const auto place = [&](sdat::Region& region)
+        {
+            if (region.type != sdat::InstrumentType::kPcm ||
+                region.wave_archive >= copy.instrument.wave_archives.size())
+            {
+                return;
+            }
+
+            const std::pair<uint32_t, uint32_t> key(copy.instrument.wave_archives[region.wave_archive], region.wave);
+            if (const auto goes = plan.places.find(key); goes != plan.places.end())
+            {
+                region.wave_archive = goes->second.slot;
+                region.wave = goes->second.wave;
+            }
+        };
+        place(instrument.region);
+        std::ranges::for_each(instrument.regions, place);
+        MakeRoom(model, copy.to);
+        model.instruments[copy.to] = std::move(instrument);
+    }
+
+    const format::File with_waves =
+        plan.added.empty() ? file : WithDsNewWaves(file, archive, plan.wave_archive, plan.added);
+
+    return WithDsBankModel(with_waves, archive, bank, model);
 }
 
 sdat::Bank WithDsSplit(sdat::Bank bank, uint32_t program, std::size_t region, int key)

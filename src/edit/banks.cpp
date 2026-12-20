@@ -19,6 +19,7 @@
 #include "ntdlib/rsar/convert.h"
 #include "ntdlib/rsar/formats.h"
 #include "ntdlib/rsar/wave_file.h"
+#include "ntdlib/sar/bank_edit.h"
 #include "ntdlib/sar/bank_file.h"
 #include "ntdlib/sar/formats.h"
 #include "ntdlib/sar/tables.h"
@@ -78,6 +79,14 @@ void AddToOrder(sar::BankFile& bank, uint32_t program)
     {
         bank.order.push_back(program);
     }
+}
+
+// Puts `instrument` at program `to`, a program without one. Throws as MakeRoom does.
+void PutInstrument(sar::BankFile& bank, uint32_t to, sar::BankFile::Instrument instrument)
+{
+    MakeRoom(bank, to);
+    bank.instruments[to] = std::move(instrument);
+    AddToOrder(bank, to);
 }
 
 // The table of instruments ends at the last program with one.
@@ -340,10 +349,7 @@ sar::BankFile WithNewInstrument(sar::BankFile bank, uint32_t program, std::optio
 
 sar::BankFile WithInstrumentCopy(sar::BankFile bank, uint32_t from, uint32_t to)
 {
-    sar::BankFile::Instrument copy = InstrumentAt(bank, from);
-    MakeRoom(bank, to);
-    bank.instruments[to] = std::move(copy);
-    AddToOrder(bank, to);
+    PutInstrument(bank, to, InstrumentAt(bank, from));
 
     return bank;
 }
@@ -390,6 +396,30 @@ sar::BankFile WithRegions(sar::BankFile bank, uint32_t program, std::vector<Regi
 
     bank.instruments[program] = InstrumentOf(std::move(regions));
     KeepPlayedWaves(bank);
+
+    return bank;
+}
+
+sar::BankFile WithInstrumentOf(sar::BankFile bank, const sar::BankFile& from, uint32_t program, uint32_t to)
+{
+    sar::BankFile::Instrument copy = InstrumentAt(from, program);
+    for (sar::BankFile::KeyRegion& keys : copy.key_regions)
+    {
+        for (sar::BankFile::Region& region : keys.regions)
+        {
+            const uint32_t entry = region.values.wave_id_index;
+            if (entry >= from.waves.size())
+            {
+                throw std::invalid_argument("A region of program " + std::to_string(program) + " uses wave entry " +
+                                            std::to_string(entry) + ", but the wave table has only " +
+                                            std::to_string(from.waves.size()) + " entries.");
+            }
+
+            region.values.wave_id_index = WaveEntry(bank, from.waves[entry]);
+        }
+    }
+
+    PutInstrument(bank, to, std::move(copy));
 
     return bank;
 }
@@ -444,8 +474,17 @@ format::File WithBankModel(const format::File& file, const sar::SoundArchive& ar
         throw std::invalid_argument(format::CantText("write the bank file", error.what()));
     }
 
-    format::File result = ReplaceFile(file, file_id, bytes);
+    format::File result = WithBankFile(file, archive, bank, bytes);
     result.banks[file_id] = std::move(model);
+
+    return result;
+}
+
+format::File WithBankFile(const format::File& file, const sar::SoundArchive& archive, uint32_t bank,
+                          std::span<const uint8_t> bytes)
+{
+    const uint32_t file_id = FileIdOf(archive, FileKind::kBank, bank);
+    format::File result = ReplaceFile(file, file_id, bytes);
 
     // Where they can, the groups that load the bank and lack a wave archive that its waves now name take it. A group
     // that can't take it still lacks it, and the Bank Editor lists it (GroupsLackingWaves).
@@ -464,6 +503,21 @@ format::File WithBankModel(const format::File& file, const sar::SoundArchive& ar
     }
 
     return result;
+}
+
+std::vector<uint8_t> BankWithInstrumentCopy(const sar::SoundArchive& archive, uint32_t bank,
+                                            std::span<const uint8_t> from, uint32_t program, uint32_t to)
+{
+    const sar::InstrumentCopy copy{from, program, to};
+    try
+    {
+        return sar::WithInstruments(song::ItemFile(archive, {song::ItemKind::kBank, bank, 0}),
+                                    archive.ReadOptions().flavor, std::span(&copy, 1));
+    }
+    catch (const std::exception& error)
+    {
+        throw std::invalid_argument(format::CantText("copy the instrument", error.what()));
+    }
 }
 
 std::vector<uint32_t> GroupsLackingWaves(const format::File& file, const sar::SoundArchive& archive, uint32_t bank)

@@ -57,8 +57,19 @@ struct DsWaveValues
     std::optional<ntdlib::sdat::WaveEncoding> encoding = std::nullopt;
 };
 
-// The values of wave `wave` of wave archive `wave_archive` of `archive`. Throws std::runtime_error with a message for
-// the user for a wave that is missing from the archive or can't be read.
+// A wave archive of a DS archive: the ID of its file, and the file as ntdlib reads it.
+struct DsWaveArchiveFile
+{
+    uint32_t file_id = 0;
+    ntdlib::sdat::WaveArchive parsed;
+};
+
+// Wave archive `wave_archive` of `archive`. Throws std::invalid_argument with a message for the user for a wave archive
+// that is missing from the archive and a file that can't be read.
+DsWaveArchiveFile DsWaveArchiveOf(const song::DsArchive& archive, uint32_t wave_archive);
+
+// The values of wave `wave` of wave archive `wave_archive` of `archive`. Throws std::invalid_argument with a message
+// for the user for a wave that is missing from the archive or can't be read.
 DsWaveValues DsWaveValuesOf(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave);
 
 // `file`, a file of a DS archive, with `values` for wave `wave` of wave archive `wave_archive`. `archive` is the
@@ -83,13 +94,17 @@ format::File WithDsWave(const format::File& file, const song::DsArchive& archive
 format::File WithDsWaveBytes(const format::File& file, const song::DsArchive& archive, uint32_t wave_archive,
                              uint32_t wave, std::span<const uint8_t> bytes);
 
+// Throws std::invalid_argument with a message for the user where the file of wave archive `wave_archive` isn't laid out
+// as the tools lay it out. Hokuto can then change no wave's size there, and adds no wave.
+void CheckDsWaveLayout(const song::DsArchive& archive, uint32_t wave_archive);
+
 // `file` with `waves`, each a wave's parameters and samples, after the waves of wave archive `wave_archive`. Throws
 // std::invalid_argument as WithDsWaveBytes does.
 format::File WithDsNewWaves(const format::File& file, const song::DsArchive& archive, uint32_t wave_archive,
                             std::span<const std::vector<uint8_t>> waves);
 
 // What wave `wave` of wave archive `wave_archive` contains, for the Replace window: its encoding, its rate, its loop,
-// its size in the file and the banks that play it. Throws std::runtime_error with a message for the user for a wave
+// its size in the file and the banks that play it. Throws std::invalid_argument with a message for the user for a wave
 // that is missing from the archive or can't be read.
 WaveChanges ChangesOfDsWave(const song::DsArchive& archive, uint32_t wave_archive, uint32_t wave);
 

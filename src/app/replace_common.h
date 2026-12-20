@@ -54,7 +54,8 @@ void FillDrumRows(ReplaceView& view, const ReplaceSource& source, const std::str
 // an import.
 void FillDrumRows(ReplaceView& view, const ReplaceSource& source);
 
-// Whether the bank of a row's slot has the program chosen in the row.
+// Whether the bank of a row's slot has the program chosen in the row, or the row takes a copy of another bank's
+// instrument.
 bool Holds(const ProgramRow& row);
 
 // The warnings about the programs: those from a variable or a random range, the slots without a bank, and the programs

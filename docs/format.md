@@ -3064,8 +3064,8 @@ refuses such a file, with a message that a later version of Hokuto made it, and 
 
 Hokuto 1.0.0 writes version 1.0. Hokuto 2.0.0 writes version 1.1, and reads both. The versions after 2.0.0 up to 2.1.1
 write version 1.2, and read all three. The versions after 2.1.1 up to 2.2.x write version 2.0, and read every version 1
-too. The versions after 2.2.x up to 2.3.x write version 2.1, and read every earlier version. Hokuto 2.4.0 writes
-version 2.2, and reads every earlier version.
+too. The versions after 2.2.x up to 2.3.x write version 2.1, and read every earlier version. Hokuto 2.4.0 and 2.4.1
+write version 2.2, and read every earlier version.
 
 ## The hok tool
 

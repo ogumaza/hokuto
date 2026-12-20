@@ -9,7 +9,7 @@ if (CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND NOT DEFINED ENV{MAC
 endif()
 # The program shows this version. The file properties of the Windows program and the Info.plist of the macOS app show
 # it too.
-project(hokuto VERSION 2.4.0 LANGUAGES C CXX)
+project(hokuto VERSION 2.4.1 LANGUAGES C CXX)
 # On macOS, the menu bar and the title bar come from AppKit, through Objective-C++.
 if (APPLE)
     enable_language(OBJCXX)
@@ -516,6 +516,7 @@ add_executable(hokuto WIN32 MACOSX_BUNDLE
     src/app/app_import.cpp
     src/app/app_import_items.cpp
     src/app/app_import_waves.cpp
+    src/app/app_instrument_copies.cpp
     src/app/app_internal.cpp
     src/app/app_item_export.cpp
     src/app/app_item_export_ds_gba.cpp
@@ -959,6 +960,7 @@ if (BUILD_TESTING)
     xsflib_add_project_test(hokuto krawall hokuto_edit hokuto_synth)
     xsflib_add_project_test(hokuto ds_files hokuto_edit)
     xsflib_add_project_test(hokuto ds_new_items hokuto_edit)
+    xsflib_add_project_test(hokuto ds_instrument_copies hokuto_edit)
     xsflib_add_project_test(hokuto ds_conversion hokuto_edit)
     xsflib_add_project_test(hokuto ds_wave_rates hokuto_edit)
     xsflib_add_project_test(hokuto ds_tables hokuto_edit)
@@ -1035,6 +1037,14 @@ if (BUILD_TESTING)
                    src/app/list_edits_text.cpp src/app/list_edits_typing.cpp src/app/markers.cpp src/app/tempo_row.cpp
                    src/app/theme.cpp src/app/views.cpp src/app/widgets.cpp src/app/zone_parts.cpp)
     target_include_directories(hokuto_key_editor_test PRIVATE src)
+    # The Replace window's rows of a MIDI file's programs on the DS, without a window. Its sources belong to the
+    # program.
+    xsflib_add_project_test(hokuto replace_ds_copies hokuto_item_views hokuto_measure)
+    target_sources(hokuto_replace_ds_copies_test PRIVATE src/app/export_warnings.cpp src/app/export_window.cpp
+                   src/app/faders.cpp src/app/icons.cpp src/app/replace_common.cpp src/app/replace_ds_views.cpp
+                   src/app/replace_flow.cpp src/app/replace_midi_maps.cpp src/app/replace_sequence_views.cpp
+                   src/app/replace_view.cpp src/app/theme.cpp src/app/widgets.cpp)
+    target_include_directories(hokuto_replace_ds_copies_test PRIVATE src)
     # The Export window's notes, without a window. Its sources belong to the program.
     xsflib_add_project_test(hokuto export_window hokuto_item_views hokuto_measure)
     target_sources(hokuto_export_window_test PRIVATE src/app/export_warnings.cpp src/app/export_window.cpp

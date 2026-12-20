@@ -199,16 +199,6 @@ format::File Rebuilt(const format::File& original, const sdat::ArchiveModel& mod
     return result;
 }
 
-// The regions of `instrument` that can play a wave of a wave archive.
-std::vector<sdat::Region> WaveRegionsOf(const sdat::Instrument& instrument)
-{
-    std::vector<sdat::Region> regions = instrument.regions;
-    regions.push_back(instrument.region);
-    std::erase_if(regions, [](const sdat::Region& region) { return region.type != sdat::InstrumentType::kPcm; });
-
-    return regions;
-}
-
 // Throws std::invalid_argument with a message for the user where a slot of `wave_archives` names a wave archive that
 // `model` doesn't contain. kNoWaveArchive marks an empty slot.
 void CheckWaveArchiveSlots(const sdat::ArchiveModel& model, const std::array<uint16_t, 4>& wave_archives)
@@ -433,7 +423,7 @@ std::vector<DsBankSlot> DsBankSlots(std::span<const uint8_t> bytes)
     std::map<uint16_t, uint32_t> waves;
     for (const sdat::Instrument& instrument : ReadDsBank(bytes).instruments)
     {
-        for (const sdat::Region& region : WaveRegionsOf(instrument))
+        for (const sdat::Region& region : DsWaveRegionsOf(instrument))
         {
             uint32_t& highest = waves[region.wave_archive];
             highest = std::max<uint32_t>(highest, uint32_t{region.wave} + 1);
@@ -492,7 +482,7 @@ std::vector<std::string> DsNewBankWarnings(const song::DsArchive& archive, std::
     std::size_t silent = 0;
     for (const sdat::Instrument& instrument : ReadDsBank(bytes).instruments)
     {
-        for (const sdat::Region& region : WaveRegionsOf(instrument))
+        for (const sdat::Region& region : DsWaveRegionsOf(instrument))
         {
             const bool slot =
                 region.wave_archive < wave_archives.size() && wave_archives[region.wave_archive] != kNoWaveArchive;

@@ -304,9 +304,17 @@ std::string AsSentence(std::string text)
         return text;
     }
 
-    text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+    return Capitalized(std::move(text)) + '.';
+}
 
-    return text + '.';
+std::string Capitalized(std::string text)
+{
+    if (!text.empty())
+    {
+        text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+    }
+
+    return text;
 }
 
 std::string CantText(const std::string& action, std::string reason)

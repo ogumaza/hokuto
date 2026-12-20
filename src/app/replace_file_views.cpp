@@ -7,7 +7,6 @@
 #include "app/replace_file_views.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -38,6 +37,7 @@
 #include "edit/sfz_imports.h"
 #include "edit/sound_font_imports.h"
 #include "format/file.h"
+#include "format/kinds.h"
 #include "song/items.h"
 
 namespace hokuto::app
@@ -1015,8 +1015,7 @@ ReplaceView MakeFileReplaceView(const ReplaceSource& source, const edit::Incomin
     ReplaceView view;
     view.sequence = false;
     view.title = "Replace " + ReplacedName(archive, incoming.kind, source.sound);
-    view.heading = file;
-    view.heading[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(view.heading[0])));
+    view.heading = format::Capitalized(file);
     view.source = IncomingSource(source.file_name, file, incoming, archive.ReadOptions().flavor);
     view.result = std::move(result);
     view.error = std::move(error);

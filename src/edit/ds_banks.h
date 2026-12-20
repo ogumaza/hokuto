@@ -8,8 +8,10 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -125,18 +127,26 @@ ntdlib::sdat::Bank WithDsDrumKeys(ntdlib::sdat::Bank bank, uint32_t program, int
 // stay.
 ntdlib::sdat::Bank WithDsRegionWave(ntdlib::sdat::Bank bank, uint32_t program, std::size_t region, DsWavePlace wave);
 
-// The places of `count` new waves after the waves of the wave archive in the first of bank `bank`'s slots that names
-// one, and that wave archive. Throws std::invalid_argument with a message for the user for a bank whose slots name no
-// wave archive, and for a wave past the 16 bits that a region names it with.
+// The places of `count` new waves after the waves of `wave_archive`, and that wave archive. The places name the first
+// slot of bank `bank` that names it. Without `wave_archive`, the wave archive of the bank's first slot that names one
+// takes the waves. Throws std::invalid_argument with a message for the user for a bank whose slots name no wave
+// archive, for a wave archive that no slot names, and for a wave past the 16 bits that a region names it with.
 struct DsNewWaves
 {
     uint32_t wave_archive = 0;
     std::vector<DsWavePlace> places;
 };
-DsNewWaves DsNewWavePlaces(const song::DsArchive& archive, uint32_t bank, std::size_t count);
+DsNewWaves DsNewWavePlaces(const song::DsArchive& archive, uint32_t bank, std::size_t count,
+                           std::optional<uint32_t> wave_archive = std::nullopt);
 
 // The slot of bank `bank` that names wave archive `wave_archive`, or nothing.
 std::optional<uint16_t> DsSlotOfWaveArchive(const song::DsArchive& archive, uint32_t bank, uint32_t wave_archive);
+
+// The wave archives of the archive that the slots of bank `bank` name, in slot order, each once.
+std::vector<uint32_t> DsBankWaveArchives(const song::DsArchive& archive, uint32_t bank);
+
+// The banks whose slots name wave archive `wave_archive`, in order.
+std::vector<uint32_t> DsBanksOfWaveArchive(const song::DsArchive& archive, uint32_t wave_archive);
 
 // What waves dropped on a DS bank make: the new model, the name of the edit in the history, and the programs that it
 // changes. Without `region`, a drop on the list of programs, each wave makes an instrument of one region at the next
@@ -151,5 +161,69 @@ struct DroppedDsWaves
 };
 DroppedDsWaves WithDroppedDsWaves(ntdlib::sdat::Bank bank, std::optional<std::pair<uint32_t, std::size_t>> region,
                                   std::span<const DsWavePlace> waves);
+
+// An instrument of a DS bank as Edit > Copy takes it: the instrument, the wave archive in each slot of its bank, and
+// the bytes of each wave that a region plays (ntdlib::sdat::WaveBytes), by the wave archive and the wave's index there.
+// `name` names it for the user, such as "program 3 of BANK_PIANO".
+struct DsCopiedInstrument
+{
+    ntdlib::sdat::Instrument instrument;
+    std::array<uint16_t, ntdlib::sdat::kWaveArchiveSlots> wave_archives{};
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> waves;
+    std::string name;
+};
+
+// The instrument at `program` of bank `bank` of `archive`, with its waves. Throws std::invalid_argument with a message
+// for the user for a bank that is missing from the archive, a program without an instrument, and a region whose wave
+// the wave archives of the bank's slots don't hold.
+DsCopiedInstrument DsInstrumentOf(const song::DsArchive& archive, uint32_t bank, uint32_t program);
+
+// A copy of an instrument at program `to` of a bank.
+struct DsInstrumentCopy
+{
+    DsCopiedInstrument instrument;
+    uint32_t to = 0;
+};
+
+// Where the waves of `copies` go in bank `bank` of `archive`. `wave_archive`, a wave archive of the bank's slots
+// (DsBankWaveArchives), takes the new waves. Without it, the wave archive of the bank's first slot that names one takes
+// them. For each wave that a region plays, the first rule that fits applies:
+//
+// 1. A slot of the bank names the wave's archive, and the wave there has the same bytes. The region plays it from that
+//    slot.
+// 2. A wave archive of the bank contains a wave with the same bytes (ntdlib::sdat::WaveBytes). The region plays it.
+//    The chosen wave archive comes first, then the others in slot order, and the lowest wave number first.
+// 3. The wave is new. It goes after the waves of the chosen wave archive in the order of the copies. New waves with
+//    the same bytes go in once.
+//
+// A wave archive that can't be read contains none of the waves. `places` gives the place of each wave, by its wave
+// archive and its number in the copy (DsCopiedInstrument::waves). `added` contains the bytes of the new waves, and
+// `first_added` the number of the first. `found` counts the waves that rule 2 found. `refusal` says why the new waves
+// can't go into the chosen wave archive (DsNewWavePlaces, CheckDsWaveLayout). Throws std::invalid_argument with a
+// message for the user for a wave archive that no slot names.
+struct DsCopyPlan
+{
+    uint32_t wave_archive = 0;
+    std::map<std::pair<uint32_t, uint32_t>, DsWavePlace> places;
+    std::vector<std::vector<uint8_t>> added;
+    std::optional<uint16_t> first_added;
+    std::size_t found = 0;
+    std::string refusal;
+};
+DsCopyPlan DsInstrumentCopyPlan(const song::DsArchive& archive, uint32_t bank, std::span<const DsInstrumentCopy> copies,
+                                std::optional<uint32_t> wave_archive = std::nullopt);
+
+// `file` with each copy of `copies` in bank `bank` of `archive`, the archive that `file` builds. A copy keeps the kind
+// and the values of each region. Its waves go where DsInstrumentCopyPlan places them, with their bytes unchanged.
+// Throws std::invalid_argument with a message for the user for a program `to` past kHighestDsProgram or with an
+// instrument, for the plan's refusal, and as DsInstrumentCopyPlan, WithDsNewWaves and WithDsBankModel do.
+format::File WithDsInstrumentCopies(const format::File& file, const song::DsArchive& archive, uint32_t bank,
+                                    std::span<const DsInstrumentCopy> copies,
+                                    std::optional<uint32_t> wave_archive = std::nullopt);
+
+// The first `count` programs of `bank` without an instrument, from program 0 on (FreeDsProgram), other than those of
+// `taken`. Throws std::invalid_argument with a message for the user where the bank has fewer.
+std::vector<uint32_t> FreeDsPrograms(const ntdlib::sdat::Bank& bank, std::size_t count,
+                                     std::span<const uint32_t> taken = {});
 
 } // namespace hokuto::edit

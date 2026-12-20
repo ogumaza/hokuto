@@ -325,6 +325,11 @@ void App::ApplyBankEdit(const BankEdit& bank_edit)
         DropWaveOnBank(*bank_edit.wave, bank_edit.drop);
         return;
     }
+    if (bank_edit.instrument)
+    {
+        DropInstrumentOnBank(*bank_edit.instrument);
+        return;
+    }
     if (!bank_edit.model)
     {
         return;
@@ -333,17 +338,20 @@ void App::ApplyBankEdit(const BankEdit& bank_edit)
     StartBankEdit(bank_edit.name, bank_edit.details, *bank_edit.model);
 }
 
-void App::StartBankEdit(std::string name, std::string details, ntdlib::sar::BankFile model)
+void App::StartBankEdit(std::string name, std::string details, ntdlib::sar::BankFile model, ItemEdit::Make make)
 {
     // An edit whose work still runs comes first.
     TakeItemEdit(true);
 
     // Laying the bank out joins the whole archive several times. The work keeps the version and its archive.
-    const auto make = [bank = *bank_editor_, model](const format::File& file, const song::Played& played)
+    if (!make)
     {
-        return played.Wii() ? edit::WithBankModel(file, *played.Wii(), bank, model)
-                            : edit::WithBankModel(file, *played.Sar(), bank, model);
-    };
+        make = [bank = *bank_editor_, model](const format::File& file, const song::Played& played)
+        {
+            return played.Wii() ? edit::WithBankModel(file, *played.Wii(), bank, model)
+                                : edit::WithBankModel(file, *played.Sar(), bank, model);
+        };
+    }
     item_edit_names_ = {std::move(name), std::move(details)};
     item_edit_.Start(make, history_->Current(), played_);
 

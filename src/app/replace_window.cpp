@@ -272,6 +272,60 @@ void DrawGbaChoices(ReplaceView& view, const Heading& heading, bool appearing, R
     ImGui::EndChild();
 }
 
+// The text of a row that copies `copy`, another bank's instrument, as its menu shows it closed.
+std::string CopyText(const ReplaceView& view, const OtherInstrument& copy)
+{
+    const InstrumentMenu& menu = *view.instrument_menu;
+    const std::string program = "program " + std::to_string(copy.program);
+    const auto item = std::ranges::find(menu.places, copy);
+    const int section =
+        item == menu.places.end() ? -1 : SectionOf(menu.sections, static_cast<std::size_t>(item - menu.places.begin()));
+    if (section < 0)
+    {
+        return "Copy of " + program;
+    }
+
+    return "Copy of " + menu.sections[static_cast<std::size_t>(section)].heading + ": " + program;
+}
+
+// The menu of row `i` of a MIDI file's programs on the DS: the programs of the song's bank, then the instruments of the
+// other banks under each bank's name. A button beside it plays the instrument that the menu shows, or stops it.
+void DrawDsProgramMenu(ReplaceView& view, std::size_t i, const std::string& target, ReplaceChoice& choice)
+{
+    ProgramRow& row = view.programs[i];
+    const InstrumentMenu& menu = *view.instrument_menu;
+    const auto found = std::ranges::find(menu.places, RowInstrument(view, row));
+    int chosen = found == menu.places.end() ? -1 : static_cast<int>(found - menu.places.begin());
+    const float button = ImGui::GetFrameHeight();
+    const float width = ImGui::GetContentRegionAvail().x - button - ImGui::GetStyle().ItemSpacing.x;
+    if (FilteredCombo("##target", menu.items, chosen, nullptr, view.filter, width, menu.sections, target.c_str()) &&
+        chosen >= 0)
+    {
+        const OtherInstrument& place = menu.places[static_cast<std::size_t>(chosen)];
+        if (place.bank == *view.ds_bank)
+        {
+            row.copy.reset();
+            row.target = static_cast<int>(place.program);
+        }
+        else
+        {
+            row.copy = place;
+        }
+        choice = ReplaceChoice::kChange;
+    }
+
+    ImGui::SameLine();
+    const bool playing = view.previewing && view.played_row == i;
+    ImGui::BeginDisabled(found == menu.places.end());
+    if (IconButton("##play", playing ? Icon::kStop : Icon::kPlay, ImVec2(button, button), playing, theme::kPlay,
+                   playing ? "Stop" : "Play the instrument"))
+    {
+        view.played_row = i;
+        choice = playing ? ReplaceChoice::kStop : ReplaceChoice::kPlayRow;
+    }
+    ImGui::EndDisabled();
+}
+
 // Draws a row for each program that the new commands select: the program in its slot, and a menu of the programs of the
 // bank in that slot. A window that is `appearing` opens the rows at their top. A file of the DS has no slots.
 void DrawProgramRows(ReplaceView& view, bool slots, bool appearing, ReplaceChoice& choice)
@@ -298,11 +352,20 @@ void DrawProgramRows(ReplaceView& view, bool slots, bool appearing, ReplaceChoic
             ImGui::TextUnformatted(ProgramText(row.program.number).c_str());
         }
         ImGui::SameLine(label_width);
-        ImGui::SetNextItemWidth(-FLT_MIN);
         const bool held = Holds(row);
         const std::string target = row.bank.empty() ? "No bank in this slot"
+                                   : row.copy       ? CopyText(view, *row.copy)
                                    : held           ? row.bank + ": program " + std::to_string(row.target)
                                                     : row.bank + " has no program " + std::to_string(row.target);
+
+        // On the DS, the menu holds the other banks' instruments too, and a button plays the row's instrument.
+        if (view.instrument_menu && view.ds_bank)
+        {
+            DrawDsProgramMenu(view, i, target, choice);
+            ImGui::PopID();
+            continue;
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::BeginDisabled(row.bank.empty());
         if (ImGui::BeginCombo("##target", target.c_str()))
         {
@@ -907,7 +970,7 @@ void DrawEncodingMenu(ReplaceView& view, ReplaceChoice& choice)
 }
 
 // Draws the choices of a new wave or a WAV file's wave under `heading`s: the wave archive, the encoding, the sample
-// rate and the loop. A change sets `choice`.
+// rate and the loop. On the DS, the wave archive of a bank's new waves follows. A change sets `choice`.
 template <class Heading>
 void DrawWaveChoices(ReplaceView& view, const Heading& heading, ReplaceChoice& choice)
 {
@@ -958,6 +1021,17 @@ void DrawWaveChoices(ReplaceView& view, const Heading& heading, ReplaceChoice& c
         if (FilteredCombo("##loop", names, loop, nullptr, view.filter) && loop >= 0)
         {
             view.take_loop = loop == 1;
+            choice = ReplaceChoice::kChange;
+        }
+    }
+
+    // On the DS, a menu of the wave archives of a bank that can take new waves.
+    if (!view.new_wave_names.empty())
+    {
+        ImGui::Spacing();
+        heading(view.new_wave_heading.c_str());
+        if (FilteredCombo("##new_wave_archive", view.new_wave_names, view.new_wave_archive, nullptr, view.filter))
+        {
             choice = ReplaceChoice::kChange;
         }
     }
@@ -1015,6 +1089,7 @@ void DrawPlayControls(ReplaceView& view, float right, ReplaceChoice& choice)
     if (ImGui::Button(view.previewing ? "Stop###play" : "Play###play"))
     {
         choice = view.previewing ? ReplaceChoice::kStop : ReplaceChoice::kPlay;
+        view.played_row.reset();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();

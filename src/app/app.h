@@ -619,6 +619,9 @@ private:
     // Plays the DS's wave or stream that the Replace window makes from the incoming file (ApplyDsChoice).
     void PlayNewDsWave();
 
+    // Plays the instrument of the Replace window's program row whose button the user pressed (ApplyDsChoice).
+    void PlayDsProgramRow();
+
     // Makes the view of a new DS item again from the choices in the Replace window.
     void ChangeDsNewItem();
 
@@ -1017,7 +1020,9 @@ private:
     // Makes `model` the Bank Editor's bank: an action in the history by `name` and `details`. A thread lays the bank
     // out (edit::WithBankModel): on a large archive that takes seconds, and the window draws on meanwhile. The editor
     // shows the model at once (ShowBankModel), and the editors wait until the action is in the history (Settling).
-    void StartBankEdit(std::string name, std::string details, ntdlib::sar::BankFile model);
+    // With `make`, the thread makes the version by `make` instead, and the editor shows `model` meanwhile.
+    void StartBankEdit(std::string name, std::string details, ntdlib::sar::BankFile model,
+                       ItemEdit::Make make = nullptr);
 
     // Shows `model` in the Bank Editor's view, with the names of its waves.
     void ShowBankModel(ntdlib::sar::BankFile model);
@@ -1060,11 +1065,31 @@ private:
     void DropFilesOnWindow(const std::vector<std::string>& paths);
 
     // The same on a DS bank. Each file is a WAV file or a wave file of the DS (SWAV), and its wave goes after the waves
-    // of the wave archive in the bank's first slot that names one. A wave of the browser has to be in a wave archive of
+    // of a wave archive of the bank's slots. Where the slots name two or more, a window asks which one, and
+    // FinishDsWaveDrop makes the edit once the user confirms it. A wave of the browser has to be in a wave archive of
     // the bank's slots. DoDsBankDrop makes `file`, the version with the bank of `dropped`, an action in the history.
     void DropFilesOnDsBank(const std::vector<std::string>& paths, const BankDrop& drop);
+    void FinishDsWaveDrop();
     void DropWaveOnDsBank(const BrowserPlace& place, const BankDrop& drop);
     void DoDsBankDrop(edit::DroppedDsWaves dropped, format::File file);
+
+    // Edit > Copy and Paste in the Bank Editor of the DS, the 3DS, the Wii U, the Switch and the Wii. Copy keeps the
+    // selected instrument (InstrumentAt). Paste puts a copy of it at the first free program of the open bank, and an
+    // instrument dragged from the browser onto the list of programs does the same. PastesInstrument says whether the
+    // Bank Editor has the focus and takes the commands. The copy becomes an action in the history, and the editor
+    // selects its program. On the DS, where the copy asks which wave archive takes its new waves
+    // (AsksForWaveArchive), the Paste Instrument window opens first. FinishDsPaste makes the edit once the user
+    // confirms it.
+    bool PastesInstrument() const;
+    std::optional<CopiedInstrument> InstrumentAt(uint32_t bank, uint32_t program);
+    void CopyInstrument();
+    void PasteInstrument(const CopiedInstrument& copied);
+    void DropInstrumentOnBank(const BrowserPlace& place);
+    void FinishDsPaste();
+
+    // Keeps the wave archive chosen in the menu of `view` for new waves on the DS (ChosenNewWaveArchive), for the next
+    // paste or drop on the view's bank.
+    void KeepNewWaveArchive(const ReplaceView& view);
 
     // On the GBA, one file of assembly replaces the voice group. Otherwise each file is a WAV file or a sample's file
     // (edit::ReadIncomingGbaSample). It is written into the ROM's free space as a new sample. One file on a voice sets
@@ -1785,6 +1810,14 @@ private:
 
     // The track that Copy Track kept, for Paste Track. It lasts until another file opens.
     std::optional<edit::CopiedTrack> copied_track_;
+
+    // The instrument that Edit > Copy took in the Bank Editor, for Edit > Paste. It lasts until another file opens.
+    std::optional<CopiedInstrument> copied_instrument_;
+
+    // The wave archive that the user last confirmed for the new waves of each DS bank, by the bank: in the Paste
+    // Instrument window, the window of dropped files, or the Copied waves menu of a MIDI file. It lasts until another
+    // file opens.
+    std::map<uint32_t, uint32_t> new_wave_archives_;
 
     // The browser's item that the zones show, or that the reader reads for them.
     int shown_group_ = -1;

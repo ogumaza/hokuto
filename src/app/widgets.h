@@ -488,12 +488,26 @@ void PushMenuSpacing();
 // Whether `item` contains `filter`. The case of ASCII letters doesn't count. The search fields match names this way.
 bool Matches(std::string_view item, std::string_view filter);
 
+// A heading among the items of a FilteredCombo, over the items from `first` to the next heading.
+struct ComboSection
+{
+    std::size_t first = 0;
+    std::string heading;
+};
+
+// The section of `sections`, in the order of their first items, that holds item `item`, or -1 for an item before the
+// first heading.
+int SectionOf(std::span<const ComboSection> sections, std::size_t item);
+
 // A menu of `items`, `width` wide, with a field at its top that filters them by name (Matches). Unless `none` is null,
 // it names a first item for no choice, at -1. The list grows with the items up to a height. Any choice closes the menu.
-// Return in the field chooses the one item left.
+// Return in the field chooses the one item left. Each of `sections`, in the order of their first items, puts a heading
+// over its items. The filter finds an item by its heading too, and shows a heading over the items that it finds. The
+// closed menu shows `preview`, unless it's null, or else the chosen item with its heading.
 // Returns whether the user chose another item. `id` starts with ##.
 bool FilteredCombo(const char* id, const std::vector<std::string>& items, int& chosen, const char* none,
-                   std::array<char, 128>& filter, float width = -FLT_MIN);
+                   std::array<char, 128>& filter, float width = -FLT_MIN, std::span<const ComboSection> sections = {},
+                   const char* preview = nullptr);
 
 // A row of switches side by side at the cursor, in a strip of `size`, each with a label. A switch whose entry in `lit`
 // isn't 0 is lit in the accent colour. A switch whose entry in `disabled` isn't 0 takes no clicks. Its label is grey
